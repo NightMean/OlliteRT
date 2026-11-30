@@ -140,7 +140,7 @@ android {
   // Only arm64-v8a is supported — LiteRT LM's x86_64 native library crashes
   // with SIGILL on Android emulators, and 32-bit architectures have no native
   // libraries at all.
-  // CI instrumented tests disable splits via -PDISABLE_ABI_SPLITS=true so the
+  // Local emulator tests can disable splits via -PDISABLE_ABI_SPLITS=true so the
   // universal APK installs on x86_64 emulators (tests don't load native libs).
   splits {
     abi {

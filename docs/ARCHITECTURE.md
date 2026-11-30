@@ -294,7 +294,7 @@ implementation:
   guards. `DownloadWorker.getForegroundInfo()` supplies the notification needed
   for expedited WorkManager downloads before Android 12.
 
-The API 30/31 emulator matrix covers platform integration, not native inference.
+Local instrumented tests on API 30 and 31 cover platform integration.
 Use the [physical-device checklist](BUILDING.md#physical-device-acceptance-checklist)
 before claiming support for a device/backend.
 

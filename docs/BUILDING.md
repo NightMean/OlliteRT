@@ -107,9 +107,9 @@ it cannot update an existing `dev` installation signed with a different key.
 ### Automated coverage
 
 JVM regressions cover unknown SoC metadata, generic model-file selection, and
-rejection of unmatched NPU-only models. The instrumented workflow runs on API
-**30 and 31**, checking the packaged minimum SDK, real platform SoC access, the
-OpenCL accessibility probe, and the existing persistence tests.
+rejection of unmatched NPU-only models. Run the instrumented tests locally on
+**API 30 and 31**. They check the packaged minimum SDK, platform SoC access, the
+OpenCL accessibility probe, and persistence.
 
 To run the instrumented suite on a connected emulator:
 
@@ -117,9 +117,8 @@ To run the instrumented suite on a connected emulator:
 .\gradlew.bat :app:connectedDevDebugAndroidTest -PDISABLE_ABI_SPLITS=true
 ```
 
-ABI splits are disabled only for the emulator test APK. These tests do **not**
-load the LiteRT inference engine: an x86_64 emulator is not evidence that ARM64
-CPU or GPU inference works.
+The command disables ABI splits for the emulator test run. Use the
+physical-device checklist below to verify ARM64 CPU or GPU inference.
 
 ### Physical-device acceptance checklist
 
