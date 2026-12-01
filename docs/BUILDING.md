@@ -109,10 +109,15 @@ rejection of unmatched NPU-only models. Run the instrumented tests locally on
 **API 29, 30 and 31**. They check the packaged minimum SDK, installer lookup,
 platform SoC access, the OpenCL accessibility probe, and persistence.
 
-To run the instrumented suite on a connected emulator:
+On GitHub, open **Actions → Instrumented tests — Android emulator**, then
+select **Run workflow**. The workflow must exist on the default branch before
+GitHub can dispatch it. It runs `stableDebug` on API 29, 30, and 31 x86_64
+emulators and retains the XML and HTML reports for 14 days.
+
+To run the same suite on a connected emulator:
 
 ```powershell
-.\gradlew.bat :app:connectedDevDebugAndroidTest -PDISABLE_ABI_SPLITS=true
+.\gradlew.bat :app:connectedStableDebugAndroidTest -PDISABLE_ABI_SPLITS=true
 ```
 
 The command disables ABI splits for the emulator test run. Use the
