@@ -273,10 +273,9 @@ The Anthropic `/v1/messages` endpoint converts its system field to a chat system
 
 ## Android Compatibility Boundary
 
-Android 11 (API 30) is an experimental minimum; `compileSdk=36`, `targetSdk=35`,
-the ARM64 packaging policy, and the HTTP/inference pipeline remain unchanged.
-The compatibility work sits at the platform boundary, not in a second inference
-implementation:
+Android 10 (API 29) is the minimum. Android 10 and 11 support is experimental.
+The app builds with `compileSdk=36` and `targetSdk=35` and packages the
+official ARM64 inference runtime.
 
 - `common/DeviceUtils.kt` is the single SoC lookup. It reads `Build.SOC_MODEL`
   only on API 31+, otherwise returns `Build.UNKNOWN`. `data/prefs/Consts.kt`
@@ -286,15 +285,17 @@ implementation:
   unmatched NPU-only models. Unknown metadata keeps generic CPU/GPU artifacts;
   `Build.HARDWARE` and `Build.BOARD` are not treated as SoC identifiers.
 - `runtime/GpuAvailability.kt` uses the same guarded identifier in diagnostics.
-  Its OpenCL probe remains a driver-access check. `LiteRtEngineFactory.kt`
-  retains model-dependent CPU fallback; no blanket Android 11 GPU override is
-  introduced.
+  Its OpenCL probe checks driver access. `LiteRtEngineFactory.kt` selects
+  model-dependent CPU fallback when available.
+- The floating monitor uses full display bounds from its window manager on
+  Android 10. Update notifications use the platform's installer-of-record
+  lookup for the current Android version.
 - Splash screens use AndroidX compatibility APIs. Notification permissions,
   newer memory APIs, and newer foreground-service behavior retain their SDK
   guards. `DownloadWorker.getForegroundInfo()` supplies the notification needed
   for expedited WorkManager downloads before Android 12.
 
-Local instrumented tests on API 30 and 31 cover platform integration.
+Local instrumented tests on API 29, 30 and 31 cover platform integration.
 Use the [physical-device checklist](BUILDING.md#physical-device-acceptance-checklist)
 before claiming support for a device/backend.
 

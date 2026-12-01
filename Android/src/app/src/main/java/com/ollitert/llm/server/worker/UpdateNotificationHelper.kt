@@ -22,6 +22,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -71,10 +72,17 @@ internal object UpdateNotificationHelper {
     return intent
   }
 
+  @Suppress("DEPRECATION")
   fun isPlayStoreBuild(context: Context): Boolean {
     return try {
-      val info = context.packageManager.getInstallSourceInfo(context.packageName)
-      info.installingPackageName == "com.android.vending"
+      val packageManager = context.packageManager
+      val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+      } else {
+        // Android 10 exposes the installer of record through the legacy lookup.
+        packageManager.getInstallerPackageName(context.packageName)
+      }
+      installer == "com.android.vending"
     } catch (_: Exception) {
       false
     }

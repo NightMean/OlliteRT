@@ -18,7 +18,7 @@
     <img src="https://img.shields.io/badge/Anthropic_Compatible-D97757?logo=anthropic&logoColor=white" alt="Anthropic Compatible" />
     <br />  
     <img src="https://img.shields.io/badge/Android_12+-34A853?logo=android&logoColor=white" alt="Android 12+" />
-    <img src="https://img.shields.io/badge/Android_11-experimental-yellow?logo=android&logoColor=white" alt="Android 11 experimental" />
+    <img src="https://img.shields.io/badge/Android_10_and_11-experimental-yellow?logo=android&logoColor=white" alt="Android 10 and 11 experimental" />
     <a href="LICENSE"><img src="https://img.shields.io/github/license/NightMean/ollitert?style=flat" alt="License" /></a>
   </div>
 
@@ -66,9 +66,9 @@
 4. **Configure your client** — Use the endpoint shown on the Status screen (e.g. `http://PHONE_IP:8000/v1`) with any OpenAI-compatible client — Open WebUI, OpenClaw, Home Assistant, Python, etc. See **[Client Setup](docs/CLIENT_SETUP.md)** for detailed guides.
 
 > [!IMPORTANT]
-> Requires: Android 11+ (**Android 11 is experimental; Android 12+ recommended**) · **arm64-v8a** device · 6 GB RAM minimum · 8 GB+ recommended for multimodal models (see [model table](#available-models))
+> Requires Android 10+ (**Android 10 and 11 are experimental**). Android 12+ is recommended. Use an **arm64-v8a** device with at least 6 GB RAM. For multimodal models, 8 GB+ is recommended (see [model table](#available-models)).
 
-Android 11 support is a source-build compatibility attempt, not a claim that existing release APKs support API 30. Build this branch's `devDebug` APK and start with a small text model on CPU; native inference and GPU drivers still need validation on your phone. See the [Android 11 build and device checklist](docs/BUILDING.md#android-11-compatibility-attempt).
+To try Android 10 or 11, build this branch's `devDebug` APK and start with a small CPU text model. The minimum Android version for a published APK depends on its manifest. See the [build and device checklist](docs/BUILDING.md#experimental-android-10-and-11-support).
 
 ## Available Models
 

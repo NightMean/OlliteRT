@@ -34,9 +34,9 @@
 
 ### What are the minimum requirements?
 
-This branch permits **Android 11+** (API 30) on an **arm64-v8a** device with at least **6 GB RAM** (8 GB+ recommended for multimodal models). **Android 11 support is experimental; Android 12+ remains recommended.** Existing release APKs that declare API 31 still cannot install on Android 11.
+This branch supports **Android 10+** (API 29) on an **arm64-v8a** device with at least **6 GB RAM**. Multimodal models need more memory, with 8 GB+ recommended. Android 10 and 11 are experimental. Android 12+ is recommended.
 
-The current [LiteRT-LM dependency's manifest and native metadata](SDK_COMPATIBILITY.md#android-version-compatibility) do not establish an Android 12 minimum. That is not proof of working inference on every Android 11 device: native CPU instructions, available memory, and vendor GPU/OpenCL drivers still matter. Begin with a small CPU-capable text model and follow the [Android 11 device checklist](BUILDING.md#android-11-compatibility-attempt).
+Inference depends on CPU instructions, available memory, and GPU drivers on the device. Begin with a small CPU text model and follow the [device checklist](BUILDING.md#experimental-android-10-and-11-support). See also the [LiteRT-LM dependency details](SDK_COMPATIBILITY.md#android-version-compatibility).
 
 **Other architectures (armeabi-v7a, x86, x86_64) are not supported for inference** — the LiteRT native library crashes on x86_64 emulators due to unsupported CPU instructions, and 32-bit architectures have no native libraries at all. Emulator tests cover Android integration, not model execution.
 

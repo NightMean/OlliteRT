@@ -13,22 +13,17 @@
 
 ## Installation
 
-### "There was a problem parsing the package" on Android 11
+### "There was a problem parsing the package" on Android 10 or 11
 
-The installer message is generic, but APKs declaring `minSdk=31` cannot install
-on Android 11 (API 30), regardless of RAM or processor. Re-downloading that APK
-or changing unknown-source settings does not remove its minimum SDK.
-
-This branch provides an **experimental API 30 source build**, not an update to
-already-published APKs. Use the [Android 11 build instructions](BUILDING.md#android-11-compatibility-attempt)
-and `adb -s SERIAL install -r APK_PATH` to capture a precise installation error.
-Keep the original APK intact; editing only its manifest does not fix unsafe
-Android API calls or native-runtime incompatibilities.
+Check the APK's declared minimum Android version. Android 10 requires
+`minSdk` 29 or lower. Android 11 requires 30 or lower.
+Use the [experimental build instructions](BUILDING.md#experimental-android-10-and-11-support)
+and `adb -s SERIAL install -r APK_PATH` to capture the installation error.
 
 If installation succeeds but the app or a model fails to start, record the ROM,
 app commit, model, selected accelerator, and relevant logs. Start with a small
-text model on **CPU**, then test GPU separately. An unknown SoC on Android 11 is
-expected and does not imply that generic CPU/GPU models are unavailable.
+text model on **CPU**, then test GPU separately. An unknown SoC is expected on
+Android 10 and 11. The catalog still shows generic CPU and GPU models.
 
 ## Connection Issues
 

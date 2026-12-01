@@ -4,7 +4,7 @@
 
 - [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
-- [Android 11 Compatibility Attempt](#android-11-compatibility-attempt)
+- [Experimental Android 10 and 11 Support](#experimental-android-10-and-11-support)
 - [Product Flavors](#product-flavors)
 - [App Icons](#app-icons)
 - [Versioning](#versioning)
@@ -23,7 +23,7 @@
 - **Gradle** 9.4.1 (bundled via wrapper)
 - **Git** — required at build time to embed the commit hash in `BuildConfig.GIT_HASH` and for auto-versioning (`APP_VERSION_CODE=auto`)
 - **LiteRT LM SDK** — bundled via Gradle dependency (see [SDK Compatibility](SDK_COMPATIBILITY.md) for version mapping)
-- **Minimum SDK** — Android 11 (API 30), experimental; Android 12+ remains recommended
+- **Minimum SDK** — Android 10 (API 29). Android 10 and 11 are experimental. Android 12+ is recommended.
 
 ### `local.properties`
 
@@ -78,16 +78,14 @@ Android/src/app/build/outputs/apk/{flavor}/{buildType}/
 > [!NOTE]
 > Only **arm64-v8a** is supported. The LiteRT native library crashes on x86_64 emulators (SIGILL — unsupported CPU instructions), and 32-bit architectures have no native libraries at all. Nearly all Android devices from 2017+ are arm64-v8a.
 
-## Android 11 Compatibility Attempt
+## Experimental Android 10 and 11 Support
 
-This branch lowers the app's minimum to **API 30** without lowering `compileSdk`
-or `targetSdk`, overriding dependency manifests, or replacing LiteRT-LM. Android
-11 support is **experimental**: installation and Android API compatibility are
-separate from successful native inference on a particular phone.
+This branch uses **API 29** as the minimum, targets API 35, and builds against
+API 36. It uses Google's official LiteRT-LM runtime. Android 10 and 11 support
+is experimental. Use the checklist to test inference on your device.
 
-Use the `dev` flavor to keep the experiment separate from a stable/beta
-installation. Existing upstream release APKs with `minSdk=31` are not made
-compatible by these source changes.
+Use the `dev` flavor for a side-by-side install with the stable or beta app.
+An existing APK still requires the Android version declared in its manifest.
 
 From the repository root, on Windows PowerShell:
 
@@ -108,8 +106,8 @@ it cannot update an existing `dev` installation signed with a different key.
 
 JVM regressions cover unknown SoC metadata, generic model-file selection, and
 rejection of unmatched NPU-only models. Run the instrumented tests locally on
-**API 30 and 31**. They check the packaged minimum SDK, platform SoC access, the
-OpenCL accessibility probe, and persistence.
+**API 29, 30 and 31**. They check the packaged minimum SDK, installer lookup,
+platform SoC access, the OpenCL accessibility probe, and persistence.
 
 To run the instrumented suite on a connected emulator:
 
@@ -122,19 +120,20 @@ physical-device checklist below to verify ARM64 CPU or GPU inference.
 
 ### Physical-device acceptance checklist
 
-For the Smartisan R2 / Snapdragon 865 family / 12 GB RAM target, record the ROM,
-Android API level, app commit, model revision, accelerator, and context size.
-Do not promote Android 11 support from experimental until these checks succeed:
+Record the device, ROM, Android API level, app commit, model revision,
+accelerator, and context size. Use this checklist before promoting experimental
+support.
 
-1. Install the branch APK on Android 11, cold-launch it, complete onboarding,
-   browse the catalog, and reopen it after backgrounding. On API 30, an unknown
-   SoC is intentional: board names are not used to guess NPU compatibility.
+1. Install the branch APK on Android 10 or 11, cold-launch it, complete
+   onboarding, browse the catalog, and reopen it after backgrounding. API 29
+   and 30 report an unknown SoC. On Android 10, check the floating monitor
+   position and the update link for your installation source.
 2. Download or import a small **CPU-capable text model**, such as Gemma 3 1B.
    Select **CPU** explicitly and start with a small context, such as 1024 tokens.
    With notifications enabled, confirm a background download completes and its
    completion notification appears, then confirm the server notification appears.
-   On API 30/31/32, also confirm the download completes with notifications disabled;
-   no visible notification is required in that case.
+   On API 29 through 32, also confirm the download completes with notifications
+   disabled.
 3. Confirm `/health`, `/v1/models`, and both non-streaming and streaming
    `/v1/chat/completions` requests work. Exercise cancellation, stop/restart,
    model reload, and screen-off/background serving.

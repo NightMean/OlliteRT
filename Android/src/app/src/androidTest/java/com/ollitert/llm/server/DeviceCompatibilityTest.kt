@@ -22,6 +22,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.ollitert.llm.server.common.SOC
 import com.ollitert.llm.server.common.repositoryDeviceHint
 import com.ollitert.llm.server.runtime.GpuAvailability
+import com.ollitert.llm.server.worker.UpdateNotificationHelper
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,9 +31,17 @@ import org.junit.runner.RunWith
 class DeviceCompatibilityTest {
 
   @Test
-  fun packagedManifestAllowsAndroid11() {
+  fun packagedManifestAllowsAndroid10() {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
-    assertEquals(Build.VERSION_CODES.R, context.applicationInfo.minSdkVersion)
+    assertEquals(Build.VERSION_CODES.Q, context.applicationInfo.minSdkVersion)
+  }
+
+  @Test
+  @Suppress("DEPRECATION")
+  fun playStoreDetectionUsesInstallerOfRecord() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val expected = context.packageManager.getInstallerPackageName(context.packageName) == "com.android.vending"
+    assertEquals(expected, UpdateNotificationHelper.isPlayStoreBuild(context))
   }
 
   @Test
@@ -48,7 +57,7 @@ class DeviceCompatibilityTest {
   }
 
   @Test
-  fun repositoryFileHintsKeepBoardAndHardwareOnAndroid11() {
+  fun repositoryFileHintsKeepBoardAndHardwareWhenSocIsUnavailable() {
     val manufacturer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       Build.SOC_MANUFACTURER
     } else {
