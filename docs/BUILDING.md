@@ -105,14 +105,15 @@ it cannot update an existing `dev` installation signed with a different key.
 ### Automated coverage
 
 JVM regressions cover unknown SoC metadata, generic model-file selection, and
-rejection of unmatched NPU-only models. Run the instrumented tests locally on
-**API 29, 30 and 31**. They check the packaged minimum SDK, installer lookup,
-platform SoC access, the OpenCL accessibility probe, and persistence.
+rejection of unmatched NPU-only models. Instrumented tests check the packaged
+minimum SDK, installer lookup, platform SoC access, the OpenCL accessibility
+probe, and persistence.
 
 On GitHub, open **Actions → Instrumented tests — Android emulator**, then
-select **Run workflow**. The workflow must exist on the default branch before
-GitHub can dispatch it. It runs `stableDebug` on API 29, 30, and 31 x86_64
-emulators and retains the XML and HTML reports for 14 days.
+select **Run workflow**. Leave **api-level** set to **all** to run `stableDebug`
+on API 29 through 37, or select a single API level for debugging. The workflow
+must exist on the default branch before GitHub can dispatch it. It uses x86_64
+emulators and retains XML and HTML reports for 14 days.
 
 To run the same suite on a connected emulator:
 

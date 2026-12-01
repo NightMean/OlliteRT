@@ -2,23 +2,77 @@ name: Instrumented tests — Android emulator
 
 on:
   workflow_dispatch:
+    inputs:
+      api-level:
+        description: Run all API levels or select one for debugging
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - '29'
+          - '30'
+          - '31'
+          - '32'
+          - '33'
+          - '34'
+          - '35'
+          - '36'
+          - '37'
 
 permissions:
   contents: read
 
 concurrency:
-  group: instrumented-tests-${{ github.ref }}
+  group: instrumented-tests-${{ github.ref }}-${{ inputs.api-level }}
   cancel-in-progress: true
 
 jobs:
+  select-api-levels:
+    name: Select Android API levels
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: Build test matrix
+        id: select
+        env:
+          REQUESTED_API: ${{ inputs.api-level }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          supported = {str(api): api for api in range(29, 38)}
+          requested = os.environ["REQUESTED_API"]
+          if requested == "all":
+              selected = list(supported.values())
+          elif requested in supported:
+              selected = [supported[requested]]
+          else:
+              raise SystemExit("Select all or a single Android API level from 29 to 37.")
+
+          # Google names the API 37 platform and emulator image packages android-37.0.
+          matrix = {
+              "include": [
+                  {"api-level": api, "sdk-api-level": "37.0" if api == 37 else str(api)}
+                  for api in selected
+              ]
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"matrix={json.dumps(matrix)}", file=output)
+          PY
+
   instrumented-tests:
+    needs: select-api-levels
     name: Android API ${{ matrix.api-level }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix:
-        api-level: [29, 30, 31]
+      matrix: ${{ fromJSON(needs.select-api-levels.outputs.matrix) }}
     defaults:
       run:
         working-directory: Android/src
@@ -60,7 +114,7 @@ jobs:
         id: instrumented_tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: ${{ matrix.api-level }}
+          api-level: ${{ matrix.sdk-api-level }}
           arch: x86_64
           target: default
           emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim

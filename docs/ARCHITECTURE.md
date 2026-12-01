@@ -295,7 +295,8 @@ official ARM64 inference runtime.
   guards. `DownloadWorker.getForegroundInfo()` supplies the notification needed
   for expedited WorkManager downloads before Android 12.
 
-Local instrumented tests on API 29, 30 and 31 cover platform integration.
+[Instrumented tests](BUILDING.md#automated-coverage) cover platform integration
+on API 29 through 37.
 Use the [physical-device checklist](BUILDING.md#physical-device-acceptance-checklist)
 before claiming support for a device/backend.
 
