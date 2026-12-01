@@ -29,7 +29,7 @@ mockk = "1.13.17"
 androidxTestCore = "1.7.0"
 androidxTestRunner = "1.7.0"
 coil = "3.4.0"
-ktor = "3.5.2"
+ktor = "3.6.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
