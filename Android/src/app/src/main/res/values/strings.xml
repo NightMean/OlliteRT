@@ -880,9 +880,9 @@
   <string name="toast_model_imported" translatable="false">Model imported successfully</string>
 
   <!-- Models screen: Permission warning -->
-  <string name="models_permission_notification" translatable="false">notification access</string>
-  <string name="models_permission_battery" translatable="false">battery optimization exemption</string>
-  <string name="models_permission_warning" translatable="false">Missing %1$s — the server may be stopped by the system while running in the background. Tap to open settings.</string>
+  <string name="models_notifications_disabled_warning" translatable="false">Notifications are off. Turn them on to see server controls and download alerts. Tap to open settings.</string>
+  <string name="models_battery_optimization_warning" translatable="false">Battery optimization may stop the server while it runs in the background. Tap to open settings.</string>
+  <string name="models_notifications_and_battery_warning" translatable="false">Notifications are off, and battery optimization may stop the server in the background. Tap to open settings.</string>
 
   <!-- Model item: Loading/status hints -->
   <string name="model_loading_hint" translatable="false">Sit tight — this may take a couple of minutes depending on your device</string>
