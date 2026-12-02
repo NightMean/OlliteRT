@@ -10,6 +10,7 @@
 - [Versioning](#versioning)
 - [Signing Release Builds](#signing-release-builds)
 - [Lint & Tests](#lint--tests)
+- [Translations](#translations)
 - [Model Allowlist](#model-allowlist)
 - [R8 & ProGuard](#r8--proguard)
 
@@ -267,6 +268,17 @@ export KEY_PASSWORD=...
 # Both at once
 ./gradlew :app:compileStableDebugKotlin :app:lintStableDebug :app:testStableDebugUnitTest
 ```
+
+## Translations
+
+The default English text is in `Android/src/app/src/main/res/values/strings.xml`
+relative to the repository root. Add translations in a locale-qualified
+`values-*` directory. Keep resource names and numbered format placeholders.
+Use Android plurals for text that changes with quantity. Leave fixed labels
+marked `translatable="false"` in the default resources.
+
+Run `:app:lintStableDebug` to check the translation resources before submitting
+changes.
 
 ## Model Allowlist
 
