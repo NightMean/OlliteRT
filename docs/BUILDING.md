@@ -271,11 +271,20 @@ export KEY_PASSWORD=...
 
 ## Translations
 
+Open **Settings → Language** above **Developer** to change the app language.
+Android 13 and later use Android's app language settings when available.
+Earlier versions use OlliteRT's picker. The screen may refresh when the
+language changes. **Reset to Defaults** keeps the selected language.
+
 The default English text is in `Android/src/app/src/main/res/values/strings.xml`
 relative to the repository root. Add translations in a locale-qualified
 `values-*` directory. Keep resource names and numbered format placeholders.
 Use Android plurals for text that changes with quantity. Leave fixed labels
 marked `translatable="false"` in the default resources.
+
+When a translation is ready to ship, add its BCP 47 language tag to
+`Android/src/app/src/main/res/xml/app_locales.xml`. Both Android's system picker
+and OlliteRT's in-app picker use this list.
 
 Run `:app:lintStableDebug` to check the translation resources before submitting
 changes.

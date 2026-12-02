@@ -23,10 +23,10 @@ import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
@@ -59,7 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.ollitert.llm.server.data.prefs.isKeepScreenOn
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
   private val modelManagerViewModel: ModelManagerViewModel by viewModels()
   private val serverViewModel: ServerViewModel by viewModels()
@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
     private set
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    val splashScreen = installSplashScreen()
     super.onCreate(savedInstanceState)
 
     fun setContent() {
@@ -112,9 +113,6 @@ class MainActivity : ComponentActivity() {
     }
 
     modelManagerViewModel.loadModelAllowlist()
-
-    // Show splash screen.
-    val splashScreen = installSplashScreen()
 
     // Set the content when the system-provided splash screen is not shown.
     //

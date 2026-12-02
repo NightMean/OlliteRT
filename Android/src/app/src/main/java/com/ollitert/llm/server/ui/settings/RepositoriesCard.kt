@@ -63,7 +63,7 @@ internal fun RepositoriesCard(
 }
 
 @Composable
-internal fun SettingsNavigationCard(icon: ImageVector, title: String, description: String, hint: String,
+internal fun SettingsNavigationCard(icon: ImageVector, title: String, description: String, hint: String? = null,
   searchQuery: String, onClick: () -> Unit) {
   Row(
     modifier = Modifier
@@ -95,12 +95,14 @@ internal fun SettingsNavigationCard(icon: ImageVector, title: String, descriptio
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      Spacer(modifier = Modifier.height(4.dp))
-      Text(
-        text = hint,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-      )
+      if (hint != null) {
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = hint,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+        )
+      }
     }
     Spacer(modifier = Modifier.width(12.dp))
     Icon(

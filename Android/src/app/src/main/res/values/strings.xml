@@ -150,8 +150,8 @@
   <string name="dialog_trim_prompt_warning_body">This will hard-cut prompts that exceed the context window, discarding content from the beginning — including system prompts, tool definitions, and earlier conversation history.\n\nThe model will receive incomplete context, which typically results in incoherent, off-topic, or nonsensical responses.\n\nOnly enable this if requests are being rejected for exceeding context limits and no other strategy (truncate history, compact schemas) is sufficient.</string>
   <string name="button_enable_anyway">Enable Anyway</string>
   <string name="dialog_reset_defaults_title">Reset to Defaults</string>
-  <string name="dialog_reset_defaults_body">This will reset all settings to their default values, including port, server bearer token, Hugging Face and ModelScope tokens, inference settings, system prompts, and all toggles.</string>
-  <string name="dialog_reset_defaults_body_server_active">This will reset all settings to their default values, including port, server bearer token, Hugging Face and ModelScope tokens, inference settings, system prompts, and all toggles.\n\nThe server will be stopped.</string>
+  <string name="dialog_reset_defaults_body">This will reset the port, server bearer token, Hugging Face and ModelScope tokens, inference settings, system prompts, and all toggles to their defaults. The app language stays the same.</string>
+  <string name="dialog_reset_defaults_body_server_active">This will reset the port, server bearer token, Hugging Face and ModelScope tokens, inference settings, system prompts, and all toggles to their defaults. The app language stays the same.\n\nThe server will be stopped.</string>
   <string name="button_reset">Reset</string>
   <string name="dialog_reset_inference_title">Reset to Defaults</string>
   <string name="dialog_reset_inference_body">This will reset all inference settings to their default values for this model. The model will reload to apply the changes.</string>
@@ -260,7 +260,7 @@
   <string name="toast_settings_saved">Settings saved</string>
   <string name="toast_settings_saved_restart_manual">Settings saved. Restart the server manually for changes to take effect.</string>
   <string name="toast_server_restarting">Server restarting with updated settings</string>
-  <string name="toast_settings_reset">All settings reset to defaults</string>
+  <string name="toast_settings_reset">Settings reset to defaults</string>
   <string name="toast_logs_cleared">Activity log entries deleted</string>
   <string name="toast_token_cleared">Token cleared</string>
   <string name="toast_token_regenerated">Token regenerated — save to apply</string>
@@ -484,6 +484,9 @@
 
   <!-- Settings: Developer card -->
   <string name="settings_card_developer">Developer</string>
+  <string name="settings_card_language">Language</string>
+  <string name="settings_app_language_desc">Choose the language OlliteRT uses.</string>
+  <string name="settings_language_system_default">System default</string>
   <string name="settings_verbose_debug">Verbose Debug Mode</string>
   <string name="settings_verbose_debug_desc">Logs additional details: full stack traces, memory snapshots, model config, per-request timing. May impact performance</string>
   <string name="settings_export_logcat">Export Debug Logs</string>

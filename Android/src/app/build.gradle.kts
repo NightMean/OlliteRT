@@ -204,6 +204,7 @@ dependencies {
   // (app backgrounded), preventing unnecessary recomposition and battery drain.
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.appcompat)
   implementation(libs.androidx.browser)
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.ui)
