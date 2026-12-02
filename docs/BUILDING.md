@@ -4,7 +4,6 @@
 
 - [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
-- [Experimental Android 10 and 11 Support](#experimental-android-10-and-11-support)
 - [Product Flavors](#product-flavors)
 - [App Icons](#app-icons)
 - [Versioning](#versioning)
@@ -77,87 +76,7 @@ Android/src/app/build/outputs/apk/{flavor}/{buildType}/
 ```
 
 > [!NOTE]
-> Only **arm64-v8a** is supported. The LiteRT native library crashes on x86_64 emulators (SIGILL — unsupported CPU instructions), and 32-bit architectures have no native libraries at all. Nearly all Android devices from 2017+ are arm64-v8a.
-
-## Experimental Android 10 and 11 Support
-
-This branch uses **API 29** as the minimum, targets API 35, and builds against
-API 36. It uses Google's official LiteRT-LM runtime. Android 10 and 11 support
-is experimental. Use the checklist to test inference on your device.
-
-Use the `dev` flavor for a side-by-side install with the stable or beta app.
-An existing APK still requires the Android version declared in its manifest.
-
-From the repository root, on Windows PowerShell:
-
-```powershell
-Set-Location Android\src
-.\gradlew.bat :app:assembleDevDebug :app:lintDevDebug :app:testDevDebugUnitTest
-
-# Replace SERIAL with the intended device from adb devices -l.
-$apk = Get-ChildItem .\app\build\outputs\apk\dev\debug\*.apk | Select-Object -First 1
-adb -s SERIAL install -r $apk.FullName
-adb -s SERIAL shell am start -n com.ollitert.llm.server.dev/com.ollitert.llm.server.MainActivity
-```
-
-The APK remains **arm64-v8a only**. A debug APK uses the local debug signing key;
-it cannot update an existing `dev` installation signed with a different key.
-
-### Automated coverage
-
-JVM regressions cover unknown SoC metadata, generic model-file selection, and
-rejection of unmatched NPU-only models. Instrumented tests check the packaged
-minimum SDK, installer lookup, platform SoC access, the OpenCL accessibility
-probe, and persistence.
-
-On GitHub, open **Actions → Instrumented tests — Android emulator**, then
-select **Run workflow**. Leave **api-level** set to **all** to run `stableDebug`
-on API 29 through 37, or select a single API level for debugging. The workflow
-must exist on the default branch before GitHub can dispatch it. It uses x86_64
-emulators and retains XML and HTML reports for 14 days.
-
-To run the same suite on a connected emulator:
-
-```powershell
-.\gradlew.bat :app:connectedStableDebugAndroidTest -PDISABLE_ABI_SPLITS=true
-```
-
-The command disables ABI splits for the emulator test run. Use the
-physical-device checklist below to verify ARM64 CPU or GPU inference.
-
-### Physical-device acceptance checklist
-
-Record the device, ROM, Android API level, app commit, model revision,
-accelerator, and context size. Use this checklist before promoting experimental
-support.
-
-1. Install the branch APK on Android 10 or 11 and cold-launch it. Tap **Get
-   Started**, acknowledge the experimental support notice, and complete
-   onboarding. Browse the catalog and reopen it after backgrounding. API 29
-   and 30 report an unknown SoC. On Android 10, check the floating monitor
-   position and the update link for your installation source.
-2. Download or import a small **CPU-capable text model**, such as Gemma 3 1B.
-   Select **CPU** explicitly and start with a small context, such as 1024 tokens.
-   With notifications enabled, confirm a background download completes and its
-   completion notification appears, then confirm the server notification appears.
-   On API 29 through 32, also confirm the download completes with notifications
-   disabled.
-3. Confirm `/health`, `/v1/models`, and both non-streaming and streaming
-   `/v1/chat/completions` requests work. Exercise cancellation, stop/restart,
-   model reload, and screen-off/background serving.
-4. Only after CPU succeeds, test **GPU** separately with the same model and
-   settings. Record the effective backend from Logs: an OpenCL probe passing is
-   not proof that a GPU kernel works, and a CPU fallback is not a GPU success.
-5. Repeat the smoke checks on an Android 12+ ARM64 device. Test boot auto-start
-   if enabled, and test vision/audio separately before claiming those work.
-
-Capture relevant errors with `adb -s SERIAL logcat -d -v threadtime` and redact
-tokens, client prompts, and other private data before sharing. Native linkage
-errors, `SIGILL`, or GPU driver crashes require device-level investigation;
-lowering the manifest cannot resolve them.
-
-See [SDK Compatibility](SDK_COMPATIBILITY.md#android-version-compatibility) for
-the dependency evidence and its limitations.
+> OlliteRT APKs require **arm64-v8a** for inference.
 
 ## Product Flavors
 
@@ -268,6 +187,21 @@ export KEY_PASSWORD=...
 # Both at once
 ./gradlew :app:compileStableDebugKotlin :app:lintStableDebug :app:testStableDebugUnitTest
 ```
+
+### Instrumented tests
+
+On GitHub, open **Actions → Instrumented tests — Android emulator** and select
+**Run workflow**. Choose **all** to test API 29 through 37, or select one API
+level to debug. The workflow runs on x86_64 emulators and keeps reports for
+14 days.
+
+To run the same suite on a local x86_64 emulator, run this from `Android/src`:
+
+```bash
+./gradlew :app:connectedStableDebugAndroidTest -PDISABLE_ABI_SPLITS=true
+```
+
+These tests cover Android integration. Use native ARM64 for inference tests.
 
 ## Translations
 

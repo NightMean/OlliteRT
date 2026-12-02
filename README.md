@@ -68,8 +68,6 @@
 > [!IMPORTANT]
 > Requires Android 10+ (**Android 10 and 11 are experimental**). Android 12+ is recommended. Use an **arm64-v8a** device with at least 6 GB RAM. For multimodal models, 8 GB+ is recommended (see [model table](#available-models)).
 
-To try Android 10 or 11, build this branch's `devDebug` APK and start with a small CPU text model. The minimum Android version for a published APK depends on its manifest. See the [build and device checklist](docs/BUILDING.md#experimental-android-10-and-11-support).
-
 ## Available Models
 
 | Model | Size | Min RAM | Context | Capabilities |
@@ -125,7 +123,7 @@ Full API docs and examples: **[docs/api/API.md](docs/api/API.md)**
 <details>
 <summary><strong>Known limitations — click to expand</strong></summary>
 
-- **arm64-v8a only** — other architectures (armeabi-v7a, x86, x86_64) are not supported. The LiteRT runtime ships native libraries for x86_64 but they crash on Android emulators due to unsupported CPU instructions. Nearly all Android devices from 2017+ are arm64-v8a.
+- **ARM64 only** — OlliteRT APKs require `arm64-v8a` for inference.
 - **Single model, single request** — one model loaded at a time, requests queue sequentially (LiteRT SDK limitation). On-demand model loading via client requests is planned for a future release.
 - **Tool calling is model-dependent** — Native tool calling requires models trained for function calling (such as Gemma 4). For models that don't support native tool calling, you can disable **Tool Schema Injection** in settings to use prompt-based fallback parsing instead.
 - **Token counts are estimated** — the LiteRT runtime doesn't expose a tokenizer API, so counts are approximated using character length ÷ 4. Reasonably accurate for English text, less so for code or multilingual content.

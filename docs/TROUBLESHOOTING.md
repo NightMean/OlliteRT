@@ -1,6 +1,5 @@
 # Troubleshooting
 
-- [Installation](#installation)
 - [Connection Issues](#connection-issues)
 - [Performance](#performance)
 - [Models](#models)
@@ -10,20 +9,6 @@
 - [Model Sources & Updates](#model-sources--updates)
 - [Tool Calling](#tool-calling-experimental)
 - [Voice Transcription](#voice-transcription)
-
-## Installation
-
-### "There was a problem parsing the package" on Android 10 or 11
-
-Check the APK's declared minimum Android version. Android 10 requires
-`minSdk` 29 or lower. Android 11 requires 30 or lower.
-Use the [experimental build instructions](BUILDING.md#experimental-android-10-and-11-support)
-and `adb -s SERIAL install -r APK_PATH` to capture the installation error.
-
-If installation succeeds but the app or a model fails to start, record the ROM,
-app commit, model, selected accelerator, and relevant logs. Start with a small
-text model on **CPU**, then test GPU separately. An unknown SoC is expected on
-Android 10 and 11. The catalog still shows generic CPU and GPU models.
 
 ## Connection Issues
 
@@ -182,17 +167,21 @@ screen to see live server metrics. [Android 10 overlay rules](https://developer.
 
 ### No notification showing
 
-OlliteRT needs notification permission to show the foreground service notification. If you denied the permission:
+On Android 10 through 12L, use the app's notification switch in Android Settings.
+On Android 13 and later, also allow the notification permission if Android
+prompts you. [Android notification permission](https://developer.android.com/develop/ui/compose/notifications/notification-permission)
 
 1. Go to Android Settings → Apps → OlliteRT → Notifications
 2. Enable notifications
 3. Make sure the server notification channel is not muted
 
 > [!TIP]
-> OlliteRT shows a warning banner at the top of the Models screen if notification permission is missing. Tap the banner to go directly to the setting.
+> The Models screen shows a warning when app notifications are off. Tap the
+> banner to open notification settings. Check individual channels there.
 
 > [!NOTE]
-> The server will still run without the notification, but Android may kill it in the background more aggressively.
+> The server and downloads can still run with notifications off. Server
+> controls and download alerts are hidden from the notification drawer.
 
 ## Model Sources & Updates
 
@@ -205,7 +194,8 @@ OlliteRT needs notification permission to show the foreground service notificati
 
 ### Model update notifications not appearing
 
-- **Notification permission** — make sure OlliteRT has notification permission and the "Model Updates" notification channel is not muted in Android Settings → Apps → OlliteRT → Notifications
+- **Notifications** — enable app notifications and the **Model Updates**
+  channel in Android Settings → Apps → OlliteRT → Notifications
 - **No updates available** — the background worker checks for updates approximately every 24 hours. If no newer model files exist in the source, no notification is shown
 - **Battery optimization** — if OlliteRT is battery-optimized, Android may prevent the background worker from running. See [Auto-start on boot doesn't work](#auto-start-on-boot-doesnt-work) for how to disable battery optimization
 

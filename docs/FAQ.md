@@ -34,13 +34,9 @@
 
 ### What are the minimum requirements?
 
-This branch supports **Android 10+** (API 29) on an **arm64-v8a** device with at least **6 GB RAM**. Multimodal models need more memory, with 8 GB+ recommended. Android 10 and 11 are experimental. Android 12+ is recommended.
+OlliteRT requires **Android 10+** (API 29) on an **arm64-v8a** device with at least **6 GB RAM**. Multimodal models need more memory, with 8 GB+ recommended. Android 10 and 11 are experimental. Android 12+ is recommended.
 
-Inference depends on CPU instructions, available memory, and GPU drivers on the device. Begin with a small CPU text model and follow the [device checklist](BUILDING.md#experimental-android-10-and-11-support). See also the [LiteRT-LM dependency details](SDK_COMPATIBILITY.md#android-version-compatibility).
-
-**Other architectures (armeabi-v7a, x86, x86_64) are not supported for inference** — the LiteRT native library crashes on x86_64 emulators due to unsupported CPU instructions, and 32-bit architectures have no native libraries at all. Emulator tests cover Android integration, not model execution.
-
-See the [Model Guide](MODELS.md) for per-model RAM requirements.
+On Android 10 and 11, start with a small text model on CPU. See the [Model Guide](MODELS.md) for per-model RAM requirements.
 
 ---
 
