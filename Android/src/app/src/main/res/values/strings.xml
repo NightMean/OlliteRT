@@ -293,7 +293,7 @@
   <string name="settings_keep_screen_awake_desc">Prevent screen from turning off while app is open</string>
   <string name="settings_floating_monitor">Floating Monitor</string>
   <string name="settings_floating_monitor_desc">Show live server metrics over other apps while OlliteRT is in the background. Requires permission to display over other apps.</string>
-  <string name="settings_floating_monitor_android10_go">Android 10 (Go edition) blocks new grants of this permission. On other devices, allow Display over other apps to use the floating monitor.</string>
+  <string name="settings_floating_monitor_android10_go">Allow Display over other apps to use the floating monitor. If your device runs Android 10 (Go edition), Android blocks new grants of this permission.</string>
   <string name="settings_reset_floating_monitor_position">Reset floating window position</string>
   <string name="settings_reset_floating_monitor_position_desc">Move it back to its default screen position.</string>
   <string name="toast_floating_monitor_position_reset">Floating window position reset</string>
