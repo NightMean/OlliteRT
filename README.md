@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/OpenAI_Compatible-412991?logo=openai&logoColor=white" alt="OpenAI Compatible" />
     <img src="https://img.shields.io/badge/Anthropic_Compatible-D97757?logo=anthropic&logoColor=white" alt="Anthropic Compatible" />
     <br />  
-    <img src="https://img.shields.io/badge/Android_12+-34A853?logo=android&logoColor=white" alt="Android 12+" />
+    <img src="https://img.shields.io/badge/Android_10%2B-34A853?logo=android&logoColor=white" alt="Android 10+" />
     <img src="https://img.shields.io/badge/Android_10_and_11-experimental-yellow?logo=android&logoColor=white" alt="Android 10 and 11 experimental" />
     <a href="LICENSE"><img src="https://img.shields.io/github/license/NightMean/ollitert?style=flat" alt="License" /></a>
   </div>
