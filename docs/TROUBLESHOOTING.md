@@ -159,19 +159,29 @@ Android encrypts app data with your lock screen credential (PIN, pattern, or pas
 > [!TIP]
 > If the phone is a dedicated server (in a drawer, on a shelf, plugged in permanently), it is recommended to remove the lock screen entirely (Android Settings → Security → Screen Lock → None) so it can recover from power outages automatically.
 
+### Floating monitor on Android 10 (Go edition)
+
+Android 10 (Go edition) blocks new grants of the permission to display over
+other apps. The floating monitor requires this permission. Open the **Status**
+screen to see live server metrics. [Android 10 overlay rules](https://developer.android.com/about/versions/10/behavior-changes-all#system-alert-window)
+
 ### No notification showing
 
-OlliteRT needs notification permission to show the foreground service notification. If you denied the permission:
+On Android 10 through 12L, use the app's notification switch in Android Settings.
+On Android 13 and later, also allow the notification permission if Android
+prompts you. [Android notification permission](https://developer.android.com/develop/ui/compose/notifications/notification-permission)
 
 1. Go to Android Settings → Apps → OlliteRT → Notifications
 2. Enable notifications
 3. Make sure the server notification channel is not muted
 
 > [!TIP]
-> OlliteRT shows a warning banner at the top of the Models screen if notification permission is missing. Tap the banner to go directly to the setting.
+> The Models screen shows a warning when app notifications are off. Tap the
+> banner to open notification settings. Check individual channels there.
 
 > [!NOTE]
-> The server will still run without the notification, but Android may kill it in the background more aggressively.
+> The server and downloads can still run with notifications off. Server
+> controls and download alerts are hidden from the notification drawer.
 
 ## Model Sources & Updates
 
@@ -184,7 +194,8 @@ OlliteRT needs notification permission to show the foreground service notificati
 
 ### Model update notifications not appearing
 
-- **Notification permission** — make sure OlliteRT has notification permission and the "Model Updates" notification channel is not muted in Android Settings → Apps → OlliteRT → Notifications
+- **Notifications** — enable app notifications and the **Model Updates**
+  channel in Android Settings → Apps → OlliteRT → Notifications
 - **No updates available** — the background worker checks for updates approximately every 24 hours. If no newer model files exist in the source, no notification is shown
 - **Battery optimization** — if OlliteRT is battery-optimized, Android may prevent the background worker from running. See [Auto-start on boot doesn't work](#auto-start-on-boot-doesnt-work) for how to disable battery optimization
 
@@ -239,4 +250,3 @@ Multimodal models treat audio as conversational input by default — they respon
 - **Check audio format** — WAV, MP3, OGG (Vorbis), and FLAC are supported. See [Multimodal → Audio not working](#audio-not-working) for format details
 - **Check model capabilities** — only models with Audio capability support audio input (Gemma 4, Gemma 3n). See the [Model Guide](MODELS.md#supported-models)
 - **Try a different model** — transcription quality varies between models. Larger models generally produce better results
-

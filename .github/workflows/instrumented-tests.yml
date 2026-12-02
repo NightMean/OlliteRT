@@ -1,164 +1,185 @@
 name: Instrumented tests — Android emulator
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'Android/src/gradle.properties'
   workflow_dispatch:
+    inputs:
+      api-level:
+        description: Run all API levels or select one for debugging
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - '29'
+          - '30'
+          - '31'
+          - '32'
+          - '33'
+          - '34'
+          - '35'
+          - '36'
+          - '37'
 
 permissions:
   contents: read
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 concurrency:
-  group: instrumented-tests-${{ github.ref }}
+  group: instrumented-tests-${{ github.ref }}-${{ inputs.api-level }}
   cancel-in-progress: true
 
 jobs:
+  select-api-levels:
+    name: Select Android API levels
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: Build test matrix
+        id: select
+        env:
+          REQUESTED_API: ${{ inputs.api-level }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          supported = {str(api): api for api in range(29, 38)}
+          requested = os.environ["REQUESTED_API"]
+          if requested == "all":
+              selected = list(supported.values())
+          elif requested in supported:
+              selected = [supported[requested]]
+          else:
+              raise SystemExit("Select all or a single Android API level from 29 to 37.")
+
+          # Google names the API 37 platform and emulator image packages android-37.0.
+          matrix = {
+              "include": [
+                  {"api-level": api, "sdk-api-level": "37.0" if api == 37 else str(api)}
+                  for api in selected
+              ]
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"matrix={json.dumps(matrix)}", file=output)
+          PY
+
   instrumented-tests:
-    runs-on: ubuntu-latest
+    needs: select-api-levels
+    name: Android API ${{ matrix.api-level }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select-api-levels.outputs.matrix) }}
     defaults:
       run:
         working-directory: Android/src
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-        working-directory: .
+          sudo udevadm trigger --name-match=kvm --settle
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "::error::The runner cannot access /dev/kvm"
+            exit 1
+          fi
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
       - name: Install Android SDK packages
-        run: |
-          sdkmanager --licenses < /dev/null > /dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" "system-images;android-31;default;x86_64" "emulator"
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 
       - name: Run instrumented tests
-        uses: reactivecircus/android-emulator-runner@v2
+        id: instrumented_tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 31
+          api-level: ${{ matrix.sdk-api-level }}
           arch: x86_64
           target: default
-          force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim
           disable-animations: true
           working-directory: Android/src
           script: ./gradlew --no-daemon :app:connectedStableDebugAndroidTest -PDISABLE_ABI_SPLITS=true
 
       - name: Upload test reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: instrumented-test-reports-${{ github.sha }}
-          path: Android/src/app/build/reports/androidTests/connected/
-          if-no-files-found: ignore
+          name: instrumented-test-reports-api-${{ matrix.api-level }}-${{ github.sha }}
+          path: |
+            Android/src/app/build/reports/androidTests/connected/
+            Android/src/app/build/outputs/androidTest-results/connected/
+          if-no-files-found: warn
           retention-days: 14
 
-      - name: Job summary
+      - name: Summarize test results
         if: always()
+        working-directory: .
         env:
-          REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
+          API_LEVEL: ${{ matrix.api-level }}
+          TEST_OUTCOME: ${{ steps.instrumented_tests.outcome }}
         run: |
-          RESULTS_DIR="app/build/outputs/androidTest-results/connected/debug/flavors/stable"
-          COMMIT_SHA=$(git rev-parse --short HEAD)
-          COMMIT_FULL=$(git rev-parse HEAD)
-          APP_VERSION=$(grep -oP '(?<=^APP_VERSION_NAME=).+' gradle.properties)
-          BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "detached")
+          python3 - <<'PY'
+          import os
+          import sys
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
 
-          TOTAL=0; PASSED=0; FAILED=0; SKIPPED=0; ERRORS=0; TIME="0"
-          if [ -d "$RESULTS_DIR" ]; then
-            for XML in "$RESULTS_DIR"/*.xml; do
-              [ -f "$XML" ] || continue
-              T=$(grep -oP '(?<=tests=")[^"]+' "$XML" | head -1)
-              F=$(grep -oP '(?<=failures=")[^"]+' "$XML" | head -1)
-              E=$(grep -oP '(?<=errors=")[^"]+' "$XML" | head -1)
-              S=$(grep -oP '(?<=skipped=")[^"]+' "$XML" | head -1)
-              TM=$(grep -oP '(?<=time=")[^"]+' "$XML" | head -1)
-              TOTAL=$((TOTAL + ${T:-0}))
-              FAILED=$((FAILED + ${F:-0}))
-              ERRORS=$((ERRORS + ${E:-0}))
-              SKIPPED=$((SKIPPED + ${S:-0}))
-              TIME=$(python3 -c "print(round(${TIME:-0} + ${TM:-0}, 2))")
-            done
-            PASSED=$((TOTAL - FAILED - ERRORS - SKIPPED))
-          fi
+          results = Path("Android/src/app/build/outputs/androidTest-results/connected")
+          passed = failed = skipped = 0
+          report_errors = []
+          for report in sorted(results.rglob("TEST-*.xml")):
+              try:
+                  root = ET.parse(report).getroot()
+              except (ET.ParseError, OSError) as exc:
+                  report_errors.append(f"{report.name}: {exc}")
+                  continue
+              for case in root.iter("testcase"):
+                  if case.find("failure") is not None or case.find("error") is not None:
+                      failed += 1
+                  elif case.find("skipped") is not None:
+                      skipped += 1
+                  else:
+                      passed += 1
 
-          if [ "$FAILED" -gt 0 ] || [ "$ERRORS" -gt 0 ]; then
-            STATUS="❌ FAILED"
-          elif [ "$TOTAL" -eq 0 ]; then
-            STATUS="⚠️ NO TESTS RUN"
-          else
-            STATUS="✅ PASSED"
-          fi
-
-          TRIGGER="push"
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            TRIGGER="manual"
-          fi
-
-          {
-            echo "## Instrumented Tests: $STATUS"
-            echo ""
-            echo "| Property | Value |"
-            echo "|----------|-------|"
-            echo "| **Commit** | [\`$COMMIT_SHA\`](https://github.com/$REPO/commit/$COMMIT_FULL) |"
-            echo "| **Branch** | \`$BRANCH\` |"
-            echo "| **App version** | $APP_VERSION |"
-            echo "| **Trigger** | $TRIGGER |"
-            echo "| **Build type** | stableDebug |"
-            echo "| **Emulator** | API 31, x86_64 |"
-            echo "| **Total tests** | $TOTAL |"
-            echo "| **Passed** | $PASSED |"
-            if [ "$FAILED" -gt 0 ] || [ "$ERRORS" -gt 0 ]; then
-              echo "| **Failed** | $((FAILED + ERRORS)) |"
-            fi
-            if [ "$SKIPPED" -gt 0 ]; then
-              echo "| **Skipped** | $SKIPPED |"
-            fi
-            echo "| **Duration** | ${TIME}s |"
-            echo ""
-            if [ -d "$RESULTS_DIR" ] && [ "$TOTAL" -gt 0 ]; then
-              echo "<details><summary>Test classes</summary>"
-              echo ""
-              # Android produces one XML per device — extract per-class results from testcase elements
-              for XML in "$RESULTS_DIR"/*.xml; do
-                [ -f "$XML" ] || continue
-                grep -oP '(?<=classname=")[^"]+' "$XML" | sort -u | while read -r CLASS; do
-                  CT=$(grep -c "classname=\"$CLASS\"" "$XML")
-                  # Count failures: testcases with a <failure> child element
-                  CF=$(grep -B1 '<failure' "$XML" | grep -c "classname=\"$CLASS\"" || true)
-                  SHORT_CLASS="${CLASS##*.}"
-                  if [ "$CF" -gt 0 ]; then
-                    echo "- ❌ \`$SHORT_CLASS\` — ${CT} tests, ${CF} failed"
-                  else
-                    echo "- ✅ \`$SHORT_CLASS\` — ${CT} tests"
-                  fi
-                done
-              done
-              echo ""
-              echo "</details>"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          outcome = os.environ.get("TEST_OUTCOME") or "unavailable"
+          invalid_results = bool(report_errors or failed or not passed)
+          status = outcome if outcome != "success" else (
+              "invalid test results" if invalid_results else "passed"
+          )
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(
+                  f"## Android API {os.environ['API_LEVEL']} emulator: {status}\n\n"
+                  f"stableDebug, x86_64 platform tests (no native inference)\n\n"
+                  f"- Emulator test step: {outcome}\n"
+                  f"- Passed: {passed}\n"
+                  f"- Failed: {failed}\n"
+                  f"- Skipped: {skipped}\n"
+                  f"- Unreadable reports: {len(report_errors)}\n"
+              )
+          if outcome == "success" and invalid_results:
+              for error in report_errors:
+                  print(error, file=sys.stderr)
+              sys.exit("Expected readable reports with at least one passing test and no failures")
+          PY

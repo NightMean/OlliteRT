@@ -338,6 +338,13 @@ val NOTIFICATION_SETTINGS = SettingDef.Custom(
   card = CardId.UPDATES,
 )
 
+val APP_LANGUAGE = SettingDef.Custom(
+  key = "app_language",
+  labelRes = R.string.settings_card_language,
+  descriptionRes = R.string.settings_app_language_desc,
+  card = CardId.LANGUAGE,
+)
+
 // ─── Developer Card ───────────────────────────────────────────────
 
 val VERBOSE_DEBUG = SettingDef.Toggle(

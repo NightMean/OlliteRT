@@ -16,7 +16,6 @@
 package com.ollitert.llm.server.ui.modelmanager
 
 import android.app.ActivityManager
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -73,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.copyToClipboard
 import com.ollitert.llm.server.common.humanReadableSize
+import com.ollitert.llm.server.common.repositoryDeviceHint
 import com.ollitert.llm.server.ui.common.PlainTooltipIconButton
 import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
 import com.ollitert.llm.server.ui.modelmanager.components.ModelFeatureChip
@@ -117,7 +117,7 @@ internal fun RepositoryModelDetailsSheet(
       ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }.totalMem
     }
   }
-  val device = remember { "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL} ${Build.BOARD} ${Build.HARDWARE}" }
+  val device = repositoryDeviceHint
   val (possibleFiles, otherFiles) = remember(files, totalMemory, device) {
     files.partition { mayWorkOnDevice(it.path, it.sizeBytes, totalMemory, device) }
   }

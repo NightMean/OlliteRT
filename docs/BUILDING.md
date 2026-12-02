@@ -9,6 +9,7 @@
 - [Versioning](#versioning)
 - [Signing Release Builds](#signing-release-builds)
 - [Lint & Tests](#lint--tests)
+- [Translations](#translations)
 - [Model Allowlist](#model-allowlist)
 - [R8 & ProGuard](#r8--proguard)
 
@@ -22,7 +23,7 @@
 - **Gradle** 9.4.1 (bundled via wrapper)
 - **Git** — required at build time to embed the commit hash in `BuildConfig.GIT_HASH` and for auto-versioning (`APP_VERSION_CODE=auto`)
 - **LiteRT LM SDK** — bundled via Gradle dependency (see [SDK Compatibility](SDK_COMPATIBILITY.md) for version mapping)
-- **Minimum SDK** — Android 12 (API 31)
+- **Minimum SDK** — Android 10 (API 29). Android 10 and 11 are experimental. Android 12+ is recommended.
 
 ### `local.properties`
 
@@ -75,7 +76,7 @@ Android/src/app/build/outputs/apk/{flavor}/{buildType}/
 ```
 
 > [!NOTE]
-> Only **arm64-v8a** is supported. The LiteRT native library crashes on x86_64 emulators (SIGILL — unsupported CPU instructions), and 32-bit architectures have no native libraries at all. Nearly all Android devices from 2017+ are arm64-v8a.
+> OlliteRT APKs require **arm64-v8a** for inference.
 
 ## Product Flavors
 
@@ -186,6 +187,41 @@ export KEY_PASSWORD=...
 # Both at once
 ./gradlew :app:compileStableDebugKotlin :app:lintStableDebug :app:testStableDebugUnitTest
 ```
+
+### Instrumented tests
+
+On GitHub, open **Actions → Instrumented tests — Android emulator** and select
+**Run workflow**. Choose **all** to test API 29 through 37, or select one API
+level to debug. The workflow runs on x86_64 emulators and keeps reports for
+14 days.
+
+To run the same suite on a local x86_64 emulator, run this from `Android/src`:
+
+```bash
+./gradlew :app:connectedStableDebugAndroidTest -PDISABLE_ABI_SPLITS=true
+```
+
+These tests cover Android integration. Use native ARM64 for inference tests.
+
+## Translations
+
+Open **Settings → Language** above **Developer** to change the app language.
+Android 13 and later use Android's app language settings when available.
+Earlier versions use OlliteRT's picker. The screen may refresh when the
+language changes. **Reset to Defaults** keeps the selected language.
+
+The default English text is in `Android/src/app/src/main/res/values/strings.xml`
+relative to the repository root. Add translations in a locale-qualified
+`values-*` directory. Keep resource names and numbered format placeholders.
+Use Android plurals for text that changes with quantity. Leave fixed labels
+marked `translatable="false"` in the default resources.
+
+When a translation is ready to ship, add its BCP 47 language tag to
+`Android/src/app/src/main/res/xml/app_locales.xml`. Both Android's system picker
+and OlliteRT's in-app picker use this list.
+
+Run `:app:lintStableDebug` to check the translation resources before submitting
+changes.
 
 ## Model Allowlist
 

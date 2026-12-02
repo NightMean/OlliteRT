@@ -57,7 +57,7 @@ android {
 
   defaultConfig {
     applicationId = "com.ollitert.llm.server"
-    minSdk = 31
+    minSdk = 29
     targetSdk = 35
     versionCode = resolvedVersionCode
     versionName = findProperty("APP_VERSION_NAME") as String
@@ -140,7 +140,7 @@ android {
   // Only arm64-v8a is supported — LiteRT LM's x86_64 native library crashes
   // with SIGILL on Android emulators, and 32-bit architectures have no native
   // libraries at all.
-  // CI instrumented tests disable splits via -PDISABLE_ABI_SPLITS=true so the
+  // Local emulator tests can disable splits via -PDISABLE_ABI_SPLITS=true so the
   // universal APK installs on x86_64 emulators (tests don't load native libs).
   splits {
     abi {
@@ -204,6 +204,7 @@ dependencies {
   // (app backgrounded), preventing unnecessary recomposition and battery drain.
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.appcompat)
   implementation(libs.androidx.browser)
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.ui)

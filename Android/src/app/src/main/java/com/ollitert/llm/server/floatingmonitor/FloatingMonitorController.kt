@@ -19,6 +19,8 @@ package com.ollitert.llm.server.floatingmonitor
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.graphics.Point
+import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -231,8 +233,17 @@ class FloatingMonitorController @Inject constructor(
     }
   }
 
+  @Suppress("DEPRECATION")
   private fun displayBounds(): FloatingMonitorBounds {
-    val bounds = requireNotNull(windowManager).currentWindowMetrics.bounds
-    return FloatingMonitorBounds(bounds.width(), bounds.height())
+    val manager = requireNotNull(windowManager)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      val bounds = manager.currentWindowMetrics.bounds
+      return FloatingMonitorBounds(bounds.width(), bounds.height())
+    }
+
+    // Android 10 uses the full display area for this application overlay.
+    val size = Point()
+    manager.defaultDisplay.getRealSize(size)
+    return FloatingMonitorBounds(size.x, size.y)
   }
 }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.supportsRuntimeNotificationPermission
 
 // ── Shared UI dimension constants ──────────────────────────────────────────────
 /** Max width for ModalBottomSheet content across the app. */
@@ -46,22 +47,15 @@ val SMALL_BUTTON_CONTENT_PADDING =
 fun checkNotificationPermissionAndStartDownload(
   context: Context,
   launcher: ManagedActivityResultLauncher<String, Boolean>,
+  sdkInt: Int = Build.VERSION.SDK_INT,
   startDownload: () -> Boolean,
 ): Boolean {
-  // Check permission
-  when (PackageManager.PERMISSION_GRANTED) {
-    // Already got permission. Call the lambda.
-    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) -> {
-      return startDownload()
-    }
-
-    // Otherwise, ask for permission
-    else -> {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        return true
-      }
-      return false
-    }
+  if (!supportsRuntimeNotificationPermission(sdkInt) ||
+    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+      PackageManager.PERMISSION_GRANTED
+  ) {
+    return startDownload()
   }
+  launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+  return true
 }

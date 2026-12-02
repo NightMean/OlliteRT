@@ -17,7 +17,8 @@
     <img src="https://img.shields.io/badge/OpenAI_Compatible-412991?logo=openai&logoColor=white" alt="OpenAI Compatible" />
     <img src="https://img.shields.io/badge/Anthropic_Compatible-D97757?logo=anthropic&logoColor=white" alt="Anthropic Compatible" />
     <br />  
-    <img src="https://img.shields.io/badge/Android_12+-34A853?logo=android&logoColor=white" alt="Android 12+" />
+    <img src="https://img.shields.io/badge/Android_10%2B-34A853?logo=android&logoColor=white" alt="Android 10+" />
+    <img src="https://img.shields.io/badge/Android_10_and_11-experimental-yellow?logo=android&logoColor=white" alt="Android 10 and 11 experimental" />
     <a href="LICENSE"><img src="https://img.shields.io/github/license/NightMean/ollitert?style=flat" alt="License" /></a>
   </div>
 
@@ -65,7 +66,7 @@
 4. **Configure your client** — Use the endpoint shown on the Status screen (e.g. `http://PHONE_IP:8000/v1`) with any OpenAI-compatible client — Open WebUI, OpenClaw, Home Assistant, Python, etc. See **[Client Setup](docs/CLIENT_SETUP.md)** for detailed guides.
 
 > [!IMPORTANT]
-> Requires: Android 12+ · **arm64-v8a** device · 6 GB RAM minimum · 8 GB+ recommended for multimodal models (see [model table](#available-models))
+> Requires Android 10+ (**Android 10 and 11 are experimental**). Android 12+ is recommended. Use an **arm64-v8a** device with at least 6 GB RAM. For multimodal models, 8 GB+ is recommended (see [model table](#available-models)).
 
 ## Available Models
 
@@ -122,7 +123,7 @@ Full API docs and examples: **[docs/api/API.md](docs/api/API.md)**
 <details>
 <summary><strong>Known limitations — click to expand</strong></summary>
 
-- **arm64-v8a only** — other architectures (armeabi-v7a, x86, x86_64) are not supported. The LiteRT runtime ships native libraries for x86_64 but they crash on Android emulators due to unsupported CPU instructions. Nearly all Android devices from 2017+ are arm64-v8a.
+- **ARM64 only** — OlliteRT APKs require `arm64-v8a` for inference.
 - **Single model, single request** — one model loaded at a time, requests queue sequentially (LiteRT SDK limitation). On-demand model loading via client requests is planned for a future release.
 - **Tool calling is model-dependent** — Native tool calling requires models trained for function calling (such as Gemma 4). For models that don't support native tool calling, you can disable **Tool Schema Injection** in settings to use prompt-based fallback parsing instead.
 - **Token counts are estimated** — the LiteRT runtime doesn't expose a tokenizer API, so counts are approximated using character length ÷ 4. Reasonably accurate for English text, less so for code or multilingual content.
@@ -179,4 +180,3 @@ What happens on your phone stays on your phone. If that matters to you, consider
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE).
-

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -62,6 +63,7 @@ val allSettingDefs: List<SettingDef> = listOf(
   HA_INTEGRATION,
   // Updates
   AUTO_UPDATE_CHECK, CHECK_FREQUENCY, CROSS_CHANNEL_NOTIFY, CHECK_FOR_UPDATES, NOTIFICATION_SETTINGS,
+  APP_LANGUAGE,
   // Developer
   VERBOSE_DEBUG, EXPORT_LOGCAT,
   // Advanced Timeouts
@@ -155,6 +157,12 @@ val allCardDefs: List<CardDef> = listOf(
     titleRes = R.string.settings_card_updates,
     icon = CardIcon.Vector(Icons.Outlined.SystemUpdate),
     settings = listOf(AUTO_UPDATE_CHECK, CHECK_FREQUENCY, CROSS_CHANNEL_NOTIFY, CHECK_FOR_UPDATES, NOTIFICATION_SETTINGS),
+  ),
+  CardDef(
+    id = CardId.LANGUAGE,
+    titleRes = R.string.settings_card_language,
+    icon = CardIcon.Vector(Icons.Outlined.Language),
+    settings = listOf(APP_LANGUAGE),
   ),
   CardDef(
     id = CardId.DEVELOPER,

@@ -12,6 +12,7 @@ This document describes OlliteRT's internal architecture for contributors and an
 - [Persistence](#persistence)
 - [Request Flow](#request-flow)
 - [Tool Calling](#tool-calling)
+- [Android Compatibility](#android-compatibility)
 - [Dependencies](#dependencies)
 
 ---
@@ -270,6 +271,23 @@ For `/v1/chat/completions`, the enabled per-model prompt remains the native `sys
 
 The Anthropic `/v1/messages` endpoint converts its system field to a chat system message and uses this same pipeline. When the request explicitly supplies `system`, it suppresses the per-model prompt. The `/v1/responses` endpoint has a separate prompt pipeline; the chat-specific behavior above does not describe it.
 
+## Android Compatibility
+
+Android 10 and 11 use the same server and LiteRT-LM runtime as later versions.
+The app handles Android version differences at the point where it calls the
+platform API.
+
+- **Model selection.** `DeviceUtils` reads `Build.SOC_MODEL` on Android 12 and
+  later. On Android 10 and 11 it reports an unknown chipset. The catalog keeps
+  generic CPU and GPU model options and shows NPU-only models only when it has
+  an exact chipset match. Board and hardware names do not substitute for the
+  chipset in that decision.
+- **Downloads.** `DownloadWorker` provides foreground notification details
+  for expedited work on Android 10 and 11, where WorkManager can run the
+  download in a foreground service. The app requests the notification
+  permission only on Android 13 and later.
+  [WorkManager documentation](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work#backwards-compatibility-and-foreground-services)
+
 ## Dependencies
 
 | Library | Purpose |
@@ -285,5 +303,5 @@ The Anthropic `/v1/messages` endpoint converts its system field to a chat system
 | **[Coil](https://coil-kt.github.io/coil/)** | Async image loading (model source icons) |
 | **[kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)** | JSON serialization for API models |
 | **[Multiplatform Markdown Renderer](https://github.com/mikepenz/multiplatform-markdown-renderer)** | Markdown rendering in Compose (Material 3) |
-| **[Splash Screen](https://developer.android.com/develop/ui/views/launch/splash-screen)** | Android 12+ splash screen API |
+| **[Splash Screen](https://developer.android.com/develop/ui/views/launch/splash-screen)** | AndroidX splash screen compatibility |
 | **[OSS Licenses](https://developers.google.com/android/guides/opensource)** | Open source license display |

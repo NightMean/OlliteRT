@@ -55,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.GitHubConfig
+import com.ollitert.llm.server.common.supportsRuntimeNotificationPermission
 import com.ollitert.llm.server.ui.common.GpuUnavailableDialog
 import com.ollitert.llm.server.ui.theme.OlliteRTDeepBlue
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
@@ -94,9 +96,13 @@ fun GettingStartedScreen(
   val scrollState = rememberScrollState()
   val context = LocalContext.current
   val configuration = LocalConfiguration.current
+  val requiresExperimentalSupportAcknowledgment =
+    Build.VERSION.SDK_INT in Build.VERSION_CODES.Q..Build.VERSION_CODES.R
+  val requestsNotificationPermission = supportsRuntimeNotificationPermission()
   // Landscape phones have very limited vertical space — reduce padding and spacers
   val isShortScreen = configuration.screenHeightDp < 500
   var showGpuDialog by remember { mutableStateOf(false) }
+  var showExperimentalSupportDialog by rememberSaveable { mutableStateOf(false) }
 
   fun proceedOrShowGpuDialog() {
     if (shouldShowGpuDialog()) {
@@ -137,6 +143,24 @@ fun GettingStartedScreen(
   ) { _ ->
     // Proceed to battery optimization request regardless of notification result
     requestBatteryOptimizationExemption()
+  }
+
+  fun startPermissionFlow() {
+    if (requestsNotificationPermission) {
+      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    } else {
+      requestBatteryOptimizationExemption()
+    }
+  }
+
+  if (requiresExperimentalSupportAcknowledgment && showExperimentalSupportDialog) {
+    ExperimentalAndroidSupportDialog(
+      onDismiss = { showExperimentalSupportDialog = false },
+      onContinue = {
+        showExperimentalSupportDialog = false
+        startPermissionFlow()
+      },
+    )
   }
 
   if (showGpuDialog) {
@@ -210,7 +234,10 @@ fun GettingStartedScreen(
     ) {
       // Permission notice — notification + battery optimization
       Text(
-        text = stringResource(R.string.getting_started_permission_notice),
+        text = stringResource(
+          if (requestsNotificationPermission) R.string.getting_started_permission_notice
+          else R.string.getting_started_battery_notice,
+        ),
         style = MaterialTheme.typography.bodyLarge.copy(
           fontSize = 14.sp,
           lineHeight = 20.sp,
@@ -224,12 +251,10 @@ fun GettingStartedScreen(
 
       Button(
         onClick = {
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            // Android 13+: notification permission first, then battery opt in the callback
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+          if (requiresExperimentalSupportAcknowledgment) {
+            showExperimentalSupportDialog = true
           } else {
-            // Pre-Android 13: notification permission not needed, go straight to battery opt
-            requestBatteryOptimizationExemption()
+            startPermissionFlow()
           }
         },
         modifier = Modifier
