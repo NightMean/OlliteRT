@@ -848,7 +848,7 @@
   <string name="getting_started_permission_notice">Android may ask you to allow notifications and let the app run in the background.</string>
   <string name="getting_started_battery_notice">Android may ask you to let the app run in the background.</string>
   <string name="getting_started_experimental_android_title">Experimental Android support</string>
-  <string name="getting_started_experimental_android_body">Android 10 and 11 support is experimental. GPU acceleration and some model features may be unavailable on this device. We strongly recommend Android 12 or later.</string>
+  <string name="getting_started_experimental_android_body">Support for Android 10 and 11 is experimental. Some features may be unavailable on this device. Android 12 or later is strongly recommended.</string>
   <string name="getting_started_experimental_android_acknowledge">I understand the limitations</string>
   <string name="getting_started_button">Get Started</string>
   <string name="getting_started_learn_more">Learn More</string>
