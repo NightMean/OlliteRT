@@ -174,6 +174,12 @@ Android encrypts app data with your lock screen credential (PIN, pattern, or pas
 > [!TIP]
 > If the phone is a dedicated server (in a drawer, on a shelf, plugged in permanently), it is recommended to remove the lock screen entirely (Android Settings → Security → Screen Lock → None) so it can recover from power outages automatically.
 
+### Floating monitor on Android 10 (Go edition)
+
+Android 10 (Go edition) blocks new grants of the permission to display over
+other apps. The floating monitor requires this permission. Open the **Status**
+screen to see live server metrics. [Android 10 overlay rules](https://developer.android.com/about/versions/10/behavior-changes-all#system-alert-window)
+
 ### No notification showing
 
 OlliteRT needs notification permission to show the foreground service notification. If you denied the permission:
