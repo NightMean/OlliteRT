@@ -130,8 +130,9 @@ Record the device, ROM, Android API level, app commit, model revision,
 accelerator, and context size. Use this checklist before promoting experimental
 support.
 
-1. Install the branch APK on Android 10 or 11, cold-launch it, complete
-   onboarding, browse the catalog, and reopen it after backgrounding. API 29
+1. Install the branch APK on Android 10 or 11 and cold-launch it. Tap **Get
+   Started**, acknowledge the experimental support notice, and complete
+   onboarding. Browse the catalog and reopen it after backgrounding. API 29
    and 30 report an unknown SoC. On Android 10, check the floating monitor
    position and the update link for your installation source.
 2. Download or import a small **CPU-capable text model**, such as Gemma 3 1B.
