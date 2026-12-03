@@ -90,10 +90,8 @@ class AudioServiceManager(private val context: Context) {
       return@withLock asrEngine!!
     }
     unloadAsrLocked()
-    val engine = if (spec.modelId == AudioModelSpecs.VIBEVOICE_ASR_15B_ID ||
-      spec.modelId == AudioModelSpecs.VIBEVOICE_ASR_BITNET_ID
-    ) {
-      VibeVoiceAsrEngine(context, file, spec)
+    val engine = if (spec.engineType == AsrEngineType.LITERTLM) {
+      LiteRtLmAsrEngine(context, file, spec)
     } else {
       MediaPipeAsrEngine(context, file, spec)
     }
@@ -137,8 +135,8 @@ class AudioServiceManager(private val context: Context) {
 
   /**
    * Transcribes [wavBytes] (16-bit PCM WAV, mono or stereo, any source rate) with the loaded ASR
-   * engine. The decode + sample-rate conversion happen INSIDE the engine (each owns its rate:
-   * Parakeet/Qwen3 = 16 kHz, VibeVoice = 24 kHz), so the manager passes the raw bytes through.
+   * engine. Each engine owns its own sample rate (MediaPipe = 16 kHz, LiteRT-LM = per-model),
+   * so the manager passes the raw bytes through.
    */
   suspend fun transcribe(wavBytes: ByteArray, modelId: String? = null): String {
     val engine = loadAsr(modelId ?: asrModelId ?: AudioModelSpecs.PARAKEET_TDT_06B_V3_ID)

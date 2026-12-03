@@ -30,3 +30,5 @@
 .externalNativeBuild
 .cxx
 local.properties
+local_aar/
+local_maven/

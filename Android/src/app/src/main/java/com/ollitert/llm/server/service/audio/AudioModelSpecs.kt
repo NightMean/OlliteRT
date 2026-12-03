@@ -42,10 +42,20 @@ data class AudioModelSpec(
   val defaultLanguages: List<String> = emptyList(),
   val supportsGpu: Boolean = true,
   val warmUpText: String = "Hi.",
-  /** VibeVoice family only: encoder window in 24 kHz samples (streaming = 83200 / 3.467 s). */
-  val windowSamples: Int = 83_200,
-  /** VibeVoice family only: per-window advance in 24 kHz samples (streaming = 70400 / 2.933 s). */
-  val advanceSamples: Int = 70_400,
+  /** Which native backend this model uses (ASR only). */
+  val engineType: AsrEngineType = AsrEngineType.MEDIAPIPE,
+  /** Input sample rate in Hz (ASR only). MediaPipe = 16 kHz, VibeVoice = 24 kHz. */
+  val sampleRateHz: Int = 16_000,
+  /**
+   * Prompt template sent to the model (LiteRT-LM ASR only). `{duration}` is replaced with the
+   * clip length in seconds. MediaPipe models ignore this.
+   */
+  val promptTemplate: String = "This is a {duration} seconds audio, please transcribe it.",
+  /**
+   * Whether to apply the chat template in-session (LiteRT-LM ASR only). VibeVoice (generic_model)
+   * uses `false`; Qwen3-ASR (chat model) uses `true`.
+   */
+  val applyPromptTemplate: Boolean = false,
 )
 
 enum class AudioModelKind {
@@ -114,6 +124,10 @@ object AudioModelSpecs {
     expectedFileName = "qwen3_asr_0.6b_5s_i8.litertlm",
     defaultLanguages = listOf("en","zh","ru","es","ar","de","ko","fr","ja","pt","tr","vi","it","id","th","nl","pl","hi","ms","fa","cs","sv","da","fi","no","el","hu","ro","ur","bg"),
     supportsGpu = false,
+    engineType = AsrEngineType.LITERTLM,
+    sampleRateHz = 16_000,
+    applyPromptTemplate = false,
+    promptTemplate = "",
   )
 
   val QWEN3_ASR_17B = AudioModelSpec(
@@ -123,6 +137,10 @@ object AudioModelSpecs {
     expectedFileName = "Qwen3-ASR-1.7B.litertlm",
     defaultLanguages = listOf("en","zh","ru","es","ar","de","ko","fr","ja","pt","tr","vi","it","id","th","nl","pl","hi","ms","fa","cs","sv","da","fi","no","el","hu","ro","ur","bg"),
     supportsGpu = false,
+    engineType = AsrEngineType.LITERTLM,
+    sampleRateHz = 16_000,
+    applyPromptTemplate = false,
+    promptTemplate = "",
   )
 
 
@@ -133,6 +151,8 @@ object AudioModelSpecs {
     expectedFileName = "VibeVoice-ASR-Streaming-1.5B.litertlm",
     defaultLanguages = listOf("en"),
     supportsGpu = false,
+    engineType = AsrEngineType.LITERTLM,
+    sampleRateHz = 24_000,
   )
 
   val VIBEVOICE_ASR_BITNET = AudioModelSpec(
@@ -142,9 +162,8 @@ object AudioModelSpecs {
     expectedFileName = "VibeVoice-ASR-BitNet.litertlm",
     defaultLanguages = listOf("en"),
     supportsGpu = false,
-    // Non-streaming: 30 s (720000-sample) window, full advance (context reset per window).
-    windowSamples = 720_000,
-    advanceSamples = 720_000,
+    engineType = AsrEngineType.LITERTLM,
+    sampleRateHz = 24_000,
   )
 
   val ALL: List<AudioModelSpec> = listOf(PARAKEET_TDT_06B_V3, QWEN3_ASR_06B, QWEN3_ASR_17B, VIBEVOICE_ASR_15B, VIBEVOICE_ASR_BITNET, KOKORO_82M, POCKET_TTS_100M, PHONON_31M)

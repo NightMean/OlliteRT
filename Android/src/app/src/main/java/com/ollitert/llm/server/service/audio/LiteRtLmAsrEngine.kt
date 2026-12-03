@@ -22,31 +22,30 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val TAG = "VibeVoiceAsrEngine"
+private const val TAG = "LiteRtLmAsrEngine"
 
 /**
- * On-device ASR engine backed by the raw LiteRT-LM Conversation API (CPU) for the
- * VibeVoice-ASR-Streaming model — a `generic_model`, not a MediaPipe AudioTranscriber Omni
- * bundle (which is what Parakeet / Qwen3 use).
+ * On-device ASR engine backed by the raw LiteRT-LM Conversation API (CPU) for `generic_model`
+ * ASR bundles — VibeVoice-ASR, Qwen3-ASR, and any future LiteRT-LM speech-recognition model.
  *
  * The input WAV is passed directly to the runtime as a file path via [Content.AudioFile] —
  * exactly like the CLI's [BuildContentList] which expands `[audio:path]` into
- * `{"type":"audio","path":...}`. No decoding, no windowing, no re-encoding. The CLI
- * transcribes at WER 0.0 with this exact path; the previous windowing + re-encode approach
- * corrupted the audio and produced empty or hallucinated output.
+ * `{"type":"audio","path":...}`. No decoding, no windowing, no re-encoding.
  *
- * CPU-only by design (the GPU delegate corrupts/empty output for this bundle — see LiteRT-LM
- * #3684 and the Qwen3 A/B). Uses a dedicated cache directory so it never clobbers the chat
- * engine or MediaPipe ASR cache.
+ * CPU-only by design (the GPU delegate corrupts/empty output for these bundles). Uses a
+ * dedicated cache directory so it never clobbers the chat engine or MediaPipe ASR cache.
+ *
+ * The prompt template and sample rate are taken from [AudioModelSpec] so each model can
+ * use its own format.
  */
-class VibeVoiceAsrEngine(
+class LiteRtLmAsrEngine(
   private val context: Context,
   private val modelFile: File,
   private val spec: AudioModelSpec,
 ) : AsrEngine {
 
   private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-    Thread(runnable, "VibeVoiceAsrEngine").apply { isDaemon = true }
+    Thread(runnable, "LiteRtLmAsrEngine").apply { isDaemon = true }
   }
   private val engineDispatcher = executor.asCoroutineDispatcher()
 
@@ -63,8 +62,6 @@ class VibeVoiceAsrEngine(
       backend = Backend.CPU(),
       visionBackend = null,
       audioBackend = Backend.CPU(),
-      // Use the MODEL's default KV-cache size (null), matching the CLI which does not set
-      // --max_num_tokens.
       maxNumTokens = null,
       cacheDir = cacheDir.absolutePath,
     )
@@ -72,17 +69,13 @@ class VibeVoiceAsrEngine(
     e.initialize()
     engine = e
     modelName = spec.displayName
-    Log.i(TAG, "VibeVoice engine initialized (CPU) for $modelName")
+    Log.i(TAG, "LiteRT-LM ASR engine initialized (CPU) for $modelName @ ${spec.sampleRateHz}Hz")
   }
 
-  /**
-   * Transcribes [wavBytes] by writing the original WAV to a temp file and sending it as a
-   * single turn via [Content.AudioFile] — matching the CLI's exact content list.
-   */
   override suspend fun transcribe(wavBytes: ByteArray): String {
     prepare()
     if (!inFlight.compareAndSet(false, true)) {
-      throw IllegalStateException("VibeVoice ASR engine is already processing another clip.")
+      throw IllegalStateException("LiteRT-LM ASR engine is already processing another clip.")
     }
     try {
       return withContext(engineDispatcher) {
@@ -96,36 +89,38 @@ class VibeVoiceAsrEngine(
   /**
    * Writes the original WAV bytes to a temp file and sends it as a single turn via
    * [Content.AudioFile] — exactly like the CLI's [BuildContentList].
-   * No decoding, no windowing, no re-encoding.
    */
   private suspend fun transcribeDirect(wavBytes: ByteArray): String {
-    val eng = engine ?: throw IllegalStateException("VibeVoice ASR engine not prepared.")
+    val eng = engine ?: throw IllegalStateException("LiteRT-LM ASR engine not prepared.")
     val workDir = File(context.cacheDir, "${CACHE_DIRECTORY_NAME}_tmp").apply { mkdirs() }
-    val tempWav = File(workDir, "vb_${System.nanoTime()}.wav")
+    val tempWav = File(workDir, "asr_${System.nanoTime()}.wav")
     tempWav.writeBytes(wavBytes)
-    // Calculate duration from WAV data size (16-bit PCM mono 24kHz).
+
+    // Calculate duration from WAV data size (16-bit PCM mono).
     val dataSize = (wavBytes.size - 44).coerceAtLeast(0)
-    val durationSeconds = dataSize / 2.0 / SAMPLE_RATE_HZ
-    val prompt = "This is a ${String.format("%.2f", durationSeconds)} seconds audio, please transcribe it."
-    Log.i(TAG, "Transcribing: ${wavBytes.size} bytes, ${String.format("%.2f", durationSeconds)}s")
+    val durationSeconds = dataSize / 2.0 / spec.sampleRateHz
+    val prompt = spec.promptTemplate.replace("{duration}", String.format("%.2f", durationSeconds))
+    Log.i(TAG, "Transcribing: ${wavBytes.size} bytes, ${String.format("%.2f", durationSeconds)}s, prompt: $prompt")
+
     val conv = eng.createConversation(
       ConversationConfig(
         enableResponseFormat = false,
         samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0),
         systemInstruction = null,
-        applyPromptTemplateInSession = false,
+        applyPromptTemplateInSession = spec.applyPromptTemplate,
         tools = emptyList(),
         initialMessages = emptyList(),
         automaticToolCalling = false,
       ),
     )
     try {
-      val contents = Contents.of(
-        listOf(
-          Content.Text(prompt),
-          Content.AudioFile(tempWav.absolutePath),
-        ),
+      val contentItems = mutableListOf<Content>(
+        Content.AudioFile(tempWav.absolutePath),
       )
+      if (prompt.isNotBlank()) {
+        contentItems.add(0, Content.Text(prompt))
+      }
+      val contents = Contents.of(contentItems)
       val deferred = CompletableDeferred<String>()
       val sb = StringBuilder()
       conv.sendMessageAsync(
@@ -143,32 +138,37 @@ class VibeVoiceAsrEngine(
         },
       )
       val result = withTimeoutOrNull(RESPONSE_TIMEOUT_MS) { deferred.await() }
-        ?: throw IllegalStateException("VibeVoice transcription timed out after ${RESPONSE_TIMEOUT_MS}ms")
+        ?: throw IllegalStateException("ASR transcription timed out after ${RESPONSE_TIMEOUT_MS}ms")
       Log.i(TAG, "Raw result: $result")
-      return SPEAKER_PREFIX_PATTERN.matcher(result)
-        .replaceAll("")
-        .let { BRACKET_TAG_PATTERN.matcher(it).replaceAll("") }
-        .trim()
+      return cleanResult(result)
     } finally {
-      runCatching { conv.close() }.onFailure { Log.w(TAG, "VibeVoice conversation close failed", it) }
+      runCatching { conv.close() }.onFailure { Log.w(TAG, "Conversation close failed", it) }
       runCatching { tempWav.delete() }
     }
+  }
+
+  /** Strips model-specific output wrappers from the raw result. */
+  private fun cleanResult(result: String): String {
+    var text = result
+    // Qwen3-ASR: "language English<asr_text>transcript</asr_text>"
+    text = QWEN_LANG_PREFIX.matcher(text).replaceAll("")
+    text = QWEN_ASR_TAG.matcher(text).replaceAll("")
+    text = QWEN_ASR_CLOSE_TAG.matcher(text).replaceAll("")
+    // VibeVoice: "Speaker 0: …" and "[Lyric]", "[Music]", etc.
+    text = SPEAKER_PREFIX_PATTERN.matcher(text).replaceAll("")
+    text = BRACKET_TAG_PATTERN.matcher(text).replaceAll("")
+    return text.trim()
   }
 
   override fun close() {
     val e = engine
     engine = null
-    runCatching { e?.close() }.onFailure { Log.w(TAG, "VibeVoice engine close failed", it) }
-    runCatching { executor.shutdown() }.onFailure { Log.w(TAG, "VibeVoice executor close failed", it) }
+    runCatching { e?.close() }.onFailure { Log.w(TAG, "Engine close failed", it) }
+    runCatching { executor.shutdown() }.onFailure { Log.w(TAG, "Executor close failed", it) }
   }
 
   companion object {
-    const val CACHE_DIRECTORY_NAME = "litertlm_vibevoice_cache"
-
-    /** The model's fixed input sample rate — 24 kHz, NOT the 16 kHz the MediaPipe ASR path uses. */
-    const val SAMPLE_RATE_HZ = 24_000
-
-    const val MODEL_ID = "vibevoice-asr-streaming-1.5b"
+    const val CACHE_DIRECTORY_NAME = "litertlm_asr_cache"
 
     private const val RESPONSE_TIMEOUT_MS = 60_000L
 
@@ -177,5 +177,14 @@ class VibeVoiceAsrEngine(
 
     /** The model also emits bracketed audio tags ("[Lyric]", "[Music]", …) — strip those too. */
     private val BRACKET_TAG_PATTERN = Pattern.compile("\\[[A-Za-z]+\\]")
+
+    /** Qwen3-ASR: "language English" prefix. */
+    private val QWEN_LANG_PREFIX = Pattern.compile("^language\\s+\\w+", Pattern.CASE_INSENSITIVE)
+
+    /** Qwen3-ASR: <asr_text> opening tag. */
+    private val QWEN_ASR_TAG = Pattern.compile("<asr_text>")
+
+    /** Qwen3-ASR: </asr_text> closing tag. */
+    private val QWEN_ASR_CLOSE_TAG = Pattern.compile("</asr_text>")
   }
 }
