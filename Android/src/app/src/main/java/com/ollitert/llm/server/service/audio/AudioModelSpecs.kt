@@ -42,6 +42,10 @@ data class AudioModelSpec(
   val defaultLanguages: List<String> = emptyList(),
   val supportsGpu: Boolean = true,
   val warmUpText: String = "Hi.",
+  /** VibeVoice family only: encoder window in 24 kHz samples (streaming = 83200 / 3.467 s). */
+  val windowSamples: Int = 83_200,
+  /** VibeVoice family only: per-window advance in 24 kHz samples (streaming = 70400 / 2.933 s). */
+  val advanceSamples: Int = 70_400,
 )
 
 enum class AudioModelKind {
@@ -56,6 +60,10 @@ object AudioModelSpecs {
   const val KOKORO_82M_ID = "kokoro-82m"
   const val POCKET_TTS_100M_ID = "pocket-tts-100m"
   const val PHONON_31M_ID = "phonon-31m"
+  const val QWEN3_ASR_06B_ID = "qwen3-asr-0.6b"
+  const val QWEN3_ASR_17B_ID = "qwen3-asr-1.7b"
+  const val VIBEVOICE_ASR_15B_ID = "vibevoice-asr-streaming-1.5b"
+  const val VIBEVOICE_ASR_BITNET_ID = "vibevoice-asr-bitnet"
 
   val PARAKEET_TDT_06B_V3 = AudioModelSpec(
     modelId = PARAKEET_TDT_06B_V3_ID,
@@ -98,7 +106,48 @@ object AudioModelSpecs {
     warmUpText = "",
   )
 
-  val ALL: List<AudioModelSpec> = listOf(PARAKEET_TDT_06B_V3, KOKORO_82M, POCKET_TTS_100M, PHONON_31M)
+
+  val QWEN3_ASR_06B = AudioModelSpec(
+    modelId = QWEN3_ASR_06B_ID,
+    kind = AudioModelKind.ASR,
+    displayName = "Qwen3-ASR 0.6B",
+    expectedFileName = "qwen3_asr_0.6b_5s_i8.litertlm",
+    defaultLanguages = listOf("en","zh","ru","es","ar","de","ko","fr","ja","pt","tr","vi","it","id","th","nl","pl","hi","ms","fa","cs","sv","da","fi","no","el","hu","ro","ur","bg"),
+    supportsGpu = false,
+  )
+
+  val QWEN3_ASR_17B = AudioModelSpec(
+    modelId = QWEN3_ASR_17B_ID,
+    kind = AudioModelKind.ASR,
+    displayName = "Qwen3-ASR 1.7B",
+    expectedFileName = "Qwen3-ASR-1.7B.litertlm",
+    defaultLanguages = listOf("en","zh","ru","es","ar","de","ko","fr","ja","pt","tr","vi","it","id","th","nl","pl","hi","ms","fa","cs","sv","da","fi","no","el","hu","ro","ur","bg"),
+    supportsGpu = false,
+  )
+
+
+  val VIBEVOICE_ASR_15B = AudioModelSpec(
+    modelId = VIBEVOICE_ASR_15B_ID,
+    kind = AudioModelKind.ASR,
+    displayName = "VibeVoice-ASR Streaming 1.5B",
+    expectedFileName = "VibeVoice-ASR-Streaming-1.5B.litertlm",
+    defaultLanguages = listOf("en"),
+    supportsGpu = false,
+  )
+
+  val VIBEVOICE_ASR_BITNET = AudioModelSpec(
+    modelId = VIBEVOICE_ASR_BITNET_ID,
+    kind = AudioModelKind.ASR,
+    displayName = "VibeVoice-ASR BitNet",
+    expectedFileName = "VibeVoice-ASR-BitNet.litertlm",
+    defaultLanguages = listOf("en"),
+    supportsGpu = false,
+    // Non-streaming: 30 s (720000-sample) window, full advance (context reset per window).
+    windowSamples = 720_000,
+    advanceSamples = 720_000,
+  )
+
+  val ALL: List<AudioModelSpec> = listOf(PARAKEET_TDT_06B_V3, QWEN3_ASR_06B, QWEN3_ASR_17B, VIBEVOICE_ASR_15B, VIBEVOICE_ASR_BITNET, KOKORO_82M, POCKET_TTS_100M, PHONON_31M)
 
   fun byId(modelId: String?): AudioModelSpec? =
     if (modelId.isNullOrEmpty()) null else ALL.firstOrNull { it.modelId == modelId }

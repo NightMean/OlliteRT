@@ -46,7 +46,7 @@ class MediaPipeAsrEngine(
   private val modelFile: File,
   private val spec: AudioModelSpec,
   private val delegate: Delegate? = null,
-) : AutoCloseable {
+) : AsrEngine {
 
   private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "MediaPipeAsrEngine").apply { isDaemon = true }
@@ -67,7 +67,7 @@ class MediaPipeAsrEngine(
 
   private fun cacheDir(): File = File(context.cacheDir, CACHE_DIRECTORY_NAME).apply { mkdirs() }
 
-  fun prepare() {
+  override fun prepare() {
     synchronized(lock) {
       if (state.get().transcriber != null) return@synchronized
     val fingerprint = "${modelFile.absolutePath}:${modelFile.lastModified()}:${modelFile.length()}"
@@ -99,12 +99,14 @@ class MediaPipeAsrEngine(
   }
 
   /**
-   * Transcribes a whole 16 kHz mono clip. Blocks the caller thread (or the caller's dispatcher)
-   * until the clip has been fully processed.
+   * Transcribes a whole clip. Decodes the WAV to the transcriber's fixed 16 kHz mono rate (this
+   * engine owns its rate), then processes it. Blocks the caller thread (or the caller's
+   * dispatcher) until the clip has been fully processed.
    *
    * @throws IllegalStateException if [prepare] has not been called or the engine is in a bad state.
    */
-  suspend fun transcribeClip(samples: FloatArray): String {
+  override suspend fun transcribe(wavBytes: ByteArray): String {
+    val samples = AudioWavDecoder.decode(wavBytes, SAMPLE_RATE_HZ).samples
     prepare()
     if (!inFlight.compareAndSet(false, true)) {
       throw IllegalStateException("ASR engine is already processing another clip.")

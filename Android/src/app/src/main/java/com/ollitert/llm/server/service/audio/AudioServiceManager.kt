@@ -36,7 +36,7 @@ class AudioServiceManager(private val context: Context) {
   private val mutex = Mutex()
 
   @Volatile
-  private var asrEngine: MediaPipeAsrEngine? = null
+  private var asrEngine: AsrEngine? = null
 
   @Volatile
   private var asrModelId: String? = null
@@ -77,7 +77,7 @@ class AudioServiceManager(private val context: Context) {
     return file.exists()
   }
 
-  suspend fun loadAsr(modelId: String, modelFile: File? = null): MediaPipeAsrEngine = mutex.withLock {
+  suspend fun loadAsr(modelId: String, modelFile: File? = null): AsrEngine = mutex.withLock {
     val spec = AudioModelSpecs.byId(modelId)
       ?: throw ModelNotFoundException("Unknown ASR model id: $modelId")
     val file = modelFile ?: AudioModelSpecs.resolveFile(context, modelId)
@@ -90,7 +90,13 @@ class AudioServiceManager(private val context: Context) {
       return@withLock asrEngine!!
     }
     unloadAsrLocked()
-    val engine = MediaPipeAsrEngine(context, file, spec)
+    val engine = if (spec.modelId == AudioModelSpecs.VIBEVOICE_ASR_15B_ID ||
+      spec.modelId == AudioModelSpecs.VIBEVOICE_ASR_BITNET_ID
+    ) {
+      VibeVoiceAsrEngine(context, file, spec)
+    } else {
+      MediaPipeAsrEngine(context, file, spec)
+    }
     engine.prepare()
     asrEngine = engine
     asrModelId = modelId
@@ -129,11 +135,14 @@ class AudioServiceManager(private val context: Context) {
     return if (ttsModelId == id) ttsEngine else null
   }
 
-  /** Transcribes [wavBytes] (16-bit PCM WAV, mono or stereo) with the loaded ASR engine. */
+  /**
+   * Transcribes [wavBytes] (16-bit PCM WAV, mono or stereo, any source rate) with the loaded ASR
+   * engine. The decode + sample-rate conversion happen INSIDE the engine (each owns its rate:
+   * Parakeet/Qwen3 = 16 kHz, VibeVoice = 24 kHz), so the manager passes the raw bytes through.
+   */
   suspend fun transcribe(wavBytes: ByteArray, modelId: String? = null): String {
-    val samples = AudioWavDecoder.decode(wavBytes, 16_000).samples
     val engine = loadAsr(modelId ?: asrModelId ?: AudioModelSpecs.PARAKEET_TDT_06B_V3_ID)
-    return engine.transcribeClip(samples)
+    return engine.transcribe(wavBytes)
   }
 
   /** Synthesizes [text] and returns mono Float PCM at the model's native rate with the loaded TTS engine. */

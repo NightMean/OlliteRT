@@ -15,7 +15,7 @@ workRuntime = "2.11.2"
 dataStore = "1.2.1"
 protobuf = "0.10.0"
 protobufJavaLite = "4.34.1"
-litertlm = "0.19.1"
+litertlm = "0.20.0-e79d349-raw1"
 markdownRenderer = "0.40.2"
 splashscreen = "1.2.0"
 hilt = "2.60.1"
@@ -30,7 +30,7 @@ androidxTestCore = "1.7.0"
 androidxTestRunner = "1.7.0"
 coil = "3.4.0"
 ktor = "3.5.2"
-tasksAudio = "1.2.0"
+tasksAudio = "1.2.3"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

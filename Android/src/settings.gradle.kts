@@ -39,6 +39,8 @@ pluginManagement {
 dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
+    // Local repo shadows Google Maven for litertlm-android 0.20.0 (e79d349 native lib)
+    maven { url = uri("$rootDir/local_maven") }
     //        mavenLocal()
     google()
     mavenCentral()

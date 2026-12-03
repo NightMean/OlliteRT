@@ -153,8 +153,8 @@ android {
 
   buildTypes {
     release {
-      isMinifyEnabled = true
-      isShrinkResources = true
+      isMinifyEnabled = project.hasProperty("ENABLE_MINIFY")
+      isShrinkResources = project.hasProperty("ENABLE_MINIFY")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       val releaseKeystore = signingConfigs.findByName("release")?.takeIf { it.storeFile != null }
       if (releaseKeystore != null) {
