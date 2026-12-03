@@ -33,7 +33,6 @@ import com.ollitert.llm.server.data.repository.RequestLogStore
 import kotlinx.coroutines.CoroutineScope
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 
 typealias ResultListener =
   (partialResult: String, done: Boolean, partialThinkingResult: String?) -> Unit
@@ -42,16 +41,7 @@ typealias CleanUpListener = () -> Unit
 
 private const val TAG = "OlliteRT.ModelHelper"
 
-internal class ModelLoadDiagnosticState {
-  private val gpuSamplerWarningClaimed = AtomicBoolean(false)
-
-  fun claimGpuSamplerWarning(): Boolean = gpuSamplerWarningClaimed.compareAndSet(false, true)
-}
-
-data class LlmModelInstance(val engine: Engine, var conversation: Conversation) {
-  /** Diagnostics scoped to this loaded Engine, preserved across Conversation resets. */
-  internal val diagnostics = ModelLoadDiagnosticState()
-}
+data class LlmModelInstance(val engine: Engine, var conversation: Conversation)
 
 /**
  * High-level coordinator facade for native LiteRT-LM model execution, lifecycle,

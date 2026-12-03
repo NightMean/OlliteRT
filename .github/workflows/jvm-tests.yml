@@ -31,11 +31,11 @@ jobs:
           # Needed for git rev-list --count (auto versionCode)
           fetch-depth: 0
 
-      - name: Set up JDK 21
+      - name: Set up JDK 25
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
           cache: gradle
 
       - name: Set up Android SDK

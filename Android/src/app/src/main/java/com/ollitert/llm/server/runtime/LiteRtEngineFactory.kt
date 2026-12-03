@@ -22,7 +22,6 @@ import android.os.Environment
 import android.os.StatFs
 import android.util.Log
 import com.google.ai.edge.litertlm.Backend
-import com.google.ai.edge.litertlm.Capabilities
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
@@ -31,6 +30,7 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ExperimentalApi
 import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.ModelInfo
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ToolProvider
 import com.ollitert.llm.server.R
@@ -287,13 +287,13 @@ object LiteRtEngineFactory {
         else null,
     )
 
-    var supportsSpeculativeDecoding = false
-    try {
-      Capabilities(modelPath).use {
-        supportsSpeculativeDecoding = it.hasSpeculativeDecodingSupport()
+    val supportsSpeculativeDecoding = try {
+      ModelInfo.from(modelPath).use { modelInfo ->
+        (modelInfo as? ModelInfo.Llm)?.hasSpeculativeDecodingSupport() == true
       }
     } catch (e: Exception) {
       Log.w(TAG, "Capabilities probe failed for '${model.name}': ${e.message}")
+      false
     }
 
     val specDecUserEnabled = configOverrides?.configSpeculativeDecodingEnabled()
