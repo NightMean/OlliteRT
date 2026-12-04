@@ -44,6 +44,10 @@ class AudioServiceManager(private val context: Context) {
   @Volatile
   private var asrFilePath: String? = null
 
+  /** Effective supportsGpu of the resident ASR engine (null when nothing is loaded). */
+  @Volatile
+  private var asrSpecGpu: Boolean? = null
+
   @Volatile
   private var ttsEngine: MediaPipeTtsEngine? = null
 
@@ -101,25 +105,53 @@ class AudioServiceManager(private val context: Context) {
     loadAsrLocked(spec, modelFile)
   }
 
-  /** Loads the ASR engine for an explicit [spec] (dynamic/imported models). */
-  suspend fun loadAsr(spec: AudioModelSpec, modelFile: File? = null): AsrEngine = mutex.withLock {
-    loadAsrLocked(spec, modelFile)
+  /**
+   * Loads the ASR engine for an explicit [spec] (dynamic/imported models).
+   *
+   * [gpu] optionally overrides the spec's supportsGpu for this load (the per-request
+   * knob behind `"gpu": true|false` on `/v1/server/audio/load`). Null keeps the
+   * spec's own value. A load whose gpu differs from the resident engine's forces a
+   * reload; a load without gpu reuses whatever is resident.
+   */
+  suspend fun loadAsr(spec: AudioModelSpec, modelFile: File? = null, gpu: Boolean? = null): AsrEngine =
+    mutex.withLock {
+      loadAsrLocked(spec, modelFile, gpu)
+    }
+
+  /** Effective supportsGpu of the resident ASR engine (null when nothing is loaded). */
+  fun currentAsrSpecGpu(): Boolean? = asrSpecGpu
+
+  /** Backend the resident ASR engine actually initialized on ("gpu"/"cpu"), else null. */
+  fun currentAsrBackendLabel(): String? = when (val e = asrEngine) {
+    is LiteRtLmAsrEngine -> e.activeBackendLabel
+    is MediaPipeAsrEngine -> e.resolveDelegate().name.lowercase()
+    else -> null
   }
 
-  private suspend fun loadAsrLocked(spec: AudioModelSpec, modelFile: File?): AsrEngine {
+  private suspend fun loadAsrLocked(
+    spec: AudioModelSpec,
+    modelFile: File?,
+    gpu: Boolean? = null,
+  ): AsrEngine {
     val file = modelFile ?: AudioModelSpecs.findModelFile(context, spec)
       ?: throw ModelNotFoundException(
         "ASR model file not found. Sideload ${spec.expectedFileName} into the app's external files directory."
       )
     if (!file.exists()) throw ModelNotFoundException("ASR model file missing: ${file.absolutePath}")
 
-    if (asrEngine != null && asrModelId == spec.modelId && asrFilePath == file.absolutePath) {
+    val effectiveSpec = if (gpu != null) spec.copy(supportsGpu = gpu) else spec
+    // Reuse the resident engine when it is the same model+file AND the request does not
+    // ask for a different backend. gpu == null (transcribe path, UI load button) always
+    // reuses; an explicit gpu mismatch forces the reload below.
+    if (asrEngine != null && asrModelId == effectiveSpec.modelId && asrFilePath == file.absolutePath &&
+      (gpu == null || asrSpecGpu == effectiveSpec.supportsGpu)
+    ) {
       return asrEngine!!
     }
     unloadAsrLocked()
     // Dynamic specs may carry AsrEngineType.AUTO — probe the bundle's flatbuffer header
     // to pick LiteRT-LM vs MediaPipe before constructing the engine.
-    val resolvedSpec = DynamicAudioSpecs.resolveSpecEngine(spec, file)
+    val resolvedSpec = DynamicAudioSpecs.resolveSpecEngine(effectiveSpec, file)
     val engine = if (resolvedSpec.engineType == AsrEngineType.LITERTLM) {
       LiteRtLmAsrEngine(context, file, resolvedSpec)
     } else {
@@ -127,8 +159,9 @@ class AudioServiceManager(private val context: Context) {
     }
     engine.prepare()
     asrEngine = engine
-    asrModelId = spec.modelId
+    asrModelId = effectiveSpec.modelId
     asrFilePath = file.absolutePath
+    asrSpecGpu = resolvedSpec.supportsGpu
     return engine
   }
 
@@ -211,6 +244,7 @@ class AudioServiceManager(private val context: Context) {
     asrEngine = null
     asrModelId = null
     asrFilePath = null
+    asrSpecGpu = null
     runCatching { engine.close() }.onFailure { Log.w(TAG, "ASR engine close failed", it) }
   }
 

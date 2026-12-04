@@ -25,15 +25,19 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val TAG = "LiteRtLmAsrEngine"
 
 /**
- * On-device ASR engine backed by the raw LiteRT-LM Conversation API (CPU) for `generic_model`
+ * On-device ASR engine backed by the raw LiteRT-LM Conversation API for `generic_model`
  * ASR bundles — VibeVoice-ASR, Qwen3-ASR, and any future LiteRT-LM speech-recognition model.
  *
  * The input WAV is passed directly to the runtime as a file path via [Content.AudioFile] —
  * exactly like the CLI's [BuildContentList] which expands `[audio:path]` into
  * `{"type":"audio","path":...}`. No decoding, no windowing, no re-encoding.
  *
- * CPU-only by design (the GPU delegate corrupts/empty output for these bundles). Uses a
- * dedicated cache directory so it never clobbers the chat engine or MediaPipe ASR cache.
+ * Backend: [AudioModelSpec.supportsGpu] opts the engine into the Vulkan GPU backend
+ * (per-load `gpu` field on `/v1/server/audio/load`). The Qwen3 GPU-corruption bug
+ * (google-ai-edge/LiteRT-LM#3684, empty/garbage transcripts on Mali/Adreno) is fixed in
+ * the bundled runtime, but GPU stays opt-in until re-validated per device; a GPU init
+ * failure automatically falls back to CPU. Uses a dedicated cache directory so it never
+ * clobbers the chat engine or MediaPipe ASR cache.
  *
  * The prompt template and sample rate are taken from [AudioModelSpec] so each model can
  * use its own format.
@@ -54,23 +58,49 @@ class LiteRtLmAsrEngine(
 
   @Volatile private var modelName = ""
 
+  /** "gpu" or "cpu" — which backend [prepare] actually initialized. */
+  @Volatile var activeBackendLabel: String = "cpu"
+    private set
+
   override fun prepare() {
     if (engine != null) return
     val cacheDir = File(context.cacheDir, CACHE_DIRECTORY_NAME).apply { mkdirs() }
-    val config = EngineConfig(
-      modelPath = modelFile.absolutePath,
-      backend = Backend.CPU(),
-      visionBackend = null,
-      audioBackend = Backend.CPU(),
-      maxNumTokens = null,
-      cacheDir = cacheDir.absolutePath,
-    )
-    val e = Engine(config)
-    e.initialize()
-    engine = e
     modelName = spec.displayName
-    Log.i(TAG, "LiteRT-LM ASR engine initialized (CPU) for $modelName @ ${spec.sampleRateHz}Hz")
+    val e: Engine = if (spec.supportsGpu) {
+      try {
+        // Same split the chat engine uses: GPU model backend, CPU audio executor
+        // (proven on this device; the audio encoder of an ASR bundle runs inside
+        // the model graph, so it rides the GPU backend anyway).
+        val gpuEngine = Engine(engineConfig(cacheDir, gpu = true))
+        gpuEngine.initialize()
+        Log.i(TAG, "LiteRT-LM ASR engine initialized (GPU) for $modelName @ ${spec.sampleRateHz}Hz")
+        activeBackendLabel = "gpu"
+        gpuEngine
+      } catch (t: Throwable) {
+        Log.w(TAG, "GPU init failed for $modelName — falling back to CPU", t)
+        val cpuEngine = Engine(engineConfig(cacheDir, gpu = false))
+        cpuEngine.initialize()
+        activeBackendLabel = "cpu"
+        cpuEngine
+      }
+    } else {
+      val cpuEngine = Engine(engineConfig(cacheDir, gpu = false))
+      cpuEngine.initialize()
+      Log.i(TAG, "LiteRT-LM ASR engine initialized (CPU) for $modelName @ ${spec.sampleRateHz}Hz")
+      activeBackendLabel = "cpu"
+      cpuEngine
+    }
+    engine = e
   }
+
+  private fun engineConfig(cacheDir: File, gpu: Boolean) = EngineConfig(
+    modelPath = modelFile.absolutePath,
+    backend = if (gpu) Backend.GPU() else Backend.CPU(),
+    visionBackend = null,
+    audioBackend = Backend.CPU(),
+    maxNumTokens = null,
+    cacheDir = cacheDir.absolutePath,
+  )
 
   override suspend fun transcribe(wavBytes: ByteArray): String {
     prepare()

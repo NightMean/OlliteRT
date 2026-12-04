@@ -1020,15 +1020,20 @@ class ModelLifecycle(
   /**
    * Loads [name] (an allowlist card with `audioTask` = [task]) into the ASR or TTS engine slot.
    * The card's file must already be downloaded (the normal model download pipeline owns that).
+   * [gpu] optionally forces the ASR backend for this load (true/false); null keeps the
+   * resolved spec's default. A gpu that differs from the resident engine's forces a reload.
    * Blocking: MediaPipe engine init runs a few seconds on the caller's thread — call it from a
    * worker/IO scope, never the main looper. Returns an error message, or "" on success.
    */
-  suspend fun loadAudioModel(task: AudioTask, name: String): String {
+  suspend fun loadAudioModel(task: AudioTask, name: String, gpu: Boolean? = null): String {
     if (isDestroyed) return "Server is shutting down"
     val taskLabel = if (task == AudioTask.ASR) "ASR" else "TTS"
     val otherLabel = if (task == AudioTask.ASR) "TTS" else "ASR"
     val current = if (task == AudioTask.ASR) audioAsrModelName else audioTtsModelName
-    if (current != null && current.equals(name, ignoreCase = true)) return ""
+    if (current != null && current.equals(name, ignoreCase = true)) {
+      // Already resident — no-op unless the request asks for a different ASR backend.
+      if (task != AudioTask.ASR || gpu == null || gpu == audioModelManager.currentAsrSpecGpu()) return ""
+    }
     val model = pickModelByName(name)
       ?: return "Model '$name' not found (not in the allowlist or imports registry)"
     if (model.audioTask == null) {
@@ -1051,7 +1056,7 @@ class ModelLifecycle(
     ServerMetrics.updateAudioModelLoadingName(model.name)
     try {
       when (task) {
-        AudioTask.ASR -> audioModelManager.loadAsr(spec, file)
+        AudioTask.ASR -> audioModelManager.loadAsr(spec, file, gpu)
         AudioTask.TTS -> audioModelManager.loadTts(spec, file)
       }
       when (task) {
@@ -1061,8 +1066,11 @@ class ModelLifecycle(
       ServerMetrics.updateAudioModelLoadingName(null)
       if (task == AudioTask.ASR) ServerMetrics.updateAsrModelName(model.name)
       else ServerMetrics.updateTtsModelName(model.name)
+      val backendNote = if (task == AudioTask.ASR) {
+        audioModelManager.currentAsrBackendLabel()?.let { " (backend: $it)" } ?: ""
+      } else ""
       RequestLogStore.addEvent(
-        "${taskLabel} model loaded: ${model.name} (${file.name})",
+        "${taskLabel} model loaded: ${model.name} (${file.name})$backendNote",
         modelName = model.name,
         category = EventCategory.MODEL,
       )
