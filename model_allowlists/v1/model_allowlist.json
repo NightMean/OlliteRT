@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "contentVersion": 4,
+  "contentVersion": 5,
   "sourceName": "Official",
   "sourceDescription": "The official OlliteRT model source.",
   "sourceIconUrl": "",
@@ -176,58 +176,6 @@
         "maxTokens": 512,
         "accelerators": "gpu,cpu"
       }
-    },
-    {
-      "name": "Kokoro 82M TTS",
-      "modelId": "litert-community/Kokoro-82M",
-      "modelFile": "kokoro_int8_gpu_fp16.litertlm",
-      "description": "Kokoro-82M text-to-speech (MediaPipe LLM TTS engine). Not a chat model - while the server is running, use the Load TTS button on this card. 54 voices, GPU-capable. OpenAI-compatible: POST /v1/audio/speech, GET /v1/audio/voices.",
-      "sizeInBytes": 294750530,
-      "minDeviceMemoryInGb": 4,
-      "commitHash": "81e43a025bccabcbbd487f08bc3ebd65b5fc7295",
-      "defaultConfig": {
-        "accelerators": "gpu,cpu"
-      },
-      "audioTask": "tts"
-    },
-    {
-      "name": "Parakeet TDT 0.6B ASR",
-      "modelId": "litert-community/parakeet-tdt-0.6b-v3",
-      "modelFile": "parakeet_tdt_0.6b_v3_5s_i8_stateful.litertlm",
-      "description": "Open-weight NVIDIA Parakeet TDT 0.6B v3 on-device speech recognition (MediaPipe LLM ASR engine). Not a chat model - while the server is running, use the Load ASR button on this card. 25 European languages. OpenAI-compatible: POST /v1/audio/transcriptions.",
-      "sizeInBytes": 614588752,
-      "minDeviceMemoryInGb": 4,
-      "commitHash": "3ce205aa928f443f423214195cfe83ebe4802826",
-      "defaultConfig": {
-        "accelerators": "gpu,cpu"
-      },
-      "audioTask": "asr"
-    },
-    {
-      "name": "VibeVoice ASR Streaming 1.5B ASR",
-      "modelId": "vibevoice-asr-streaming-1.5b",
-      "modelFile": "VibeVoice-ASR-Streaming-1.5B.litertlm",
-      "description": "VibeVoice-ASR Streaming 1.5B on-device speech recognition (custom LiteRT-LM ASR engine, 24 kHz input). Not a chat model - while the server is running, use the Load ASR button on this card. OpenAI-compatible: POST /v1/audio/transcriptions.",
-      "sizeInBytes": 1992209664,
-      "minDeviceMemoryInGb": 4,
-      "commitHash": "86952e21d7d4aec9a88964320b654b718bfaf46b",
-      "defaultConfig": {
-        "accelerators": "cpu"
-      },
-      "audioTask": "asr"
-    },
-    {
-      "name": "VibeVoice ASR BitNet",
-      "modelId": "vibevoice-asr-bitnet",
-      "modelFile": "VibeVoice-ASR-BitNet.litertlm",
-      "description": "VibeVoice-ASR BitNet (non-streaming) on-device speech recognition (custom LiteRT-LM ASR engine, 24 kHz input, generic raw-waveform audio path). Not a chat model - while the server is running, use the Load ASR button on this card. OpenAI-compatible: POST /v1/audio/transcriptions.",
-      "sizeInBytes": 1983019248,
-      "minDeviceMemoryInGb": 4,
-      "commitHash": "adc6245f327ddc049bcf6996be4795cf73c73a12",
-      "defaultConfig": {
-        "accelerators": "cpu"
-      },
-      "audioTask": "asr"
     }
   ]
 }
