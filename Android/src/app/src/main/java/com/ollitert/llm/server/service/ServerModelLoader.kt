@@ -25,6 +25,7 @@ import com.ollitert.llm.server.common.ErrorCategory
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_LONG_CHARS
 import com.ollitert.llm.server.data.model.LogLevel
+import com.ollitert.llm.server.data.model.AudioTask
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.ServerPrefs
@@ -38,6 +39,7 @@ import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.inference.ModelLifecycle
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import com.ollitert.llm.server.data.prefs.isVerboseDebugEnabled
@@ -126,8 +128,36 @@ internal class ServerModelLoader(
       if (handleQueuedReload(model)) return
       logActiveSystemPrompt(model)
       notificationManager.updateToRunning(model, notifState)
+      autoLoadDefaultAudioEngines()
     } catch (t: Throwable) {
       handleModelLoadFailure(t, model, thisGeneration, notifState)
+    }
+  }
+
+  /**
+   * Auto-loads the user-configured default audio engines (ASR/TTS) once the primary
+   * model is running — same opt-in pattern as the default chat model. Runs on the
+   * loader thread; failures are logged and never stop the server.
+   */
+  private fun autoLoadDefaultAudioEngines() {
+    val asrName = ServerPrefs.getDefaultAsrName(context)
+    val ttsName = ServerPrefs.getDefaultTtsName(context)
+    if (asrName.isNullOrBlank() && ttsName.isNullOrBlank()) return
+    runBlocking {
+      if (!asrName.isNullOrBlank()) {
+        val err = modelLifecycle.loadAudioModel(AudioTask.ASR, asrName)
+        if (err.isNotEmpty()) {
+          Log.w(TAG, "Default ASR '$asrName' auto-load failed: $err")
+          RequestLogStore.addEvent("Default ASR auto-load failed: $err", level = LogLevel.WARNING, category = EventCategory.MODEL)
+        }
+      }
+      if (!ttsName.isNullOrBlank()) {
+        val err = modelLifecycle.loadAudioModel(AudioTask.TTS, ttsName)
+        if (err.isNotEmpty()) {
+          Log.w(TAG, "Default TTS '$ttsName' auto-load failed: $err")
+          RequestLogStore.addEvent("Default TTS auto-load failed: $err", level = LogLevel.WARNING, category = EventCategory.MODEL)
+        }
+      }
     }
   }
 

@@ -95,6 +95,8 @@ fun SettingsScreen(
   onStopServer: () -> Unit = {},
   onNavigateToModels: () -> Unit = {},
   downloadedModelNames: List<String> = emptyList(),
+  asrModelNames: List<String> = emptyList(),
+  ttsModelNames: List<String> = emptyList(),
   onSetTopBarTrailingContent: ((@Composable () -> Unit)?) -> Unit = {},
   onSettingsSaved: () -> Unit = {},
   onNavigateToRepositories: () -> Unit = {},
@@ -228,7 +230,7 @@ fun SettingsScreen(
       ServerConfigCard(vm, context)
     }
     AnimatedVisibility(visible = vm.cardVisible(CardId.AUTO_LAUNCH), enter = expandVertically(), exit = shrinkVertically()) {
-      AutoLaunchCard(vm, downloadedModelNames)
+      AutoLaunchCard(vm, downloadedModelNames, asrModelNames, ttsModelNames)
     }
     AnimatedVisibility(visible = vm.cardVisible(CardId.MODEL_BEHAVIOUR), enter = expandVertically(), exit = shrinkVertically()) {
       ModelBehaviourCard(vm)

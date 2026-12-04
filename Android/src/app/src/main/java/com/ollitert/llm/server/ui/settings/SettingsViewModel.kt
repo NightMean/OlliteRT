@@ -138,6 +138,8 @@ class SettingsViewModel @Inject constructor(
   val bearerTokenEntry get() = entry<String>("bearer_token")
   val hfTokenEntry get() = entry<String>("hf_token")
   val defaultModelEntry get() = entry<String?>("default_model")
+  val defaultAsrEntry get() = entry<String?>("default_asr")
+  val defaultTtsEntry get() = entry<String?>("default_tts")
   val corsAllowedOriginsEntry get() = entry<String>("cors_origins")
   val keepScreenOnEntry get() = entry<Boolean>("keep_screen_awake")
   val floatingMonitorEntry get() = entry<Boolean>("floating_monitor")

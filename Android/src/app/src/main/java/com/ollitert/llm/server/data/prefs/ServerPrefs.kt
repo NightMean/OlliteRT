@@ -30,6 +30,8 @@ private const val PREFS_NAME = "llm_http_prefs"
 // ═══════════════════════════════════════════════════════════════════════════
 
 private const val KEY_DEFAULT_MODEL_NAME = "default_model_name"
+private const val KEY_DEFAULT_ASR_NAME = "default_asr_name"
+private const val KEY_DEFAULT_TTS_NAME = "default_tts_name"
 private const val KEY_SECONDARY_MODEL_NAME = "secondary_model_name"
 private const val KEY_PREFIX_SYSTEM_PROMPT = "system_prompt_"
 private const val KEY_PREFIX_INFERENCE_CONFIG = "inference_config_"
@@ -225,6 +227,28 @@ object ServerPrefs {
     prefs(context).edit {
       if (modelName != null) putString(KEY_DEFAULT_MODEL_NAME, modelName)
       else remove(KEY_DEFAULT_MODEL_NAME)
+    }
+  }
+
+  fun getDefaultAsrName(context: Context): String? =
+    prefs(context)
+      .getString(KEY_DEFAULT_ASR_NAME, null)
+
+  fun setDefaultAsrName(context: Context, modelName: String?) {
+    prefs(context).edit {
+      if (modelName != null) putString(KEY_DEFAULT_ASR_NAME, modelName)
+      else remove(KEY_DEFAULT_ASR_NAME)
+    }
+  }
+
+  fun getDefaultTtsName(context: Context): String? =
+    prefs(context)
+      .getString(KEY_DEFAULT_TTS_NAME, null)
+
+  fun setDefaultTtsName(context: Context, modelName: String?) {
+    prefs(context).edit {
+      if (modelName != null) putString(KEY_DEFAULT_TTS_NAME, modelName)
+      else remove(KEY_DEFAULT_TTS_NAME)
     }
   }
 

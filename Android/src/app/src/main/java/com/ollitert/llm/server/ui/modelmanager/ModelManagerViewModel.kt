@@ -32,6 +32,7 @@ import com.ollitert.llm.server.common.humanReadableSize
 import com.ollitert.llm.server.data.allowlist.AllowedModel
 import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 import com.ollitert.llm.server.data.repository.DownloadRepository
+import com.ollitert.llm.server.data.model.AudioTask
 import com.ollitert.llm.server.data.model.EMPTY_MODEL
 import com.ollitert.llm.server.data.allowlist.ModelUrlResult
 import com.ollitert.llm.server.data.allowlist.configuredHfTokenOrNull
@@ -200,6 +201,19 @@ constructor(
       uiState.value.modelDownloadStatus[it.name]?.status == ModelDownloadStatusType.SUCCEEDED &&
         it.isLlm
     }
+  }
+
+  /**
+   * Names of audio models (ASR or TTS) available for selection — downloaded allowlist
+   * cards plus imported models (imports carry no download status). Feeds the
+   * Default ASR / Default TTS auto-launch dropdowns in settings.
+   */
+  fun getDownloadedAudioModelNames(task: AudioTask): List<String> {
+    return getAllModels().filter {
+      it.audioTask == task &&
+        (it.imported ||
+          uiState.value.modelDownloadStatus[it.name]?.status == ModelDownloadStatusType.SUCCEEDED)
+    }.map { it.name }.sorted()
   }
 
   fun processModels() = processModels(uiState.value.models)

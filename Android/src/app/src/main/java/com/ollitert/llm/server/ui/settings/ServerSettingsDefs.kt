@@ -140,6 +140,30 @@ val DEFAULT_MODEL = SettingDef.Dropdown(
   write = { repo, v -> repo.setDefaultModelName(v) },
 )
 
+val DEFAULT_ASR = SettingDef.Dropdown(
+  key = "default_asr",
+  labelRes = R.string.settings_default_asr_label,
+  descriptionRes = R.string.settings_default_asr_desc,
+  card = CardId.AUTO_LAUNCH,
+  default = null,
+  resetDefault = "",
+  prefsKey = "default_asr_name",
+  read = { it.getDefaultAsrName() },
+  write = { repo, v -> repo.setDefaultAsrName(v) },
+)
+
+val DEFAULT_TTS = SettingDef.Dropdown(
+  key = "default_tts",
+  labelRes = R.string.settings_default_tts_label,
+  descriptionRes = R.string.settings_default_tts_desc,
+  card = CardId.AUTO_LAUNCH,
+  default = null,
+  resetDefault = "",
+  prefsKey = "default_tts_name",
+  read = { it.getDefaultTtsName() },
+  write = { repo, v -> repo.setDefaultTtsName(v) },
+)
+
 val START_ON_BOOT = SettingDef.Toggle(
   key = "start_on_boot",
   labelRes = R.string.settings_start_on_boot,

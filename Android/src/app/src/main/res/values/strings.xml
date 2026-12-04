@@ -377,6 +377,11 @@
   <string name="settings_no_downloaded_models" translatable="false">No downloaded models. Download a model first from the Models tab</string>
   <string name="settings_none_manual_start" translatable="false">None (manual start)</string>
   <string name="settings_default_model_desc" translatable="false">Automatically load this model when the app is launched</string>
+  <string name="settings_default_asr_label" translatable="false">Default ASR</string>
+  <string name="settings_default_asr_desc" translatable="false">Automatically load this ASR model when the server starts</string>
+  <string name="settings_default_tts_label" translatable="false">Default TTS</string>
+  <string name="settings_default_tts_desc" translatable="false">Automatically load this TTS model when the server starts</string>
+  <string name="settings_audio_none_label" translatable="false">None</string>
   <string name="settings_start_on_boot" translatable="false">Start on Boot</string>
   <string name="settings_start_on_boot_desc_no_model" translatable="false">Select a default model above to enable</string>
   <string name="settings_start_on_boot_desc" translatable="false">Launch server automatically when device starts</string>
