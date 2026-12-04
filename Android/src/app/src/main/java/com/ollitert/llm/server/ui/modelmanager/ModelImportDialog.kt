@@ -74,6 +74,8 @@ import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
 import com.ollitert.llm.server.data.prefs.ValueType
 import com.ollitert.llm.server.data.prefs.bytesToGb
 import com.ollitert.llm.server.data.storage.ensureValidFileName
+import com.ollitert.llm.server.service.audio.AudioModelKind
+import com.ollitert.llm.server.service.audio.AudioModelSpecs
 import com.ollitert.llm.server.proto.AudioIngestConfig
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
@@ -133,11 +135,11 @@ fun ModelImportDialog(
   var typeDetected by remember { mutableStateOf(false) }
   var userChangedType by remember { mutableStateOf(false) }
 
-  // Probe the file's flatbuffer header to auto-detect the role. Runs on IO so the
-  // native ModelInfo call and file copy never block the UI thread.
+  // Probe the file to auto-detect the role. Runs on IO so the native ModelInfo call
+  // and file copy never block the UI thread.
   LaunchedEffect(uri) {
     val detected = withContext(Dispatchers.IO) {
-      runCatching { detectModelType(context, uri) }.getOrNull()
+      runCatching { detectModelType(context, uri, info.second) }.getOrNull()
     }
     typeDetecting = false
     if (detected != null) {
@@ -492,15 +494,26 @@ fun ModelImportDialog(
 }
 
 /**
- * Probes a model file's LiteRT-LM flatbuffer header to detect its role.
+ * Probes a model file to detect its functional role.
  *
- * [ModelInfo.from] needs a real filesystem path, so the content [uri] is copied to a
- * temp file first. The model type is read and mapped: EMBEDDING -> "embedding",
- * everything else -> "chat" (the safe default). Returns null when detection is not
- * possible (unreadable file, IO error, unexpected format) so the caller falls back to
- * manual selection. The temp file is always cleaned up.
+ * Detection order:
+ * 1. **Built-in audio spec filename match** — the native flatbuffer header cannot
+ *    distinguish ASR/TTS bundles from chat models (ModelType only knows
+ *    UNKNOWN/LLM/EMBEDDING), so allowlist audio bundles (Kokoro, PocketTTS, Phonon,
+ *    Parakeet, Qwen3-ASR, VibeVoice) are detected deterministically from the file
+ *    name via [AudioModelSpecs.byFileName].
+ * 2. **Native header probe** — [ModelInfo.from] needs a real filesystem path, so the
+ *    content [uri] is copied to a temp file first. EMBEDDING -> "embedding",
+ *    everything else -> "chat" (the safe default). ASR/TTS bundles outside the
+ *    filename allowlist still need the manual type chip.
+ *
+ * Returns null when detection is not possible (unreadable file, IO error, unexpected
+ * format) so the caller falls back to manual selection. The temp file is always cleaned up.
  */
-internal fun detectModelType(context: Context, uri: Uri): String? {
+internal fun detectModelType(context: Context, uri: Uri, fileName: String): String? {
+  AudioModelSpecs.byFileName(fileName)?.let { spec ->
+    return if (spec.kind == AudioModelKind.TTS) "tts" else "asr"
+  }
   val tempFile = File(context.cacheDir, "type_probe_${System.nanoTime()}.litertlm")
   return try {
     context.contentResolver.openInputStream(uri)?.use { input ->
