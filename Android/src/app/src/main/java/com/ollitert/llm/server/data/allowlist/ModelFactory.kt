@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.allowlist
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.model.AudioTask
 import com.ollitert.llm.server.data.model.IMPORTS_DIR
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
@@ -30,6 +31,7 @@ import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.common.SemVer
 import com.ollitert.llm.server.data.repository.PreferencesRepository
 import com.ollitert.llm.server.proto.ImportedModel
+import com.ollitert.llm.server.proto.ModelKind
 import java.io.File
 
 /**
@@ -85,6 +87,18 @@ object ModelFactory {
     val logicalId = importedModelId(info.fileName)
     val displayName = info.displayName.ifEmpty { logicalId }
 
+    // Map the imported model's functional role onto isLlm + audioTask.
+    // CHAT / EMBEDDING / UNSPECIFIED stay LLMs (embedding is auto-detected at engine
+    // init from the flatbuffer). ASR / TTS load into the audio engine slot instead of
+    // the chat slots, so they are not LLMs.
+    val modelKind = info.modelKind
+    val isLlm = modelKind != ModelKind.MODEL_KIND_ASR && modelKind != ModelKind.MODEL_KIND_TTS
+    val audioTask = when (modelKind) {
+      ModelKind.MODEL_KIND_ASR -> AudioTask.ASR
+      ModelKind.MODEL_KIND_TTS -> AudioTask.TTS
+      else -> null
+    }
+
     val model = Model(
       name = logicalId,
       displayName = displayName,
@@ -103,8 +117,9 @@ object ModelFactory {
       },
       llmMaxToken = info.llmConfig.defaultMaxTokens,
       accelerators = accelerators,
-      // All imported models are assumed to be LLM for now.
-      isLlm = true,
+      isLlm = isLlm,
+      audioTask = audioTask,
+      isEmbedding = modelKind == ModelKind.MODEL_KIND_EMBEDDING,
       runtimeType = RuntimeType.LITERT_LM,
       // Estimate minimum device RAM from file size since imported models have no allowlist
       // metadata. LiteRT needs substantial headroom for the Android OS, app, GPU buffers,

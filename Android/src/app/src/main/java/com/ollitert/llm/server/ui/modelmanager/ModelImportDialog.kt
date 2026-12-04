@@ -17,6 +17,7 @@
 
 package com.ollitert.llm.server.ui.modelmanager
 
+import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
@@ -45,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -60,6 +62,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.google.ai.edge.litertlm.ModelInfo
+import com.google.ai.edge.litertlm.ModelType
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.prefs.ConfigKey
 import com.ollitert.llm.server.data.prefs.ConfigKeys
@@ -77,6 +81,10 @@ import com.ollitert.llm.server.ui.modelmanager.components.SYSTEM_RESERVED_STORAG
 import com.ollitert.llm.server.ui.modelmanager.components.isStorageLow
 import com.ollitert.llm.server.ui.theme.OlliteRTOnPrimary
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 @Composable
 fun ModelImportDialog(
@@ -117,6 +125,26 @@ fun ModelImportDialog(
 
   val importConfigs = remember { buildImportConfigsLlm(context, fileExtension) }
 
+  // Model functional role: chat / embedding / asr / tts. Auto-detected from the
+  // flatbuffer header where possible (embedding vs llm); always user-overridable.
+  var modelType by remember { mutableStateOf("chat") }
+  var typeDetecting by remember { mutableStateOf(true) }
+  var typeDetected by remember { mutableStateOf(false) }
+  var userChangedType by remember { mutableStateOf(false) }
+
+  // Probe the file's flatbuffer header to auto-detect the role. Runs on IO so the
+  // native ModelInfo call and file copy never block the UI thread.
+  LaunchedEffect(uri) {
+    val detected = withContext(Dispatchers.IO) {
+      runCatching { detectModelType(context, uri) }.getOrNull()
+    }
+    typeDetecting = false
+    if (detected != null) {
+      typeDetected = true
+      if (!userChangedType) modelType = detected
+    }
+  }
+
   val initialValues: Map<String, Any> = remember {
     mutableMapOf<String, Any>().apply {
       for (config in importConfigs) {
@@ -124,8 +152,6 @@ fun ModelImportDialog(
       }
       // Only the stem is editable; the extension is appended on import.
       put(ConfigKeys.NAME.id, fileStem)
-      // Hardcoded to LLM -- when non-LLM model types are supported, make this selectable
-      put(ConfigKeys.MODEL_TYPE.id, "LLM")
       // Capability toggles rendered inline as rows, not via ConfigEditorsPanel
       put(ConfigKeys.SUPPORT_IMAGE.id, false)
       put(ConfigKeys.SUPPORT_AUDIO.id, false)
@@ -193,6 +219,37 @@ fun ModelImportDialog(
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
           ConfigEditorsPanel(configs = importConfigs, values = values)
+
+          // Model type selector — auto-detected where possible, always overridable.
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ModelTypeChipRow(
+              selected = modelType,
+              onSelected = {
+                modelType = it
+                userChangedType = true
+              },
+            )
+            when {
+              typeDetecting ->
+                Text(
+                  "Detecting model type…",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              typeDetected ->
+                Text(
+                  "Auto-detected — tap a type above to override.",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              else ->
+                Text(
+                  "Pick the model type above.",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+          }
 
           // Capability toggles — compact two-per-row layout
           Row(
@@ -290,6 +347,7 @@ fun ModelImportDialog(
                       .setSupportSpeculativeDecoding(supportSpeculativeDecoding)
                       .build()
                   )
+                  .setModelKind(modelKindFromString(modelType))
                   .build()
               // Check available storage before proceeding.
               if (isStorageLow(fileSize)) {
@@ -403,5 +461,32 @@ fun ModelImportDialog(
         }
       },
     )
+  }
+}
+
+/**
+ * Probes a model file's LiteRT-LM flatbuffer header to detect its role.
+ *
+ * [ModelInfo.from] needs a real filesystem path, so the content [uri] is copied to a
+ * temp file first. The model type is read and mapped: EMBEDDING -> "embedding",
+ * everything else -> "chat" (the safe default). Returns null when detection is not
+ * possible (unreadable file, IO error, unexpected format) so the caller falls back to
+ * manual selection. The temp file is always cleaned up.
+ */
+internal fun detectModelType(context: Context, uri: Uri): String? {
+  val tempFile = File(context.cacheDir, "type_probe_${System.nanoTime()}.litertlm")
+  return try {
+    context.contentResolver.openInputStream(uri)?.use { input ->
+      FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+    }
+    if (!tempFile.exists()) return null
+    val info = ModelInfo.from(tempFile.absolutePath)
+    val result = if (info.modelType == ModelType.EMBEDDING) "embedding" else "chat"
+    info.close()
+    result
+  } catch (e: Exception) {
+    null
+  } finally {
+    runCatching { tempFile.delete() }
   }
 }

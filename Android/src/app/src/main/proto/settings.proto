@@ -21,6 +21,16 @@ package com.ollitert.llm.server.proto;
 option java_package = "com.ollitert.llm.server.proto";
 option java_multiple_files = true;
 
+// Functional role of an imported model, chosen (or auto-detected) at import time.
+// UNSPECIFIED is treated as CHAT so pre-existing imports keep working unchanged.
+enum ModelKind {
+  MODEL_KIND_UNSPECIFIED = 0;
+  MODEL_KIND_CHAT = 1;
+  MODEL_KIND_EMBEDDING = 2;
+  MODEL_KIND_ASR = 3;
+  MODEL_KIND_TTS = 4;
+}
+
 message ImportedModel {
   string file_name = 1;
   int64 file_size = 2;
@@ -31,6 +41,9 @@ message ImportedModel {
 
   // User-chosen display name. If empty, falls back to file_name stem.
   string display_name = 4;
+
+  // Functional role of the model (chat / embedding / asr / tts).
+  ModelKind model_kind = 5;
 }
 
 message LlmConfig {

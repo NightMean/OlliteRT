@@ -184,6 +184,14 @@ data class Model(
    */
   val audioTask: AudioTask? = null,
 
+  /**
+   * True when an imported model's functional role is text embedding (chosen or
+   * auto-detected at import time). Shown as a "Embedding"/"Chat" type chip on the
+   * model card. Embedding models still load into the chat/second-model slots; the
+   * embedding engine is selected at init from the bundle's flatbuffer metadata.
+   */
+  val isEmbedding: Boolean = false,
+
   // End of model download related fields.
   //////////////////////////////////////////////////////////////////////////////////////////////////
 

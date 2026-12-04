@@ -75,7 +75,6 @@ internal val SUPPORTED_ACCELERATORS: List<Accelerator> =
 internal fun buildImportConfigsLlm(context: Context, fileExtension: String): List<Config> =
   listOf(
     EditableTextConfig(key = ConfigKeys.NAME, suffix = fileExtension),
-    LabelConfig(key = ConfigKeys.MODEL_TYPE),
     NumberSliderConfig(
       key = ConfigKeys.DEFAULT_MAX_TOKENS,
       sliderMin = MIN_MAX_TOKENS.toFloat(),

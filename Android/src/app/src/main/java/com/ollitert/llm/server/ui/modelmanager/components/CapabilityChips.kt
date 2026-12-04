@@ -41,6 +41,9 @@ import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 /**
  * Displays capability chips (Text, Vision, Audio, Thinking) for an LLM model.
  * All LLM models show "Text"; other chips appear based on model flags.
+ * Imported LLM models additionally show their functional type (Chat / Embedding)
+ * as the first chip. ASR/TTS models are non-LLM and get their type chip from the
+ * audioTask row in ModelNameAndStatus instead.
  * Horizontally scrollable so chips that don't fit scroll off-screen.
  */
 @Composable
@@ -53,6 +56,13 @@ fun CapabilityChips(
     modifier = modifier.horizontalScroll(rememberScrollState()),
     horizontalArrangement = Arrangement.spacedBy(6.dp),
   ) {
+    // Functional type chip for imported models (Chat / Embedding).
+    if (model.imported && model.isLlm) {
+      ModelFeatureChip(
+        label = if (model.isEmbedding) "Embedding" else "Chat",
+        searchQuery = searchQuery,
+      )
+    }
     ModelFeatureChip(label = stringResource(R.string.capability_text), searchQuery = searchQuery)
     for (cap in ModelCapability.entries) {
       if (cap in model.capabilities) {

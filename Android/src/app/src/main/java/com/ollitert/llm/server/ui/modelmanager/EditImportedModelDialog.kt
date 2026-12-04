@@ -97,6 +97,9 @@ fun EditImportedModelDialog(
   var editedStem by remember { mutableStateOf(fileStem) }
   var nameError by remember { mutableStateOf("") }
   var isSaving by remember { mutableStateOf(false) }
+  // Functional type (chat/embedding/asr/tts) — editable so a wrong pick at import
+  // doesn't force a delete + re-import of the model file. UNSPECIFIED reads as chat.
+  var modelType by remember { mutableStateOf(stringFromModelKind(existingModel.modelKind)) }
   val nameValidationRegex = remember { Regex("^[a-zA-Z0-9._-]+$") }
 
   val errorNameEmpty = stringResource(R.string.error_model_name_empty)
@@ -212,6 +215,12 @@ fun EditImportedModelDialog(
 
           ConfigEditorsPanel(configs = editConfigs, values = values)
 
+          ModelTypeChipRow(
+            selected = modelType,
+            enabled = !isCurrentlyActive,
+            onSelected = { modelType = it },
+          )
+
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -290,6 +299,11 @@ fun EditImportedModelDialog(
                 .setFileName(newFileName)
                 .setFileSize(existingModel.fileSize)
                 .setDisplayName(editedStem)
+                // Functional type (chat/embedding/asr/tts) as picked in the chip row —
+                // editable here so a wrong pick at import can be fixed without
+                // re-importing. Rebuilding the message without this field would reset
+                // it to UNSPECIFIED and silently turn the model back into a chat one.
+                .setModelKind(modelKindFromString(modelType))
                 .setLlmConfig(
                   LlmConfig.newBuilder()
                     .addAllCompatibleAccelerators(supportedAccelerators)
