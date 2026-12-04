@@ -21,6 +21,7 @@ import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.audio.AudioModelSpecs
 import com.ollitert.llm.server.service.audio.AudioServiceManager
+import com.ollitert.llm.server.service.audio.DynamicAudioSpecs
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
@@ -95,6 +96,23 @@ class ModelLifecycle(
    * loads is the same one /v1/audio/speech synthesizes with.
    */
   val audioModelManager = AudioServiceManager(context)
+
+  init {
+    // Let the API request path (/v1/audio/asr `model` field, /v1/audio/speech) address
+    // IMPORTED audio models by their logical name: resolve through the model registry
+    // (allowlist + imports DataStore). Mirrors loadAudioModel's resolution order —
+    // built-in filename spec first (allowlist cards keep their tuned specs), then the
+    // model's persisted dynamic ingest config. pickModelByName does blocking DataStore
+    // reads — the established pattern on this service's worker threads (see ServerService).
+    audioModelManager.dynamicSpecProvider = { name ->
+      val model = runCatching { pickModelByName(name) }.getOrNull()
+      when {
+        model == null || model.audioTask == null -> null
+        else -> AudioModelSpecs.byFileName(java.io.File(model.downloadFileName).name)
+          ?: DynamicAudioSpecs.fromModel(model)
+      }
+    }
+  }
 
   companion object {
     private const val TAG = "OlliteRT.Lifecycle"
@@ -1019,17 +1037,22 @@ class ModelLifecycle(
     if (model.audioTask != task) {
       return "'$name' is a ${model.audioTask} model, not $taskLabel — use its own Load button"
     }
-    val spec = AudioModelSpecs.byFileName(model.downloadFileName)
-      ?: return "No MediaPipe ${taskLabel} engine spec matches '${model.downloadFileName}' — this model is not supported yet"
     val file = File(model.getPath(context))
     if (!file.exists()) {
       return "Model '$name' is not downloaded — download it from its card first"
     }
+    // Spec resolution: built-in filename allowlist first (keeps known bundles on their
+    // tuned specs), then the model's persisted dynamic ingest config (imported models
+    // outside the allowlist, or renamed files). downloadFileName carries the
+    // __imports/ prefix for imports — match on the bare file name.
+    val spec = AudioModelSpecs.byFileName(File(model.downloadFileName).name)
+      ?: DynamicAudioSpecs.fromModel(model)
+      ?: return "No audio engine spec matches '${model.downloadFileName}' — add an audio ingest config (Edit Model Defaults) or use an allowlist file name"
     ServerMetrics.updateAudioModelLoadingName(model.name)
     try {
       when (task) {
-        AudioTask.ASR -> audioModelManager.loadAsr(spec.modelId, file)
-        AudioTask.TTS -> audioModelManager.loadTts(spec.modelId, file)
+        AudioTask.ASR -> audioModelManager.loadAsr(spec, file)
+        AudioTask.TTS -> audioModelManager.loadTts(spec, file)
       }
       when (task) {
         AudioTask.ASR -> audioAsrModelName = model.name

@@ -61,6 +61,24 @@ class AudioServiceManager(private val context: Context) {
 
   val availableTtsModels: List<AudioModelSpec> = AudioModelSpecs.ALL.filter { it.kind == AudioModelKind.TTS }
 
+  /**
+   * Resolves specs for models OUTSIDE the built-in [AudioModelSpecs] registry — imported
+   * ASR/TTS models carry a persisted per-model ingest config (engine/sample rate/prompt
+   * template). Set by the service layer (ModelLifecycle) so the API request path can
+   * address dynamic models by their logical name. Null when nothing matches.
+   */
+  var dynamicSpecProvider: ((String) -> AudioModelSpec?)? = null
+
+  /** Resolves an ASR spec by engine id: built-in registry first, then the dynamic provider. */
+  fun resolveAsrSpec(modelId: String): AudioModelSpec? =
+    AudioModelSpecs.byId(modelId)?.takeIf { it.kind == AudioModelKind.ASR }
+      ?: dynamicSpecProvider?.invoke(modelId)?.takeIf { it.kind == AudioModelKind.ASR }
+
+  /** Resolves a TTS spec by engine id: built-in registry first, then the dynamic provider. */
+  fun resolveTtsSpec(modelId: String): AudioModelSpec? =
+    AudioModelSpecs.byId(modelId)?.takeIf { it.kind == AudioModelKind.TTS }
+      ?: dynamicSpecProvider?.invoke(modelId)?.takeIf { it.kind == AudioModelKind.TTS }
+
   fun currentAsrModelId(): String? = asrModelId
 
   fun currentTtsModelId(): String? = ttsModelId
@@ -78,50 +96,71 @@ class AudioServiceManager(private val context: Context) {
   }
 
   suspend fun loadAsr(modelId: String, modelFile: File? = null): AsrEngine = mutex.withLock {
-    val spec = AudioModelSpecs.byId(modelId)
+    val spec = resolveAsrSpec(modelId)
       ?: throw ModelNotFoundException("Unknown ASR model id: $modelId")
-    val file = modelFile ?: AudioModelSpecs.resolveFile(context, modelId)
+    loadAsrLocked(spec, modelFile)
+  }
+
+  /** Loads the ASR engine for an explicit [spec] (dynamic/imported models). */
+  suspend fun loadAsr(spec: AudioModelSpec, modelFile: File? = null): AsrEngine = mutex.withLock {
+    loadAsrLocked(spec, modelFile)
+  }
+
+  private suspend fun loadAsrLocked(spec: AudioModelSpec, modelFile: File?): AsrEngine {
+    val file = modelFile ?: AudioModelSpecs.findModelFile(context, spec)
       ?: throw ModelNotFoundException(
         "ASR model file not found. Sideload ${spec.expectedFileName} into the app's external files directory."
       )
     if (!file.exists()) throw ModelNotFoundException("ASR model file missing: ${file.absolutePath}")
 
-    if (asrEngine != null && asrModelId == modelId && asrFilePath == file.absolutePath) {
-      return@withLock asrEngine!!
+    if (asrEngine != null && asrModelId == spec.modelId && asrFilePath == file.absolutePath) {
+      return asrEngine!!
     }
     unloadAsrLocked()
-    val engine = if (spec.engineType == AsrEngineType.LITERTLM) {
-      LiteRtLmAsrEngine(context, file, spec)
+    // Dynamic specs may carry AsrEngineType.AUTO — probe the bundle's flatbuffer header
+    // to pick LiteRT-LM vs MediaPipe before constructing the engine.
+    val resolvedSpec = DynamicAudioSpecs.resolveSpecEngine(spec, file)
+    val engine = if (resolvedSpec.engineType == AsrEngineType.LITERTLM) {
+      LiteRtLmAsrEngine(context, file, resolvedSpec)
     } else {
-      MediaPipeAsrEngine(context, file, spec)
+      MediaPipeAsrEngine(context, file, resolvedSpec)
     }
     engine.prepare()
     asrEngine = engine
-    asrModelId = modelId
+    asrModelId = spec.modelId
     asrFilePath = file.absolutePath
-    engine
+    return engine
   }
 
   suspend fun loadTts(modelId: String, modelFile: File? = null, speakingRate: Float = 1.0f): MediaPipeTtsEngine = mutex.withLock {
-    val spec = AudioModelSpecs.byId(modelId)
+    val spec = resolveTtsSpec(modelId)
       ?: throw ModelNotFoundException("Unknown TTS model id: $modelId")
-    val file = modelFile ?: AudioModelSpecs.resolveFile(context, modelId)
+    loadTtsLocked(spec, modelFile, speakingRate)
+  }
+
+  /** Loads the TTS engine for an explicit [spec] (dynamic/imported models). */
+  suspend fun loadTts(spec: AudioModelSpec, modelFile: File? = null, speakingRate: Float = 1.0f): MediaPipeTtsEngine = mutex.withLock {
+    loadTtsLocked(spec, modelFile, speakingRate)
+  }
+
+  private suspend fun loadTtsLocked(spec: AudioModelSpec, modelFile: File?, speakingRate: Float): MediaPipeTtsEngine {
+    val file = modelFile ?: AudioModelSpecs.findModelFile(context, spec)
       ?: throw ModelNotFoundException(
         "TTS model file not found. Sideload ${spec.expectedFileName} into the app's external files directory."
       )
     if (!file.exists()) throw ModelNotFoundException("TTS model file missing: ${file.absolutePath}")
 
-    if (ttsEngine != null && ttsModelId == modelId && ttsFilePath == file.absolutePath && ttsSpeakingRate == speakingRate) {
-      return@withLock ttsEngine!!
+    if (ttsEngine != null && ttsModelId == spec.modelId && ttsFilePath == file.absolutePath && ttsSpeakingRate == speakingRate) {
+      return ttsEngine!!
     }
     unloadTtsLocked()
     val engine = MediaPipeTtsEngine(context, file, spec, speakingRate = speakingRate)
     engine.prepare()
     ttsEngine = engine
-    ttsModelId = modelId
+    ttsModelId = spec.modelId
     ttsFilePath = file.absolutePath
     ttsSpeakingRate = speakingRate
-    engine
+    return engine
   }
 
   /**

@@ -31,6 +31,22 @@ enum ModelKind {
   MODEL_KIND_TTS = 4;
 }
 
+// Audio ingest config for ASR/TTS imports: how audio is fed to the engine. Drives
+// engine selection + WAV handling at load time — replaces the filename-keyed
+// AudioModelSpecs registry for models that are not in the built-in allowlist.
+message AudioIngestConfig {
+  // Native backend: "" or "auto" = infer at load time (LiteRT-LM when the bundle's
+  // flatbuffer header parses, MediaPipe otherwise); "litertlm"; "mediapipe".
+  string engine = 1;
+  // Input sample rate in Hz; 0 = default 16000. VibeVoice-family bundles expect 24000.
+  int32 sample_rate_hz = 2;
+  // Text prompt prepended to the audio for LiteRT-LM ASR; supports {duration}.
+  // Empty = audio-only (e.g. Qwen3-ASR). Ignored by the MediaPipe engine.
+  string prompt_template = 3;
+  // Whether the runtime applies a chat template in-session.
+  bool apply_prompt_template = 4;
+}
+
 message ImportedModel {
   string file_name = 1;
   int64 file_size = 2;
@@ -44,6 +60,9 @@ message ImportedModel {
 
   // Functional role of the model (chat / embedding / asr / tts).
   ModelKind model_kind = 5;
+
+  // Audio ingest config (ASR/TTS imports only). Absent = engine defaults.
+  AudioIngestConfig audio_ingest = 6;
 }
 
 message LlmConfig {

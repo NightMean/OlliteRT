@@ -187,7 +187,8 @@ object AudioModelSpecs {
     return findModelFile(context, spec)
   }
 
-  private fun findModelFile(context: android.content.Context, spec: AudioModelSpec): File? {
+  /** Resolves the model file for an explicit [spec] (same lookup as [resolveFile], minus the id step). */
+  internal fun findModelFile(context: android.content.Context, spec: AudioModelSpec): File? {
     val externalDir = context.getExternalFilesDir(null)?.absolutePath ?: return null
     val byExt = File(externalDir, spec.expectedFileName)
     if (byExt.exists()) return byExt

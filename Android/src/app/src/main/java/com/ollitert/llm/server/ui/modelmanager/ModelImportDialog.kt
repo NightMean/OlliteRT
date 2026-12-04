@@ -74,6 +74,7 @@ import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
 import com.ollitert.llm.server.data.prefs.ValueType
 import com.ollitert.llm.server.data.prefs.bytesToGb
 import com.ollitert.llm.server.data.storage.ensureValidFileName
+import com.ollitert.llm.server.proto.AudioIngestConfig
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
@@ -249,6 +250,17 @@ fun ModelImportDialog(
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (modelType == "asr" || modelType == "tts") {
+              Text(
+                if (modelType == "asr") {
+                  "Ingest defaults: auto engine probe, 16 kHz, no text prompt — tune in Edit Model Defaults after import (VibeVoice needs 24 kHz + a duration prompt)."
+                } else {
+                  "TTS runs on the MediaPipe speech engine — the ingest defaults fit most bundles."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
           }
 
           // Capability toggles — compact two-per-row layout
@@ -348,6 +360,21 @@ fun ModelImportDialog(
                       .build()
                   )
                   .setModelKind(modelKindFromString(modelType))
+                  .apply {
+                    // ASR/TTS imports get a default audio ingest config (auto engine
+                    // probe, 16 kHz, no text prompt) — fully editable afterwards in
+                    // Edit Model Defaults. Chat/embedding imports carry no ingest.
+                    if (modelType == "asr" || modelType == "tts") {
+                      setAudioIngest(
+                        AudioIngestConfig.newBuilder()
+                          .setEngine("auto")
+                          .setSampleRateHz(16000)
+                          .setPromptTemplate("")
+                          .setApplyPromptTemplate(false)
+                          .build(),
+                      )
+                    }
+                  }
                   .build()
               // Check available storage before proceeding.
               if (isStorageLow(fileSize)) {

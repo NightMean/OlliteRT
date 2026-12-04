@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.allowlist
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.model.AudioIngest
 import com.ollitert.llm.server.data.model.AudioTask
 import com.ollitert.llm.server.data.model.IMPORTS_DIR
 import com.ollitert.llm.server.data.model.Model
@@ -99,6 +100,20 @@ object ModelFactory {
       else -> null
     }
 
+    // Dynamic audio ingest config (ASR/TTS imports): engine backend, sample rate,
+    // prompt template — persisted per model so files outside the built-in
+    // AudioModelSpecs filename allowlist still load with correct ingest behavior.
+    val audioIngest = if (info.hasAudioIngest()) {
+      AudioIngest(
+        engine = info.audioIngest.engine,
+        sampleRateHz = info.audioIngest.sampleRateHz,
+        promptTemplate = info.audioIngest.promptTemplate,
+        applyPromptTemplate = info.audioIngest.applyPromptTemplate,
+      )
+    } else {
+      null
+    }
+
     val model = Model(
       name = logicalId,
       displayName = displayName,
@@ -120,6 +135,7 @@ object ModelFactory {
       isLlm = isLlm,
       audioTask = audioTask,
       isEmbedding = modelKind == ModelKind.MODEL_KIND_EMBEDDING,
+      audioIngest = audioIngest,
       runtimeType = RuntimeType.LITERT_LM,
       // Estimate minimum device RAM from file size since imported models have no allowlist
       // metadata. LiteRT needs substantial headroom for the Android OS, app, GPU buffers,

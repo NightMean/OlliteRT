@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -59,6 +60,7 @@ import com.ollitert.llm.server.data.prefs.DEFAULT_TEMPERATURE
 import com.ollitert.llm.server.data.prefs.DEFAULT_TOPK
 import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
 import com.ollitert.llm.server.data.prefs.ValueType
+import com.ollitert.llm.server.proto.AudioIngestConfig
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
@@ -100,7 +102,18 @@ fun EditImportedModelDialog(
   // Functional type (chat/embedding/asr/tts) — editable so a wrong pick at import
   // doesn't force a delete + re-import of the model file. UNSPECIFIED reads as chat.
   var modelType by remember { mutableStateOf(stringFromModelKind(existingModel.modelKind)) }
-  val nameValidationRegex = remember { Regex("^[a-zA-Z0-9._-]+$") }
+  // Audio ingest config (ASR/TTS imports): the dynamic counterpart of the built-in
+  // AudioModelSpecs registry — engine backend, input sample rate, prompt template.
+  // Loaded from the stored config; engine "" reads as "auto".
+  var ingestEngine by remember {
+    mutableStateOf(existingModel.audioIngest.engine.takeIf { it.isNotBlank() } ?: "auto")
+  }
+  var ingestSampleRateHz by remember {
+    mutableStateOf(if (existingModel.audioIngest.sampleRateHz > 0) existingModel.audioIngest.sampleRateHz else 16000)
+  }
+  var ingestPromptTemplate by remember { mutableStateOf(existingModel.audioIngest.promptTemplate) }
+  var ingestApplyTemplate by remember { mutableStateOf(existingModel.audioIngest.applyPromptTemplate) }
+  val nameValidationRegex = remember { Regex("^[a-zA-Z0-9._-]+\$") }
 
   val errorNameEmpty = stringResource(R.string.error_model_name_empty)
   val errorNameInvalidChars = stringResource(R.string.error_model_name_invalid_chars)
@@ -221,6 +234,21 @@ fun EditImportedModelDialog(
             onSelected = { modelType = it },
           )
 
+          if (modelType == "asr" || modelType == "tts") {
+            AudioIngestSection(
+              kind = modelType,
+              engine = ingestEngine,
+              onEngineChange = { ingestEngine = it },
+              sampleRateHz = ingestSampleRateHz,
+              onSampleRateChange = { ingestSampleRateHz = it },
+              promptTemplate = ingestPromptTemplate,
+              onPromptTemplateChange = { ingestPromptTemplate = it },
+              applyTemplate = ingestApplyTemplate,
+              onApplyTemplateChange = { ingestApplyTemplate = it },
+              enabled = !isCurrentlyActive,
+            )
+          }
+
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -304,6 +332,23 @@ fun EditImportedModelDialog(
                 // re-importing. Rebuilding the message without this field would reset
                 // it to UNSPECIFIED and silently turn the model back into a chat one.
                 .setModelKind(modelKindFromString(modelType))
+                .apply {
+                  // Audio ingest config — same rebuild-from-scratch hazard as modelKind:
+                  // ASR/TTS saves must carry the (possibly edited) ingest config, and
+                  // switching back to chat/embedding must not drop a stored one.
+                  if (modelType == "asr" || modelType == "tts") {
+                    setAudioIngest(
+                      AudioIngestConfig.newBuilder()
+                        .setEngine(ingestEngine)
+                        .setSampleRateHz(ingestSampleRateHz)
+                        .setPromptTemplate(ingestPromptTemplate)
+                        .setApplyPromptTemplate(ingestApplyTemplate)
+                        .build(),
+                    )
+                  } else if (existingModel.hasAudioIngest()) {
+                    setAudioIngest(existingModel.audioIngest)
+                  }
+                }
                 .setLlmConfig(
                   LlmConfig.newBuilder()
                     .addAllCompatibleAccelerators(supportedAccelerators)
@@ -335,6 +380,100 @@ fun EditImportedModelDialog(
           }
         }
       }
+    }
+  }
+}
+
+/**
+ * Dynamic audio ingest config for an imported ASR model: engine backend, input sample
+ * rate, text prompt template — the per-model counterpart of the built-in
+ * AudioModelSpecs registry, so bundles outside the allowlist (or renamed ones) load
+ * with the right ingest behavior. TTS shows an explanatory note only: synthesis runs
+ * on the MediaPipe speech engine and the ASR ingest fields do not apply.
+ */
+@Composable
+private fun AudioIngestSection(
+  kind: String,
+  engine: String,
+  onEngineChange: (String) -> Unit,
+  sampleRateHz: Int,
+  onSampleRateChange: (Int) -> Unit,
+  promptTemplate: String,
+  onPromptTemplateChange: (String) -> Unit,
+  applyTemplate: Boolean,
+  onApplyTemplateChange: (Boolean) -> Unit,
+  enabled: Boolean,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      "Audio ingest",
+      style = MaterialTheme.typography.labelLarge,
+    )
+    if (kind == "tts") {
+      Text(
+        "TTS is synthesized by the MediaPipe speech engine; voices come from the bundle. " +
+          "The ASR ingest fields (engine, sample rate, prompt) do not apply.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    } else {
+      Text("Engine", style = MaterialTheme.typography.labelMedium)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+          "auto" to "Auto",
+          "litertlm" to "LiteRT-LM",
+          "mediapipe" to "MediaPipe",
+        ).forEach { (value, label) ->
+          FilterChip(
+            selected = engine == value,
+            onClick = { onEngineChange(value) },
+            enabled = enabled,
+            label = { Text(label) },
+          )
+        }
+      }
+      Text(
+        "Auto probes the bundle: LiteRT-LM when its flatbuffer header parses, MediaPipe otherwise.",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Text("Input sample rate", style = MaterialTheme.typography.labelMedium)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+          16000 to "16 kHz",
+          24000 to "24 kHz",
+        ).forEach { (value, label) ->
+          FilterChip(
+            selected = sampleRateHz == value,
+            onClick = { onSampleRateChange(value) },
+            enabled = enabled,
+            label = { Text(label) },
+          )
+        }
+      }
+      Text(
+        "VibeVoice-family bundles expect 24 kHz.",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      OutlinedTextField(
+        value = promptTemplate,
+        onValueChange = onPromptTemplateChange,
+        label = { Text("Prompt template") },
+        supportingText = {
+          Text("{duration} = clip length in seconds; empty = audio-only (e.g. Qwen3-ASR)")
+        },
+        enabled = enabled,
+        singleLine = false,
+        minLines = 1,
+        modifier = Modifier.fillMaxWidth(),
+      )
+      CompactToggle(
+        label = "Apply chat template in-session",
+        checked = applyTemplate,
+        onCheckedChange = onApplyTemplateChange,
+        enabled = enabled,
+      )
     }
   }
 }

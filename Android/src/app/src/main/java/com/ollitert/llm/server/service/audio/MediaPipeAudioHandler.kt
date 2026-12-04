@@ -102,8 +102,8 @@ internal class MediaPipeAudioHandler(
     }
 
     val requestedModel = fields["model"]?.takeIf { it.isNotBlank() }
-    if (requestedModel != null && AudioModelSpecs.byId(requestedModel)?.kind != AudioModelKind.ASR) {
-      return httpBadRequest("Unknown ASR model id: '$requestedModel'. Available: ${AudioModelSpecs.asList().filter { it.kind == AudioModelKind.ASR }.joinToString(", ") { it.modelId }}")
+    if (requestedModel != null && audioManager.resolveAsrSpec(requestedModel) == null) {
+      return httpBadRequest("Unknown ASR model id: '$requestedModel'. Built-in: ${AudioModelSpecs.asList().filter { it.kind == AudioModelKind.ASR }.joinToString(", ") { it.modelId }}. Imported ASR models are addressable by their model name once an audio ingest config is set.")
     }
 
     val responseFormat = fields["response_format"]?.takeIf { it.isNotBlank() } ?: "json"
@@ -200,10 +200,11 @@ internal class MediaPipeAudioHandler(
     }
 
     val modelId = request.model?.takeIf { it.isNotBlank() } ?: AudioModelSpecs.KOKORO_82M_ID
-    val spec = AudioModelSpecs.byId(modelId)
+    val spec = audioManager.resolveTtsSpec(modelId)
       ?: return httpBadRequest(
-        "Unknown TTS model id: '$modelId'. Available: " +
-          AudioModelSpecs.asList().filter { it.kind == AudioModelKind.TTS }.joinToString(", ") { it.modelId },
+        "Unknown TTS model id: '$modelId'. Built-in: " +
+          AudioModelSpecs.asList().filter { it.kind == AudioModelKind.TTS }.joinToString(", ") { it.modelId } +
+          ". Imported TTS models are addressable by their model name once an audio ingest config is set.",
       )
 
     // Stamp the request-log entry with the resolved TTS engine id (route pre-labels "mediapipe-tts").
@@ -227,7 +228,7 @@ internal class MediaPipeAudioHandler(
 
     val synthesisStart = SystemClock.elapsedRealtime()
     val result = try {
-      val engine = audioManager.loadTts(spec.modelId, speakingRate = speed)
+      val engine = audioManager.loadTts(spec, speakingRate = speed)
       if (voiceId != null) {
         val available = engine.voices()
         if (available.isNotEmpty() && voiceId !in available) {
@@ -286,10 +287,11 @@ internal class MediaPipeAudioHandler(
     val id = modelId?.takeIf { it.isNotBlank() }
       ?: audioManager.currentTtsModelId()
       ?: AudioModelSpecs.KOKORO_82M_ID
-    val spec = AudioModelSpecs.byId(id)
+    val spec = audioManager.resolveTtsSpec(id)
       ?: return httpBadRequest(
-        "Unknown TTS model id: '$id'. Available: " +
-          AudioModelSpecs.asList().filter { it.kind == AudioModelKind.TTS }.joinToString(", ") { it.modelId },
+        "Unknown TTS model id: '$id'. Built-in: " +
+          AudioModelSpecs.asList().filter { it.kind == AudioModelKind.TTS }.joinToString(", ") { it.modelId } +
+          ". Imported TTS models are addressable by their model name once an audio ingest config is set.",
       )
 
     val engine = audioManager.ttsEngineIfLoaded(id)

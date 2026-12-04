@@ -50,6 +50,26 @@ enum class AudioTask {
   TTS,
 }
 
+/**
+ * Dynamic audio ingest config for an imported ASR/TTS model: how audio is fed to the engine.
+ * Populated from the ImportedModel proto (edit dialog) and consumed by [com.ollitert.llm.server.
+ * service.audio.DynamicAudioSpecs] at load time, so models outside the built-in
+ * AudioModelSpecs filename allowlist still get a correct engine + WAV handling.
+ *
+ * @property engine Native backend override: ""/"auto" = infer at load time (LiteRT-LM when the
+ *   bundle's flatbuffer header parses, MediaPipe otherwise), "litertlm", "mediapipe".
+ * @property sampleRateHz Input sample rate in Hz (0 = engine default 16000). VibeVoice = 24000.
+ * @property promptTemplate Text prompt prepended to audio for LiteRT-LM ASR; {duration} is
+ *   replaced with the clip length in seconds. Empty = audio-only (e.g. Qwen3-ASR).
+ * @property applyPromptTemplate Whether the runtime applies a chat template in-session.
+ */
+data class AudioIngest(
+  val engine: String = "",
+  val sampleRateHz: Int = 0,
+  val promptTemplate: String = "",
+  val applyPromptTemplate: Boolean = false,
+)
+
 /** A previous version of a model file, used to detect updatable models on disk. */
 @Serializable
 @Immutable
@@ -191,6 +211,13 @@ data class Model(
    * embedding engine is selected at init from the bundle's flatbuffer metadata.
    */
   val isEmbedding: Boolean = false,
+
+  /**
+   * Dynamic audio ingest config for imported ASR/TTS models (engine backend, sample
+   * rate, prompt template). Null = use the built-in AudioModelSpecs registry defaults
+   * (matched by filename) or engine defaults. See [AudioIngest].
+   */
+  val audioIngest: AudioIngest? = null,
 
   // End of model download related fields.
   //////////////////////////////////////////////////////////////////////////////////////////////////
