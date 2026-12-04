@@ -142,7 +142,7 @@ internal fun Routing.audioRoutes(server: KtorServer) {
               is HttpResponse.PlainText -> response.body
               else -> null
             }
-            finalizeLogEntry(logId, startMs, response, "[multipart audio $actualSize bytes -> mediapipe-asr]", mpResponseBody)
+            finalizeLogEntry(logId, startMs, response, "[multipart audio $actualSize bytes -> on-device ASR]", mpResponseBody)
             call.response.headers.append("x-request-id", logId)
             call.respondHttpResponse(response)
             return@post

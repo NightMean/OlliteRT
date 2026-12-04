@@ -118,6 +118,13 @@ internal class MediaPipeAudioHandler(
 
     val modelId = requestedModel ?: AudioModelSpecs.PARAKEET_TDT_06B_V3_ID
 
+    // Stamp the request-log entry with the RESOLVED engine id. The routes pre-label the entry
+    // "mediapipe-asr" before the model field is known — stale for non-Parakeet engines
+    // (VibeVoice, Qwen3-ASR), so the log card showed the wrong model on every transcription.
+    if (logId != null) {
+      RequestLogStore.update(logId) { it.copy(modelName = modelId) }
+    }
+
     // Run inference
     val transcriptionStart = SystemClock.elapsedRealtime()
     val text = try {
@@ -198,6 +205,11 @@ internal class MediaPipeAudioHandler(
         "Unknown TTS model id: '$modelId'. Available: " +
           AudioModelSpecs.asList().filter { it.kind == AudioModelKind.TTS }.joinToString(", ") { it.modelId },
       )
+
+    // Stamp the request-log entry with the resolved TTS engine id (route pre-labels "mediapipe-tts").
+    if (logId != null) {
+      RequestLogStore.update(logId) { it.copy(modelName = modelId) }
+    }
 
     val responseFormat = request.response_format?.takeIf { it.isNotBlank() }?.lowercase() ?: "wav"
     if (responseFormat != "wav" && responseFormat != "pcm") {
