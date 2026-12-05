@@ -46,12 +46,16 @@ data class TtsResult(val samples: FloatArray, val sampleRateHz: Int)
  * Output: mono Float PCM at the model's native rate (24 kHz for Kokoro/PocketTTS/Phonon).
  * The engine is stateful — one model loaded at a time; callers serialize through
  * [AudioServiceManager].
+ *
+ * Backend: [accelerator] (per-load API knob / per-model setting) picks the MediaPipe delegate —
+ * CPU, GPU, or NPU — with an automatic CPU fallback when the preferred delegate fails to
+ * initialize. Null keeps the spec's tuned default ([AudioModelSpec.supportsGpu]).
  */
 class MediaPipeTtsEngine(
   private val context: Context,
   private val modelFile: File,
   private val spec: AudioModelSpec,
-  private val delegate: Delegate? = null,
+  private val accelerator: AudioAccelerator? = null,
   /** Engine-level speaking rate (OpenAI `speed`); MediaPipe applies it at create time, not per request. */
   private val speakingRate: Float = 1.0f,
 ) : AutoCloseable {
@@ -104,30 +108,52 @@ class MediaPipeTtsEngine(
     }
   }
 
-  /**
-   * Resolved MediaPipe delegate for this engine. Honors an explicit constructor [delegate]
-   * override (the per-load `gpu` knob on /v1/server/audio/load); otherwise falls back to the
-   * spec's [AudioModelSpec.supportsGpu].
-   */
-  fun resolveDelegate(): Delegate =
-    if (delegate != null && (spec.supportsGpu || delegate == Delegate.CPU)) delegate
-    else if (spec.supportsGpu) Delegate.GPU else Delegate.CPU
+  /** Delegate the create/recreate chain actually initialized on ("cpu"/"gpu"/"npu"). */
+  @Volatile
+  var activeDelegateLabel: String = "cpu"
+    private set
 
-  /** Builds the task options and creates a fresh task. Must run on the engine dispatcher. */
+  /**
+   * Delegate candidates in preference order. An explicit [accelerator] (per-load API knob /
+   * per-model setting) always wins over the spec's [AudioModelSpec.supportsGpu]; GPU and NPU
+   * chains end with CPU so a backend that cannot initialize on this device degrades instead of
+   * failing the load.
+   */
+  internal fun delegateCandidates(): List<Delegate> = when (accelerator) {
+    AudioAccelerator.NPU -> listOf(Delegate.NPU, Delegate.CPU)
+    AudioAccelerator.GPU -> listOf(Delegate.GPU, Delegate.CPU)
+    AudioAccelerator.CPU -> listOf(Delegate.CPU)
+    null -> if (spec.supportsGpu) listOf(Delegate.GPU, Delegate.CPU) else listOf(Delegate.CPU)
+  }
+
+  /**
+   * Builds the task options and creates a fresh task, walking [delegateCandidates] until one
+   * initializes. Must run on the engine dispatcher.
+   */
   private fun createTask(): TextToSpeech {
-    val resolvedDelegate = resolveDelegate()
     val cacheDir = File(context.cacheDir, CACHE_DIRECTORY_NAME).apply { mkdirs() }
-    val options = TextToSpeechOptions(
-      baseOptions = BaseOptions.builder()
-        .setModelAssetPath(modelFile.absolutePath)
-        .setDelegate(resolvedDelegate)
-        .build(),
-      defaultVoiceId = null,
-      defaultLocale = "en-US",
-      speakingRate = speakingRate.coerceIn(0.25f, 4.0f),
-      cacheDirectory = cacheDir.absolutePath,
-    )
-    return TextToSpeech.create(options)
+    var lastError: Throwable? = null
+    for (candidate in delegateCandidates()) {
+      try {
+        val options = TextToSpeechOptions(
+          baseOptions = BaseOptions.builder()
+            .setModelAssetPath(modelFile.absolutePath)
+            .setDelegate(candidate)
+            .build(),
+          defaultVoiceId = null,
+          defaultLocale = "en-US",
+          speakingRate = speakingRate.coerceIn(0.25f, 4.0f),
+          cacheDirectory = cacheDir.absolutePath,
+        )
+        val task = TextToSpeech.create(options)
+        activeDelegateLabel = candidate.name.lowercase()
+        return task
+      } catch (t: Throwable) {
+        Log.w(TAG, "${candidate.name} delegate init failed for ${modelFile.name} — trying next backend", t)
+        lastError = t
+      }
+    }
+    throw lastError ?: IllegalStateException("No TTS delegate candidates available")
   }
 
   /**

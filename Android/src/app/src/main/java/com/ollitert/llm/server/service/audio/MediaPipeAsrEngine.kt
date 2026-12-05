@@ -40,12 +40,16 @@ private const val TAG = "AudioAsrEngine"
  * Input: mono 16 kHz Float PCM (`FloatArray` in `[-1, 1]`). Output: cumulative final transcript.
  * The engine is stateful — one clip at a time; concurrent callers must serialize through
  * [AudioServiceManager].
+ *
+ * Backend: [accelerator] (per-load API knob / per-model setting) picks the MediaPipe delegate —
+ * CPU, GPU, or NPU — with an automatic CPU fallback when the preferred delegate fails to
+ * initialize. Null keeps the spec's tuned default ([AudioModelSpec.supportsGpu]).
  */
 class MediaPipeAsrEngine(
   private val context: Context,
   private val modelFile: File,
   private val spec: AudioModelSpec,
-  private val delegate: Delegate? = null,
+  private val accelerator: AudioAccelerator? = null,
 ) : AsrEngine {
 
   private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -67,35 +71,56 @@ class MediaPipeAsrEngine(
 
   private fun cacheDir(): File = File(context.cacheDir, CACHE_DIRECTORY_NAME).apply { mkdirs() }
 
+  /** Delegate the [prepare] fallback chain actually initialized on ("cpu"/"gpu"/"npu"). */
+  @Volatile
+  var activeDelegateLabel: String = "cpu"
+    private set
+
   override fun prepare() {
     synchronized(lock) {
       if (state.get().transcriber != null) return@synchronized
     val fingerprint = "${modelFile.absolutePath}:${modelFile.lastModified()}:${modelFile.length()}"
-    val baseOptions = BaseOptions.builder()
-      .setModelAssetPath(modelFile.absolutePath)
-      .setDelegate(resolveDelegate())
-      .build()
-    val options = AudioTranscriber.AudioTranscriberOptions.builder()
-      .setBaseOptions(baseOptions)
-      .setSampleRateHz(16_000)
-      .setEnableInterimResults(true)
-      .setModelArchitecture(AudioTranscriber.ModelArchitecture.AUTO)
-      .setCacheDir(cacheDir().absolutePath)
-      .build()
-    val transcriber = AudioTranscriber.createFromOptions(context, options)
-    state.set(EngineState(transcriber, fingerprint))
-    // Warm up so the first batch call doesn't pay the JIT/native cold-start cost.
-    runCatching {
-      transcriber.prewarm()
-    }.onFailure { Log.w(TAG, "ASR prewarm failed (non-fatal)", it) }
+    var lastError: Throwable? = null
+    for (candidate in delegateCandidates()) {
+      try {
+        val baseOptions = BaseOptions.builder()
+          .setModelAssetPath(modelFile.absolutePath)
+          .setDelegate(candidate)
+          .build()
+        val options = AudioTranscriber.AudioTranscriberOptions.builder()
+          .setBaseOptions(baseOptions)
+          .setSampleRateHz(16_000)
+          .setEnableInterimResults(true)
+          .setModelArchitecture(AudioTranscriber.ModelArchitecture.AUTO)
+          .setCacheDir(cacheDir().absolutePath)
+          .build()
+        val transcriber = AudioTranscriber.createFromOptions(context, options)
+        activeDelegateLabel = candidate.name.lowercase()
+        state.set(EngineState(transcriber, fingerprint))
+        // Warm up so the first batch call doesn't pay the JIT/native cold-start cost.
+        runCatching {
+          transcriber.prewarm()
+        }.onFailure { Log.w(TAG, "ASR prewarm failed (non-fatal)", it) }
+        return@synchronized
+      } catch (t: Throwable) {
+        Log.w(TAG, "${candidate.name} delegate init failed for ${modelFile.name} — trying next backend", t)
+        lastError = t
+      }
+    }
+    throw lastError ?: IllegalStateException("No ASR delegate candidates available")
     }
   }
 
-  internal fun resolveDelegate(): Delegate {
-    val supported = if (spec.supportsGpu) setOf(Delegate.GPU, Delegate.CPU) else setOf(Delegate.CPU)
-    val requested = delegate
-    if (requested != null && requested in supported) return requested
-    return if (supported.contains(Delegate.GPU)) Delegate.GPU else Delegate.CPU
+  /**
+   * Delegate candidates in preference order. An explicit [accelerator] always wins over the
+   * spec's [AudioModelSpec.supportsGpu]; GPU and NPU chains end with CPU so a backend that
+   * cannot initialize on this device degrades instead of failing the load.
+   */
+  internal fun delegateCandidates(): List<Delegate> = when (accelerator) {
+    AudioAccelerator.NPU -> listOf(Delegate.NPU, Delegate.CPU)
+    AudioAccelerator.GPU -> listOf(Delegate.GPU, Delegate.CPU)
+    AudioAccelerator.CPU -> listOf(Delegate.CPU)
+    null -> if (spec.supportsGpu) listOf(Delegate.GPU, Delegate.CPU) else listOf(Delegate.CPU)
   }
 
   /**
