@@ -1058,11 +1058,15 @@ class ModelLifecycle(
     val spec = AudioModelSpecs.byFileName(File(model.downloadFileName).name)
       ?: DynamicAudioSpecs.fromModel(model)
       ?: return "No audio engine spec matches '${model.downloadFileName}' — add an audio ingest config (Edit Model Defaults) or use an allowlist file name"
-    // Backend precedence: explicit request → the card's Accelerator setting (same per-model
-    // config key the chat models use) → the spec's tuned default (applied by the manager).
-    // Unparseable config values are ignored — the spec default then decides, same as unset.
-    val requested = accelerator
-      ?: AudioAccelerator.parse(model.getStringConfigValue(ConfigKeys.ACCELERATOR, ""))
+    // Backend precedence: explicit request → the card's Accelerator setting → the spec default
+    // (applied by the manager). Read the PERSISTED settings map rather than the model's seeded
+    // configValues: preProcess() seeds every config with its default (NPU sorts first in the
+    // preferred order), which would silently override the spec-tuned default for cards whose
+    // user never opened the settings sheet. Unparseable values are ignored — the spec default
+    // then decides, same as unset.
+    val savedAccelerator = ServerPrefs.getInferenceConfig(context, model.prefsKey)
+      ?.get(ConfigKeys.ACCELERATOR.id)?.toString()
+    val requested = accelerator ?: AudioAccelerator.parse(savedAccelerator)
     ServerMetrics.updateAudioModelLoadingName(model.name)
     try {
       when (task) {
