@@ -157,7 +157,14 @@ class LiteRtLmAsrEngine(
         enableResponseFormat = false,
         samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0),
         systemInstruction = null,
-        applyPromptTemplateInSession = spec.applyPromptTemplate,
+        // NOTE: no applyPromptTemplateInSession here — that ConversationConfig knob exists only
+        // in the custom 0.20.0-e79d349-raw1 AAR (added to explicitly pass `false` for VibeVoice,
+        // since the 0.20.x native default applies the chat template in-session and corrupts
+        // generic_model audio input). litertlm 0.19.1 has no such knob and its default behavior
+        // is verified correct: vv_clips battery WER 0.056 / 11-12 exact, identical to the raw1
+        // build (2026-12-05). If the pin ever moves back to a 0.20.x generation, re-add
+        // `applyPromptTemplateInSession = spec.applyPromptTemplate` (raw1 AAR) — do NOT use
+        // official 0.20.0/0.20.1 (param absent, VibeVoice audio path unverified there).
         tools = emptyList(),
         initialMessages = emptyList(),
         automaticToolCalling = false,

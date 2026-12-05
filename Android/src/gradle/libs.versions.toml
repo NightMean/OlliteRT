@@ -15,7 +15,19 @@ workRuntime = "2.11.2"
 dataStore = "1.2.1"
 protobuf = "0.10.0"
 protobufJavaLite = "4.34.1"
-litertlm = "0.20.0-e79d349-raw1"
+# litertlm 0.19.1: statically-linked core; NPU decode 11.3-11.9 tok/s on Tensor G3 with
+# session persistence (1 EdgeTPU power cycle/request, Box-parity). The whole 0.20.x
+# generation (official 0.20.0/0.20.1 + custom -raw1 rebuild) power-cycles the EdgeTPU per
+# decode step (0.14-0.16 tok/s) — bisect data: ollitert-phone-llm skill,
+# references/npu-support.md. VibeVoice ASR passthrough verified on 0.19.1 (WER 0.056
+# parity with raw1); the applyPromptTemplateInSession knob is NOT needed here — see
+# LiteRtLmAsrEngine.kt transcribeDirect().
+litertlm = "0.19.1"
+# Google Tensor NPU dispatch runtime (libLiteRtDispatch_GoogleTensor.so) — required by
+# build.gradle.kts for AOT NPU engine creation. 0.19.1's POM declares no litert core dep
+# (statically linked); dispatch 2.4.0 verified working with it. Keep paired with
+# useLegacyPackaging=true in app/build.gradle.kts.
+litert-npu-runtime-google-tensor = "2.4.0"
 markdownRenderer = "0.40.2"
 splashscreen = "1.2.0"
 hilt = "2.60.1"
@@ -52,6 +64,7 @@ material-icon-extended = { group = "androidx.compose.material", name = "material
 androidx-work-runtime = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntime" }
 androidx-datastore = { group = "androidx.datastore", name = "datastore", version.ref = "dataStore" }
 litertlm = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }
+litert-npu-runtime-google-tensor = { group = "com.google.ai.edge.litert", name = "litert-npu-runtime-google-tensor", version.ref = "litert-npu-runtime-google-tensor" }
 markdown-renderer-m3 = { group = "com.mikepenz", name = "multiplatform-markdown-renderer-m3-android", version.ref = "markdownRenderer" }
 androidx-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "splashscreen" }
 protobuf-javalite = { group = "com.google.protobuf", name = "protobuf-javalite", version.ref = "protobufJavaLite" }
