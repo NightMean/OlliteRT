@@ -15,7 +15,15 @@ workRuntime = "2.11.2"
 dataStore = "1.2.1"
 protobuf = "0.10.0"
 protobufJavaLite = "4.34.1"
-litertlm = "0.20.0"
+# litertlm 0.19.1: the last release whose core keeps the Google Tensor NPU session
+# resident across decode steps on Tensor G3 (Pixel 8 series). With 0.20.0/0.20.1 the
+# EdgeTPU power-cycles around EVERY decode step — ~0.15 tok/s instead of ~11 tok/s on
+# the same AOT model (bisect data + logcat signatures: google-ai-edge/LiteRT-LM#4961).
+# 0.19.1's POM declares no litert core dependency (statically-linked core); pair with
+# litert-npu-runtime-google-tensor below and useLegacyPackaging in app/build.gradle.kts.
+litertlm = "0.19.1"
+# Google Tensor NPU dispatch runtime — required for AOT/DGC models on Tensor G3+ NPUs.
+litert-npu-runtime-google-tensor = "2.4.0"
 markdownRenderer = "0.40.2"
 splashscreen = "1.2.0"
 hilt = "2.60.1"
@@ -51,6 +59,7 @@ material-icon-extended = { group = "androidx.compose.material", name = "material
 androidx-work-runtime = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntime" }
 androidx-datastore = { group = "androidx.datastore", name = "datastore", version.ref = "dataStore" }
 litertlm = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }
+litert-npu-runtime-google-tensor = { group = "com.google.ai.edge.litert", name = "litert-npu-runtime-google-tensor", version.ref = "litert-npu-runtime-google-tensor" }
 markdown-renderer-m3 = { group = "com.mikepenz", name = "multiplatform-markdown-renderer-m3-android", version.ref = "markdownRenderer" }
 androidx-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "splashscreen" }
 protobuf-javalite = { group = "com.google.protobuf", name = "protobuf-javalite", version.ref = "protobufJavaLite" }
