@@ -60,6 +60,7 @@ import com.ollitert.llm.server.ui.common.GpuUnavailableDialog
 import com.ollitert.llm.server.runtime.GpuAvailability
 import com.ollitert.llm.server.ui.gettingstarted.GettingStartedScreen
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerScreen
+import com.ollitert.llm.server.data.model.AudioTask
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
@@ -318,6 +319,12 @@ fun OlliteRTNavHost(
       val downloadedModelNames = remember(modelManagerUiState) {
         modelManagerViewModel.getAllDownloadedModels().map { it.name }
       }
+      val asrModelNames = remember(modelManagerUiState) {
+        modelManagerViewModel.getDownloadedAudioModelNames(AudioTask.ASR)
+      }
+      val ttsModelNames = remember(modelManagerUiState) {
+        modelManagerViewModel.getDownloadedAudioModelNames(AudioTask.TTS)
+      }
       val toastReloadPending = stringResource(R.string.toast_settings_saved_reload_pending)
       val toastRestarting = stringResource(R.string.toast_server_restarting)
       SettingsScreen(
@@ -339,6 +346,8 @@ fun OlliteRTNavHost(
           }
         },
         downloadedModelNames = downloadedModelNames,
+        asrModelNames = asrModelNames,
+        ttsModelNames = ttsModelNames,
         onSetTopBarTrailingContent = onSetTopBarTrailingContent,
         onSettingsSaved = { modelManagerViewModel.refreshShowModelRecommendations() },
         onNavigateToRepositories = { navController.navigate(OlliteRTRoute.Repositories) { launchSingleTop = true } },

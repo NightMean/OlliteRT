@@ -18,6 +18,7 @@ package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.service.*
+import com.ollitert.llm.server.service.audio.AudioAccelerator
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
@@ -47,6 +48,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
@@ -172,11 +174,13 @@ class ServerControlHandler(
 
   /**
    * Handles POST /v1/server/audio/load — loads an allowlist card into the ASR or TTS engine slot.
-   * Body: {"task": "asr"|"tts", "name": "<card name>", "gpu": true|false (optional, ASR only)}.
-   * The gpu field forces the ASR backend for this load (true = Vulkan GPU with automatic CPU
-   * fallback on init failure, false = CPU); omit it to keep the spec default. A gpu value that
-   * differs from the resident engine's forces a reload. Blocking MediaPipe/LiteRT-LM init runs
-   * on the CIO worker thread.
+   * Body: {"task": "asr"|"tts", "name": "<card name>", "accelerator": "cpu"|"gpu"|"npu" (optional)}.
+   * The accelerator field forces the backend for this load; the engine falls back to CPU
+   * automatically when the preferred backend fails to initialize. Omit it to keep the card's
+   * Accelerator setting, or the spec default when that is unset. The legacy boolean `"gpu"`
+   * field still works (true = GPU, false = CPU) and loses to `accelerator` when both are present.
+   * An accelerator that differs from the resident engine's forces a reload. Blocking
+   * MediaPipe/LiteRT-LM init runs on the CIO worker thread.
    */
   fun handleAudioLoad(body: String): HttpResponse {
     val obj = try {
@@ -186,7 +190,17 @@ class ServerControlHandler(
     }
     val task = obj?.get("task")?.jsonPrimitive?.content?.trim()?.uppercase().orEmpty()
     val name = obj?.get("name")?.jsonPrimitive?.content?.trim().orEmpty()
+    val accRaw = obj?.get("accelerator")?.jsonPrimitive?.contentOrNull?.trim()?.ifEmpty { null }
     val gpu = obj?.get("gpu")?.jsonPrimitive?.booleanOrNull
+    val accelerator = if (accRaw != null) {
+      AudioAccelerator.parse(accRaw)
+        ?: return httpBadRequest("Invalid accelerator \"$accRaw\" — use \"cpu\", \"gpu\" or \"npu\"")
+    } else if (gpu != null) {
+      // Legacy boolean knob: gpu true/false maps onto the accelerator enum.
+      if (gpu) AudioAccelerator.GPU else AudioAccelerator.CPU
+    } else {
+      null
+    }
     val audioTask = runCatching { AudioTask.valueOf(task) }.getOrNull()
     if (audioTask == null) {
       return httpBadRequest("Missing/invalid field: task (\"asr\" or \"tts\"), e.g. {\"task\": \"tts\", \"name\": \"Kokoro-82M TTS\"}")
@@ -194,23 +208,26 @@ class ServerControlHandler(
     if (name.isEmpty()) {
       return httpBadRequest("Missing required field: name (the model card name)")
     }
-    if (gpu != null && audioTask != AudioTask.ASR) {
-      return httpBadRequest("The gpu field is only supported for task \"asr\"")
-    }
     return try {
-      val err = kotlinx.coroutines.runBlocking { modelLifecycle.loadAudioModel(audioTask, name, gpu) }
+      val err = kotlinx.coroutines.runBlocking { modelLifecycle.loadAudioModel(audioTask, name, accelerator) }
       if (err.isEmpty()) {
         ServerService.refreshRunningNotification(serviceContext)
         val backend = if (audioTask == AudioTask.ASR) {
           modelLifecycle.audioModelManager.currentAsrBackendLabel()
         } else {
-          null
+          modelLifecycle.audioModelManager.currentTtsBackendLabel()
+        }
+        val residentAcc = if (audioTask == AudioTask.ASR) {
+          modelLifecycle.audioModelManager.currentAsrAccelerator()
+        } else {
+          modelLifecycle.audioModelManager.currentTtsAccelerator()
         }
         httpOkJson(buildJsonObject {
           put("success", true)
           put("message", "${audioTask} model loaded")
           put("task", audioTask.name.lowercase())
           put("model", name)
+          residentAcc?.let { put("accelerator", it.label) }
           backend?.let { put("backend", it) }
         }.toString())
       } else {

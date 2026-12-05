@@ -66,6 +66,28 @@ object ModelFactory {
       Accelerator.entries.firstOrNull { it.label == label.trim() }
     }.toMutableList()
 
+    // Map the imported model's functional role onto isLlm + audioTask.
+    // CHAT / EMBEDDING / UNSPECIFIED stay LLMs (embedding is auto-detected at engine
+    // init from the flatbuffer). ASR / TTS load into the audio engine slot instead of the
+    // chat slots, so they are not LLMs.
+    val modelKind = info.modelKind
+    val isLlm = modelKind != ModelKind.MODEL_KIND_ASR && modelKind != ModelKind.MODEL_KIND_TTS
+    val audioTask = when (modelKind) {
+      ModelKind.MODEL_KIND_ASR -> AudioTask.ASR
+      ModelKind.MODEL_KIND_TTS -> AudioTask.TTS
+      else -> null
+    }
+
+    // Audio models expose the full CPU/GPU/NPU choice: every audio engine supports all three
+    // backends with automatic CPU fallback (see AudioAccelerator), so make sure the import's
+    // compatible-accelerator set covers them — the settings sheet's Accelerator toggle and the
+    // ACCELERATOR config options are both derived from this list.
+    if (audioTask != null) {
+      for (a in listOf(Accelerator.CPU, Accelerator.GPU, Accelerator.NPU)) {
+        if (a !in accelerators) accelerators.add(a)
+      }
+    }
+
     // Use the user-configured max tokens as both the default and the context window upper bound,
     // so the inference settings sheet shows a slider the user can adjust up to their chosen limit.
     // Only pass defaultMaxContextLength when the value exceeds the slider minimum used in
@@ -87,18 +109,6 @@ object ModelFactory {
     // authoritative for storage, registry operations, and existing per-model preferences.
     val logicalId = importedModelId(info.fileName)
     val displayName = info.displayName.ifEmpty { logicalId }
-
-    // Map the imported model's functional role onto isLlm + audioTask.
-    // CHAT / EMBEDDING / UNSPECIFIED stay LLMs (embedding is auto-detected at engine
-    // init from the flatbuffer). ASR / TTS load into the audio engine slot instead of
-    // the chat slots, so they are not LLMs.
-    val modelKind = info.modelKind
-    val isLlm = modelKind != ModelKind.MODEL_KIND_ASR && modelKind != ModelKind.MODEL_KIND_TTS
-    val audioTask = when (modelKind) {
-      ModelKind.MODEL_KIND_ASR -> AudioTask.ASR
-      ModelKind.MODEL_KIND_TTS -> AudioTask.TTS
-      else -> null
-    }
 
     // Dynamic audio ingest config (ASR/TTS imports): engine backend, sample rate,
     // prompt template — persisted per model so files outside the built-in

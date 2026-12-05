@@ -46,7 +46,12 @@ import com.ollitert.llm.server.ui.settings.SettingsViewModel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
 @Composable
-internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModelNames: List<String>) {
+internal fun AutoLaunchCard(
+  vm: SettingsViewModel,
+  downloadedModelNames: List<String>,
+  asrModelNames: List<String> = emptyList(),
+  ttsModelNames: List<String> = emptyList(),
+) {
   val uriHandler = LocalUriHandler.current
 
   SettingsCard(
@@ -98,7 +103,77 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModelNames: List<St
       )
     }
 
-    if (vm.settingVisible(DEFAULT_MODEL.key) && vm.settingVisible(START_ON_BOOT.key)) {
+    if (vm.settingVisible(DEFAULT_ASR.key)) {
+      Text(
+        text = highlightSearchMatches(stringResource(R.string.settings_default_asr_label), vm.searchQuery, OlliteRTPrimary),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(modifier = Modifier.height(4.dp))
+      SettingsDropdown(
+        selectedValue = vm.defaultAsrEntry.current,
+        options = buildList {
+          add(
+            SettingsDropdownOption<String?>(
+              value = null,
+              label = stringResource(R.string.settings_audio_none_label),
+              dividerAfter = true,
+            ),
+          )
+          asrModelNames.forEach { modelName ->
+            add(SettingsDropdownOption(value = modelName, label = modelName))
+          }
+        },
+        onSelected = { modelName -> vm.defaultAsrEntry.update(modelName) },
+        modifier = Modifier.fillMaxWidth(),
+      )
+      Spacer(modifier = Modifier.height(4.dp))
+      Text(
+        text = stringResource(R.string.settings_default_asr_desc),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+
+    if (vm.settingVisible(DEFAULT_ASR.key) && vm.settingVisible(DEFAULT_TTS.key)) {
+      SettingDivider()
+    }
+
+    if (vm.settingVisible(DEFAULT_TTS.key)) {
+      Text(
+        text = highlightSearchMatches(stringResource(R.string.settings_default_tts_label), vm.searchQuery, OlliteRTPrimary),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(modifier = Modifier.height(4.dp))
+      SettingsDropdown(
+        selectedValue = vm.defaultTtsEntry.current,
+        options = buildList {
+          add(
+            SettingsDropdownOption<String?>(
+              value = null,
+              label = stringResource(R.string.settings_audio_none_label),
+              dividerAfter = true,
+            ),
+          )
+          ttsModelNames.forEach { modelName ->
+            add(SettingsDropdownOption(value = modelName, label = modelName))
+          }
+        },
+        onSelected = { modelName -> vm.defaultTtsEntry.update(modelName) },
+        modifier = Modifier.fillMaxWidth(),
+      )
+      Spacer(modifier = Modifier.height(4.dp))
+      Text(
+        text = stringResource(R.string.settings_default_tts_desc),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+
+    if ((vm.settingVisible(DEFAULT_MODEL.key) || vm.settingVisible(DEFAULT_ASR.key) || vm.settingVisible(DEFAULT_TTS.key)) &&
+      vm.settingVisible(START_ON_BOOT.key)
+    ) {
       SettingDivider()
     }
 

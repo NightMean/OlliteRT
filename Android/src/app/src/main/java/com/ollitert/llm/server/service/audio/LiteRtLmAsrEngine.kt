@@ -32,12 +32,13 @@ private const val TAG = "LiteRtLmAsrEngine"
  * exactly like the CLI's [BuildContentList] which expands `[audio:path]` into
  * `{"type":"audio","path":...}`. No decoding, no windowing, no re-encoding.
  *
- * Backend: [AudioModelSpec.supportsGpu] opts the engine into the Vulkan GPU backend
- * (per-load `gpu` field on `/v1/server/audio/load`). The Qwen3 GPU-corruption bug
+ * Backend: [accelerator] (per-load `accelerator` field on /v1/server/audio/load, or the
+ * model's Accelerator setting) picks the LiteRT-LM backend — CPU, GPU, or NPU — with an
+ * automatic CPU fallback when the preferred backend fails to initialize. Null keeps the
+ * spec's tuned default ([AudioModelSpec.supportsGpu]). The Qwen3 GPU-corruption bug
  * (google-ai-edge/LiteRT-LM#3684, empty/garbage transcripts on Mali/Adreno) is fixed in
- * the bundled runtime, but GPU stays opt-in until re-validated per device; a GPU init
- * failure automatically falls back to CPU. Uses a dedicated cache directory so it never
- * clobbers the chat engine or MediaPipe ASR cache.
+ * the bundled runtime, but GPU stays opt-in until re-validated per device. Uses a dedicated
+ * cache directory so it never clobbers the chat engine or MediaPipe ASR cache.
  *
  * The prompt template and sample rate are taken from [AudioModelSpec] so each model can
  * use its own format.
@@ -46,6 +47,7 @@ class LiteRtLmAsrEngine(
   private val context: Context,
   private val modelFile: File,
   private val spec: AudioModelSpec,
+  private val accelerator: AudioAccelerator? = null,
 ) : AsrEngine {
 
   private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -58,7 +60,7 @@ class LiteRtLmAsrEngine(
 
   @Volatile private var modelName = ""
 
-  /** "gpu" or "cpu" — which backend [prepare] actually initialized. */
+  /** "gpu", "cpu" or "npu" — which backend [prepare] actually initialized. */
   @Volatile var activeBackendLabel: String = "cpu"
     private set
 
@@ -66,36 +68,54 @@ class LiteRtLmAsrEngine(
     if (engine != null) return
     val cacheDir = File(context.cacheDir, CACHE_DIRECTORY_NAME).apply { mkdirs() }
     modelName = spec.displayName
-    val e: Engine = if (spec.supportsGpu) {
+    var lastError: Throwable? = null
+    for ((label, backend) in backendCandidates()) {
       try {
-        // Same split the chat engine uses: GPU model backend, CPU audio executor
-        // (proven on this device; the audio encoder of an ASR bundle runs inside
-        // the model graph, so it rides the GPU backend anyway).
-        val gpuEngine = Engine(engineConfig(cacheDir, gpu = true))
-        gpuEngine.initialize()
-        Log.i(TAG, "LiteRT-LM ASR engine initialized (GPU) for $modelName @ ${spec.sampleRateHz}Hz")
-        activeBackendLabel = "gpu"
-        gpuEngine
+        val candidate = Engine(engineConfig(cacheDir, backend))
+        candidate.initialize()
+        activeBackendLabel = label
+        Log.i(TAG, "LiteRT-LM ASR engine initialized ($label) for $modelName @ ${spec.sampleRateHz}Hz")
+        engine = candidate
+        return
       } catch (t: Throwable) {
-        Log.w(TAG, "GPU init failed for $modelName — falling back to CPU", t)
-        val cpuEngine = Engine(engineConfig(cacheDir, gpu = false))
-        cpuEngine.initialize()
-        activeBackendLabel = "cpu"
-        cpuEngine
+        Log.w(TAG, "$label backend init failed for $modelName — trying next backend", t)
+        lastError = t
       }
-    } else {
-      val cpuEngine = Engine(engineConfig(cacheDir, gpu = false))
-      cpuEngine.initialize()
-      Log.i(TAG, "LiteRT-LM ASR engine initialized (CPU) for $modelName @ ${spec.sampleRateHz}Hz")
-      activeBackendLabel = "cpu"
-      cpuEngine
     }
-    engine = e
+    throw lastError ?: IllegalStateException("No ASR backend candidates available")
   }
 
-  private fun engineConfig(cacheDir: File, gpu: Boolean) = EngineConfig(
+  /**
+   * Backend candidates in preference order (label reported via [activeBackendLabel]). An
+   * explicit [accelerator] always wins over the spec's supportsGpu; GPU and NPU chains end
+   * with CPU so a backend that cannot initialize on this device degrades instead of failing
+   * the load. NPU needs the app's native library dir (the runtime's NPU libs), mirroring the
+   * chat engine's Accelerator mapping in LiteRtEngineFactory. The audio executor always stays
+   * on CPU — same split the chat engine uses.
+   */
+  private fun backendCandidates(): List<Pair<String, Backend>> {
+    val nativeLibDir = context.applicationInfo.nativeLibraryDir
+    return when (accelerator) {
+      AudioAccelerator.NPU -> listOf(
+        "npu" to Backend.NPU(nativeLibraryDir = nativeLibDir),
+        "cpu" to Backend.CPU(),
+      )
+      AudioAccelerator.GPU -> listOf(
+        "gpu" to Backend.GPU(),
+        "cpu" to Backend.CPU(),
+      )
+      AudioAccelerator.CPU -> listOf("cpu" to Backend.CPU())
+      null -> if (spec.supportsGpu) {
+        listOf("gpu" to Backend.GPU(), "cpu" to Backend.CPU())
+      } else {
+        listOf("cpu" to Backend.CPU())
+      }
+    }
+  }
+
+  private fun engineConfig(cacheDir: File, backend: Backend) = EngineConfig(
     modelPath = modelFile.absolutePath,
-    backend = if (gpu) Backend.GPU() else Backend.CPU(),
+    backend = backend,
     visionBackend = null,
     audioBackend = Backend.CPU(),
     maxNumTokens = null,
@@ -137,7 +157,14 @@ class LiteRtLmAsrEngine(
         enableResponseFormat = false,
         samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0),
         systemInstruction = null,
-        applyPromptTemplateInSession = spec.applyPromptTemplate,
+        // NOTE: no applyPromptTemplateInSession here — that ConversationConfig knob exists only
+        // in the custom 0.20.0-e79d349-raw1 AAR (added to explicitly pass `false` for VibeVoice,
+        // since the 0.20.x native default applies the chat template in-session and corrupts
+        // generic_model audio input). litertlm 0.19.1 has no such knob and its default behavior
+        // is verified correct: vv_clips battery WER 0.056 / 11-12 exact, identical to the raw1
+        // build (2026-12-05). If the pin ever moves back to a 0.20.x generation, re-add
+        // `applyPromptTemplateInSession = spec.applyPromptTemplate` (raw1 AAR) — do NOT use
+        // official 0.20.0/0.20.1 (param absent, VibeVoice audio path unverified there).
         tools = emptyList(),
         initialMessages = emptyList(),
         automaticToolCalling = false,

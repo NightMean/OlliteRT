@@ -167,6 +167,10 @@ interface PreferencesRepository {
   fun setHfToken(token: String)
   fun getDefaultModelName(): String?
   fun setDefaultModelName(name: String?)
+  fun getDefaultAsrName(): String?
+  fun setDefaultAsrName(name: String?)
+  fun getDefaultTtsName(): String?
+  fun setDefaultTtsName(name: String?)
   fun isAutoStartOnBoot(): Boolean
   fun setAutoStartOnBoot(enabled: Boolean)
   fun isKeepScreenOn(): Boolean
@@ -301,6 +305,10 @@ class DefaultPreferencesRepository @Inject constructor(
   override fun setHfToken(token: String) = ServerPrefs.setHfToken(context, token)
   override fun getDefaultModelName(): String? = ServerPrefs.getDefaultModelName(context)
   override fun setDefaultModelName(name: String?) = ServerPrefs.setDefaultModelName(context, name)
+  override fun getDefaultAsrName(): String? = ServerPrefs.getDefaultAsrName(context)
+  override fun setDefaultAsrName(name: String?) = ServerPrefs.setDefaultAsrName(context, name)
+  override fun getDefaultTtsName(): String? = ServerPrefs.getDefaultTtsName(context)
+  override fun setDefaultTtsName(name: String?) = ServerPrefs.setDefaultTtsName(context, name)
   override fun isAutoStartOnBoot(): Boolean = ServerPrefs.isAutoStartOnBoot(context)
   override fun setAutoStartOnBoot(enabled: Boolean) = ServerPrefs.setAutoStartOnBoot(context, enabled)
   override fun isKeepScreenOn(): Boolean = ServerPrefs.isKeepScreenOn(context)

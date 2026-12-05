@@ -137,6 +137,18 @@ android {
     }
   }
 
+  // Extract native libs into nativeLibraryDir at install time (legacy packaging).
+  // LiteRT's Dispatch loader SCANS nativeLibraryDir on the filesystem for
+  // libLiteRtDispatch_*.so; with default in-APK packaging the Google Tensor NPU
+  // dispatch runtime is invisible and NPU engine creation dies with
+  // "Dispatch library not found" / "Failed to allocate tensors".
+  // See google-ai-edge/LiteRT#11250 and LiteRT-LM#4744.
+  packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
+  }
+
   // Only arm64-v8a is supported — LiteRT LM's x86_64 native library crashes
   // with SIGILL on Android emulators, and 32-bit architectures have no native
   // libraries at all.
@@ -223,6 +235,11 @@ dependencies {
   implementation(libs.ktor.server.cors)
   implementation(libs.ktor.server.status.pages)
   implementation(libs.litertlm)
+  // Google Tensor NPU dispatch runtime (libLiteRtDispatch_GoogleTensor.so):
+  // required at runtime to execute AOT/DGC-compiled models on Tensor G3+ NPUs.
+  // Without it the NPU accelerator registers but engine creation dies with
+  // "Failed to allocate tensors" (see LiteRT-LM#4744, LiteRT#11250).
+  implementation(libs.litert.npu.runtime.google.tensor)
   // MediaPipe Tasks Audio: on-device ASR (AudioTranscriber) + TTS (TextToSpeech)
   implementation(libs.tasks.audio)
   implementation(libs.markdown.renderer.m3)

@@ -44,9 +44,9 @@ class AudioServiceManager(private val context: Context) {
   @Volatile
   private var asrFilePath: String? = null
 
-  /** Effective supportsGpu of the resident ASR engine (null when nothing is loaded). */
+  /** Effective [AudioAccelerator] of the resident ASR engine (null when nothing is loaded). */
   @Volatile
-  private var asrSpecGpu: Boolean? = null
+  private var asrAccelerator: AudioAccelerator? = null
 
   @Volatile
   private var ttsEngine: MediaPipeTtsEngine? = null
@@ -59,6 +59,10 @@ class AudioServiceManager(private val context: Context) {
 
   @Volatile
   private var ttsSpeakingRate: Float = 1.0f
+
+  /** Effective [AudioAccelerator] of the resident TTS engine (null when nothing is loaded) — reuse/reload key. */
+  @Volatile
+  private var ttsEffectiveAccelerator: AudioAccelerator? = null
 
   /** Which ASR engines may be created/loaded (mirrors the allowlist). */
   val availableAsrModels: List<AudioModelSpec> = AudioModelSpecs.ALL.filter { it.kind == AudioModelKind.ASR }
@@ -108,30 +112,37 @@ class AudioServiceManager(private val context: Context) {
   /**
    * Loads the ASR engine for an explicit [spec] (dynamic/imported models).
    *
-   * [gpu] optionally overrides the spec's supportsGpu for this load (the per-request
-   * knob behind `"gpu": true|false` on `/v1/server/audio/load`). Null keeps the
-   * spec's own value. A load whose gpu differs from the resident engine's forces a
-   * reload; a load without gpu reuses whatever is resident.
+   * [accelerator] optionally overrides the spec's tuned backend for this load (the per-request
+   * knob behind `"accelerator": "cpu"|"gpu"|"npu"` on `/v1/server/audio/load`). Null keeps the
+   * spec's own default ([AudioAccelerator.fromSpec]). A load whose accelerator differs from the
+   * resident engine's forces a reload; a load without one reuses whatever is resident. GPU/NPU
+   * engines fall back to CPU automatically when their backend fails to initialize.
    */
-  suspend fun loadAsr(spec: AudioModelSpec, modelFile: File? = null, gpu: Boolean? = null): AsrEngine =
+  suspend fun loadAsr(spec: AudioModelSpec, modelFile: File? = null, accelerator: AudioAccelerator? = null): AsrEngine =
     mutex.withLock {
-      loadAsrLocked(spec, modelFile, gpu)
+      loadAsrLocked(spec, modelFile, accelerator)
     }
 
-  /** Effective supportsGpu of the resident ASR engine (null when nothing is loaded). */
-  fun currentAsrSpecGpu(): Boolean? = asrSpecGpu
+  /** Effective [AudioAccelerator] of the resident ASR engine (null when nothing is loaded). */
+  fun currentAsrAccelerator(): AudioAccelerator? = asrAccelerator
 
-  /** Backend the resident ASR engine actually initialized on ("gpu"/"cpu"), else null. */
+  /** Backend the resident ASR engine actually initialized on ("gpu"/"cpu"/"npu"), else null. */
   fun currentAsrBackendLabel(): String? = when (val e = asrEngine) {
     is LiteRtLmAsrEngine -> e.activeBackendLabel
-    is MediaPipeAsrEngine -> e.resolveDelegate().name.lowercase()
+    is MediaPipeAsrEngine -> e.activeDelegateLabel
     else -> null
   }
+
+  /** Effective [AudioAccelerator] of the resident TTS engine (null when nothing is loaded). */
+  fun currentTtsAccelerator(): AudioAccelerator? = ttsEffectiveAccelerator
+
+  /** Backend the resident TTS engine actually initialized on ("gpu"/"cpu"/"npu"), else null. */
+  fun currentTtsBackendLabel(): String? = ttsEngine?.activeDelegateLabel
 
   private suspend fun loadAsrLocked(
     spec: AudioModelSpec,
     modelFile: File?,
-    gpu: Boolean? = null,
+    accelerator: AudioAccelerator? = null,
   ): AsrEngine {
     val file = modelFile ?: AudioModelSpecs.findModelFile(context, spec)
       ?: throw ModelNotFoundException(
@@ -139,29 +150,31 @@ class AudioServiceManager(private val context: Context) {
       )
     if (!file.exists()) throw ModelNotFoundException("ASR model file missing: ${file.absolutePath}")
 
-    val effectiveSpec = if (gpu != null) spec.copy(supportsGpu = gpu) else spec
     // Reuse the resident engine when it is the same model+file AND the request does not
-    // ask for a different backend. gpu == null (transcribe path, UI load button) always
-    // reuses; an explicit gpu mismatch forces the reload below.
-    if (asrEngine != null && asrModelId == effectiveSpec.modelId && asrFilePath == file.absolutePath &&
-      (gpu == null || asrSpecGpu == effectiveSpec.supportsGpu)
+    // ask for a different backend. accelerator == null (transcribe path, UI load button)
+    // always reuses; an explicit mismatch forces the reload below.
+    if (asrEngine != null && asrModelId == spec.modelId && asrFilePath == file.absolutePath &&
+      (accelerator == null || asrAccelerator == accelerator)
     ) {
       return asrEngine!!
     }
     unloadAsrLocked()
     // Dynamic specs may carry AsrEngineType.AUTO — probe the bundle's flatbuffer header
     // to pick LiteRT-LM vs MediaPipe before constructing the engine.
-    val resolvedSpec = DynamicAudioSpecs.resolveSpecEngine(effectiveSpec, file)
+    val resolvedSpec = DynamicAudioSpecs.resolveSpecEngine(spec, file)
+    // Single resolution point: explicit request wins, else the spec's tuned default. The
+    // engines always receive a concrete accelerator (never null) from this path.
+    val effective = accelerator ?: AudioAccelerator.fromSpec(resolvedSpec)
     val engine = if (resolvedSpec.engineType == AsrEngineType.LITERTLM) {
-      LiteRtLmAsrEngine(context, file, resolvedSpec)
+      LiteRtLmAsrEngine(context, file, resolvedSpec, accelerator = effective)
     } else {
-      MediaPipeAsrEngine(context, file, resolvedSpec)
+      MediaPipeAsrEngine(context, file, resolvedSpec, accelerator = effective)
     }
     engine.prepare()
     asrEngine = engine
-    asrModelId = effectiveSpec.modelId
+    asrModelId = spec.modelId
     asrFilePath = file.absolutePath
-    asrSpecGpu = resolvedSpec.supportsGpu
+    asrAccelerator = effective
     return engine
   }
 
@@ -171,28 +184,44 @@ class AudioServiceManager(private val context: Context) {
     loadTtsLocked(spec, modelFile, speakingRate)
   }
 
-  /** Loads the TTS engine for an explicit [spec] (dynamic/imported models). */
-  suspend fun loadTts(spec: AudioModelSpec, modelFile: File? = null, speakingRate: Float = 1.0f): MediaPipeTtsEngine = mutex.withLock {
-    loadTtsLocked(spec, modelFile, speakingRate)
+  /**
+   * Loads the TTS engine for an explicit [spec] (dynamic/imported models).
+   *
+   * [accelerator] optionally forces the MediaPipe delegate for this load (the per-request knob
+   * behind `"accelerator": "cpu"|"gpu"|"npu"` on `/v1/server/audio/load`): null keeps the spec's
+   * tuned default ([AudioAccelerator.fromSpec]). A load whose accelerator differs from the
+   * resident engine's forces a reload; a load without one reuses whatever is resident. GPU/NPU
+   * engines fall back to CPU automatically when their backend fails to initialize.
+   */
+  suspend fun loadTts(spec: AudioModelSpec, modelFile: File? = null, speakingRate: Float = 1.0f, accelerator: AudioAccelerator? = null): MediaPipeTtsEngine = mutex.withLock {
+    loadTtsLocked(spec, modelFile, speakingRate, accelerator)
   }
 
-  private suspend fun loadTtsLocked(spec: AudioModelSpec, modelFile: File?, speakingRate: Float): MediaPipeTtsEngine {
+  private suspend fun loadTtsLocked(spec: AudioModelSpec, modelFile: File?, speakingRate: Float, accelerator: AudioAccelerator? = null): MediaPipeTtsEngine {
     val file = modelFile ?: AudioModelSpecs.findModelFile(context, spec)
       ?: throw ModelNotFoundException(
         "TTS model file not found. Sideload ${spec.expectedFileName} into the app's external files directory."
       )
     if (!file.exists()) throw ModelNotFoundException("TTS model file missing: ${file.absolutePath}")
 
-    if (ttsEngine != null && ttsModelId == spec.modelId && ttsFilePath == file.absolutePath && ttsSpeakingRate == speakingRate) {
+    // Effective accelerator: an explicit per-load request wins, else the spec default. Tracked so
+    // a load that flips the backend forces a reload (mirrors the ASR path's asrAccelerator key).
+    val effective = accelerator ?: AudioAccelerator.fromSpec(spec)
+    // Reuse the resident engine when it is the same model+file+rate AND the request does not ask
+    // for a different backend. accelerator == null always reuses; an explicit mismatch forces reload.
+    if (ttsEngine != null && ttsModelId == spec.modelId && ttsFilePath == file.absolutePath &&
+      ttsSpeakingRate == speakingRate && (accelerator == null || ttsEffectiveAccelerator == effective)
+    ) {
       return ttsEngine!!
     }
     unloadTtsLocked()
-    val engine = MediaPipeTtsEngine(context, file, spec, speakingRate = speakingRate)
+    val engine = MediaPipeTtsEngine(context, file, spec, accelerator = effective, speakingRate = speakingRate)
     engine.prepare()
     ttsEngine = engine
     ttsModelId = spec.modelId
     ttsFilePath = file.absolutePath
     ttsSpeakingRate = speakingRate
+    ttsEffectiveAccelerator = effective
     return engine
   }
 
@@ -244,7 +273,7 @@ class AudioServiceManager(private val context: Context) {
     asrEngine = null
     asrModelId = null
     asrFilePath = null
-    asrSpecGpu = null
+    asrAccelerator = null
     runCatching { engine.close() }.onFailure { Log.w(TAG, "ASR engine close failed", it) }
   }
 
@@ -254,6 +283,7 @@ class AudioServiceManager(private val context: Context) {
     ttsModelId = null
     ttsFilePath = null
     ttsSpeakingRate = 1.0f
+    ttsEffectiveAccelerator = null
     runCatching { engine.close() }.onFailure { Log.w(TAG, "TTS engine close failed", it) }
   }
 
