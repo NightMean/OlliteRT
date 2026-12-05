@@ -1031,8 +1031,10 @@ class ModelLifecycle(
     val otherLabel = if (task == AudioTask.ASR) "TTS" else "ASR"
     val current = if (task == AudioTask.ASR) audioAsrModelName else audioTtsModelName
     if (current != null && current.equals(name, ignoreCase = true)) {
-      // Already resident — no-op unless the request asks for a different ASR backend.
-      if (task != AudioTask.ASR || gpu == null || gpu == audioModelManager.currentAsrSpecGpu()) return ""
+      // Already resident — no-op unless the request asks for a different backend.
+      val residentGpu = if (task == AudioTask.ASR) audioModelManager.currentAsrSpecGpu()
+        else audioModelManager.currentTtsSpecGpu()
+      if (gpu == null || gpu == residentGpu) return ""
     }
     val model = pickModelByName(name)
       ?: return "Model '$name' not found (not in the allowlist or imports registry)"
@@ -1057,7 +1059,7 @@ class ModelLifecycle(
     try {
       when (task) {
         AudioTask.ASR -> audioModelManager.loadAsr(spec, file, gpu)
-        AudioTask.TTS -> audioModelManager.loadTts(spec, file)
+        AudioTask.TTS -> audioModelManager.loadTts(spec, file, gpu = gpu)
       }
       when (task) {
         AudioTask.ASR -> audioAsrModelName = model.name
@@ -1066,9 +1068,12 @@ class ModelLifecycle(
       ServerMetrics.updateAudioModelLoadingName(null)
       if (task == AudioTask.ASR) ServerMetrics.updateAsrModelName(model.name)
       else ServerMetrics.updateTtsModelName(model.name)
-      val backendNote = if (task == AudioTask.ASR) {
-        audioModelManager.currentAsrBackendLabel()?.let { " (backend: $it)" } ?: ""
-      } else ""
+      val backendLabel = if (task == AudioTask.ASR) {
+        audioModelManager.currentAsrBackendLabel()
+      } else {
+        audioModelManager.currentTtsBackendLabel()
+      }
+      val backendNote = backendLabel?.let { " (backend: $it)" } ?: ""
       RequestLogStore.addEvent(
         "${taskLabel} model loaded: ${model.name} (${file.name})$backendNote",
         modelName = model.name,

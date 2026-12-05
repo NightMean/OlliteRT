@@ -18,6 +18,7 @@ package com.ollitert.llm.server.service.audio
 
 import android.content.Context
 import android.util.Log
+import com.google.mediapipe.tasks.core.Delegate
 import java.io.File
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -59,6 +60,10 @@ class AudioServiceManager(private val context: Context) {
 
   @Volatile
   private var ttsSpeakingRate: Float = 1.0f
+
+  /** Effective GPU flag of the resident TTS engine (null when nothing is loaded) — reuse/reload key. */
+  @Volatile
+  private var ttsEffectiveGpu: Boolean? = null
 
   /** Which ASR engines may be created/loaded (mirrors the allowlist). */
   val availableAsrModels: List<AudioModelSpec> = AudioModelSpecs.ALL.filter { it.kind == AudioModelKind.ASR }
@@ -128,6 +133,12 @@ class AudioServiceManager(private val context: Context) {
     else -> null
   }
 
+  /** Effective GPU flag of the resident TTS engine (null when nothing is loaded). */
+  fun currentTtsSpecGpu(): Boolean? = ttsEffectiveGpu
+
+  /** Backend the resident TTS engine actually initialized on ("gpu"/"cpu"), else null. */
+  fun currentTtsBackendLabel(): String? = ttsEngine?.resolveDelegate()?.name?.lowercase()
+
   private suspend fun loadAsrLocked(
     spec: AudioModelSpec,
     modelFile: File?,
@@ -171,28 +182,48 @@ class AudioServiceManager(private val context: Context) {
     loadTtsLocked(spec, modelFile, speakingRate)
   }
 
-  /** Loads the TTS engine for an explicit [spec] (dynamic/imported models). */
-  suspend fun loadTts(spec: AudioModelSpec, modelFile: File? = null, speakingRate: Float = 1.0f): MediaPipeTtsEngine = mutex.withLock {
-    loadTtsLocked(spec, modelFile, speakingRate)
+  /**
+   * Loads the TTS engine for an explicit [spec] (dynamic/imported models).
+   *
+   * [gpu] optionally forces the MediaPipe delegate for this load (the per-request knob behind
+   * `"gpu": true|false` on `/v1/server/audio/load`): true = GPU, false = CPU, null = keep the
+   * spec's [AudioModelSpec.supportsGpu] default. A load whose effective backend differs from the
+   * resident engine's forces a reload; a load without gpu reuses whatever is resident.
+   */
+  suspend fun loadTts(spec: AudioModelSpec, modelFile: File? = null, speakingRate: Float = 1.0f, gpu: Boolean? = null): MediaPipeTtsEngine = mutex.withLock {
+    loadTtsLocked(spec, modelFile, speakingRate, gpu)
   }
 
-  private suspend fun loadTtsLocked(spec: AudioModelSpec, modelFile: File?, speakingRate: Float): MediaPipeTtsEngine {
+  private suspend fun loadTtsLocked(spec: AudioModelSpec, modelFile: File?, speakingRate: Float, gpu: Boolean? = null): MediaPipeTtsEngine {
     val file = modelFile ?: AudioModelSpecs.findModelFile(context, spec)
       ?: throw ModelNotFoundException(
         "TTS model file not found. Sideload ${spec.expectedFileName} into the app's external files directory."
       )
     if (!file.exists()) throw ModelNotFoundException("TTS model file missing: ${file.absolutePath}")
 
-    if (ttsEngine != null && ttsModelId == spec.modelId && ttsFilePath == file.absolutePath && ttsSpeakingRate == speakingRate) {
+    // Effective GPU flag: an explicit per-load `gpu` wins, else the spec default. Tracked so a
+    // load that flips the backend forces a reload (mirrors the ASR path's asrSpecGpu reuse key).
+    val effectiveGpu = gpu ?: spec.supportsGpu
+    val delegate = when (gpu) {
+      true -> Delegate.GPU
+      false -> Delegate.CPU
+      null -> null
+    }
+    // Reuse the resident engine when it is the same model+file+rate AND the request does not ask
+    // for a different backend. gpu == null always reuses; an explicit gpu mismatch forces reload.
+    if (ttsEngine != null && ttsModelId == spec.modelId && ttsFilePath == file.absolutePath &&
+      ttsSpeakingRate == speakingRate && (gpu == null || ttsEffectiveGpu == effectiveGpu)
+    ) {
       return ttsEngine!!
     }
     unloadTtsLocked()
-    val engine = MediaPipeTtsEngine(context, file, spec, speakingRate = speakingRate)
+    val engine = MediaPipeTtsEngine(context, file, spec, delegate = delegate, speakingRate = speakingRate)
     engine.prepare()
     ttsEngine = engine
     ttsModelId = spec.modelId
     ttsFilePath = file.absolutePath
     ttsSpeakingRate = speakingRate
+    ttsEffectiveGpu = effectiveGpu
     return engine
   }
 
@@ -254,6 +285,7 @@ class AudioServiceManager(private val context: Context) {
     ttsModelId = null
     ttsFilePath = null
     ttsSpeakingRate = 1.0f
+    ttsEffectiveGpu = null
     runCatching { engine.close() }.onFailure { Log.w(TAG, "TTS engine close failed", it) }
   }
 

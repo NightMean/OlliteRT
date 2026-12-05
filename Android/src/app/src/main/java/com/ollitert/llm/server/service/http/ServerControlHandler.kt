@@ -172,9 +172,9 @@ class ServerControlHandler(
 
   /**
    * Handles POST /v1/server/audio/load — loads an allowlist card into the ASR or TTS engine slot.
-   * Body: {"task": "asr"|"tts", "name": "<card name>", "gpu": true|false (optional, ASR only)}.
-   * The gpu field forces the ASR backend for this load (true = Vulkan GPU with automatic CPU
-   * fallback on init failure, false = CPU); omit it to keep the spec default. A gpu value that
+   * Body: {"task": "asr"|"tts", "name": "<card name>", "gpu": true|false (optional)}.
+   * The gpu field forces the backend for this load (true = GPU, false = CPU); ASR falls back to
+   * CPU automatically on GPU init failure. Omit it to keep the spec default. A gpu value that
    * differs from the resident engine's forces a reload. Blocking MediaPipe/LiteRT-LM init runs
    * on the CIO worker thread.
    */
@@ -194,9 +194,6 @@ class ServerControlHandler(
     if (name.isEmpty()) {
       return httpBadRequest("Missing required field: name (the model card name)")
     }
-    if (gpu != null && audioTask != AudioTask.ASR) {
-      return httpBadRequest("The gpu field is only supported for task \"asr\"")
-    }
     return try {
       val err = kotlinx.coroutines.runBlocking { modelLifecycle.loadAudioModel(audioTask, name, gpu) }
       if (err.isEmpty()) {
@@ -204,7 +201,7 @@ class ServerControlHandler(
         val backend = if (audioTask == AudioTask.ASR) {
           modelLifecycle.audioModelManager.currentAsrBackendLabel()
         } else {
-          null
+          modelLifecycle.audioModelManager.currentTtsBackendLabel()
         }
         httpOkJson(buildJsonObject {
           put("success", true)

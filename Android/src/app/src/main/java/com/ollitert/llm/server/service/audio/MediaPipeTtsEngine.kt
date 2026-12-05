@@ -104,11 +104,18 @@ class MediaPipeTtsEngine(
     }
   }
 
+  /**
+   * Resolved MediaPipe delegate for this engine. Honors an explicit constructor [delegate]
+   * override (the per-load `gpu` knob on /v1/server/audio/load); otherwise falls back to the
+   * spec's [AudioModelSpec.supportsGpu].
+   */
+  fun resolveDelegate(): Delegate =
+    if (delegate != null && (spec.supportsGpu || delegate == Delegate.CPU)) delegate
+    else if (spec.supportsGpu) Delegate.GPU else Delegate.CPU
+
   /** Builds the task options and creates a fresh task. Must run on the engine dispatcher. */
   private fun createTask(): TextToSpeech {
-    val resolvedDelegate =
-      if (delegate != null && (spec.supportsGpu || delegate == Delegate.CPU)) delegate
-      else if (spec.supportsGpu) Delegate.GPU else Delegate.CPU
+    val resolvedDelegate = resolveDelegate()
     val cacheDir = File(context.cacheDir, CACHE_DIRECTORY_NAME).apply { mkdirs() }
     val options = TextToSpeechOptions(
       baseOptions = BaseOptions.builder()
