@@ -28,10 +28,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import com.ollitert.llm.server.service.thermal.THERMAL_REFUSED_ERROR
+import com.ollitert.llm.server.service.thermal.ThermalGuard
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class InferenceResult(
   val output: String?,
@@ -275,17 +278,31 @@ object InferenceGateway {
         monitorSettlement(pendingExecution, runtimeHealth, runtimeOwner, postCancelSettlementTimeoutMs)
       },
     )
+    val thermallyCancelled = AtomicBoolean(false)
+    val thermal = ThermalGuard.admit {
+      thermallyCancelled.set(true)
+      execution.cancel(CancellationReason.EXTERNAL)
+    }
+    if (thermal == null) {
+      runtimeHealth.markSettled(runtimeOwner)
+      onError(THERMAL_REFUSED_ERROR)
+      return
+    }
     onExecutionReady?.invoke(execution)
     try {
       executor.execute {
         synchronized(inferenceLock) {
           if (!execution.beginPreparation()) {
+            thermal.close()
             runtimeHealth.markSettled(runtimeOwner)
+            // Cancelled while still queued: nothing else would end this stream.
+            if (thermallyCancelled.get()) onError(THERMAL_REFUSED_ERROR)
             return@synchronized
           }
           val terminal = try {
             resetConversation()
             execution.dispatch {
+              thermal.running()
               runInference(
                 prompt,
                 { partial, done, thought ->
@@ -330,6 +347,7 @@ object InferenceGateway {
                 reportGatewayFailure(onCaughtThrowable, "Streaming settlement step failed", t)
               },
             )
+            thermal.close()
             runtimeHealth.markSettled(runtimeOwner)
           }
         }
@@ -349,6 +367,7 @@ object InferenceGateway {
             reportGatewayFailure(onCaughtThrowable, "Streaming rejection settlement failed", failure)
           },
         )
+        thermal.close()
         runtimeHealth.markSettled(runtimeOwner)
       }
     }
@@ -394,18 +413,31 @@ object InferenceGateway {
         monitorSettlement(pendingExecution, runtimeHealth, runtimeOwner, postCancelSettlementTimeoutMs)
       },
     )
+    val thermal = ThermalGuard.admit { execution.cancel(CancellationReason.EXTERNAL) }
+    if (thermal == null) {
+      runtimeHealth.markSettled(runtimeOwner)
+      return InferenceResult(
+        output = null,
+        thinking = null,
+        error = THERMAL_REFUSED_ERROR,
+        totalMs = elapsedMs() - startMs,
+        ttfbMs = -1,
+      )
+    }
     onExecutionReady?.invoke(execution)
 
     try {
       executor.execute {
         synchronized(inferenceLock) {
           if (!execution.beginPreparation()) {
+            thermal.close()
             runtimeHealth.markSettled(runtimeOwner)
             return@synchronized
           }
           try {
             resetConversation()
             execution.dispatch {
+              thermal.running()
               runInference(
                 prompt,
                 { partial, done, thought ->
@@ -436,6 +468,7 @@ object InferenceGateway {
                 reportGatewayFailure(onCaughtThrowable, "Inference settlement step failed", t)
               },
             )
+            thermal.close()
             runtimeHealth.markSettled(runtimeOwner)
           }
         }
@@ -450,6 +483,7 @@ object InferenceGateway {
           reportGatewayFailure(onCaughtThrowable, "Blocking rejection settlement failed", failure)
         },
       )
+      thermal.close()
       runtimeHealth.markSettled(runtimeOwner)
     }
 

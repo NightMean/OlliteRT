@@ -658,3 +658,21 @@ See [Troubleshooting → Connection Issues](../TROUBLESHOOTING.md#connection-iss
 Returns server metrics in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Includes 10 counters and 19 gauges covering throughput, latency, token counts, memory, and more.
 
 For the full list of metrics and Grafana setup, see the [Prometheus Integration Guide](../integrations/PROMETHEUS.md).
+
+## Thermal protection
+
+Optional and off by default (`thermal_protection_enabled`). While on, inference is cancelled and new inference answers
+`503` with `Retry-After` when the device is hot, when temperatures cannot be read, or when the monitor stops sampling.
+
+| Signal | Pause at | Resume below |
+|---|---|---|
+| Battery temperature | 40 °C | 37 °C |
+| Chip temperature (when readable) | 70 °C | 60 °C |
+| Skin temperature (when readable) | 43 °C | 40 °C |
+| Android thermal status | light or higher | none |
+| Thermal headroom (only without chip sensors) | 0.85 | 0.75 |
+
+`/health` gains a `thermal` object. `sensor_mode` is `full` when the app can read the kernel thermal zones, otherwise
+`limited`. Limited mode refuses all inference until explicitly allowed with
+`POST /v1/server/thermal {"allow_limited_sensors": true}` (same auth as other server control endpoints). In limited mode a
+generation is cancelled after 30 s and the next one waits at least as long as the last one ran (minimum 10 s).

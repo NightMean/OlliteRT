@@ -52,6 +52,21 @@ internal fun Routing.serverControlRoutes(server: KtorServer) {
       }
     }
 
+    get("/v1/server/thermal") {
+      if (!requireServerControl(call)) return@get
+      withRequestLogging(call) { _, _, _, _, _, _ ->
+        handleServerThermal(null)
+      }
+    }
+
+    post("/v1/server/thermal") {
+      if (!requireServerControl(call)) return@post
+      if (!requireServerControlJson(call)) return@post
+      withRequestLogging(call) { body, _, _, _, _, _ ->
+        handleServerThermal(body)
+      }
+    }
+
     post("/v1/server/config") {
       if (!requireServerControl(call)) return@post
       if (!requireServerControlJson(call)) return@post
