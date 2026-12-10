@@ -17,6 +17,12 @@
 package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.data.prefs.isHaIntegrationEnabled
+import com.ollitert.llm.server.data.prefs.setThermalLimitedSensorsAllowed
+import com.ollitert.llm.server.service.thermal.toJson
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import com.ollitert.llm.server.service.thermal.ThermalGuard
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.ServerNetworkMonitor
 import com.ollitert.llm.server.service.http.*
@@ -243,6 +249,16 @@ class KtorServer(
       prefs: RequestPrefsSnapshot,
     ) -> HttpResponse,
   ) {
+    val thermalRefusal = if (inferenceRequest) ThermalGuard.refusal() else null
+    if (thermalRefusal != null) {
+      val message = "Thermal protection: $thermalRefusal. Retry later."
+      val retry = mapOf("Retry-After" to "30")
+      val response = if (anthropicRequest) {
+        httpAnthropicError(503, "overloaded_error", message).copy(extraHeaders = retry)
+      } else httpServiceUnavailable(message).copy(extraHeaders = retry)
+      withGetLogging(call) { response }
+      return
+    }
     val permit = if (inferenceRequest) {
       requestBodyAdmission.tryAcquire()
     } else {
@@ -276,6 +292,21 @@ class KtorServer(
   // ── Server control delegates ──────────────────────────────────────────────
 
   internal fun handleServerStop(): HttpResponse = serverControlHandler.handleServerStop()
+
+  /** Reports thermal protection; a body may only change whether limited-sensor operation is allowed. */
+  internal fun handleServerThermal(body: String?): HttpResponse {
+    if (body != null) {
+      val allowed = try {
+        (Json.parseToJsonElement(body) as? JsonObject)?.get("allow_limited_sensors")
+          ?.let { it as? JsonPrimitive }?.takeUnless { it.isString }?.booleanOrNull
+      } catch (_: Exception) {
+        null
+      } ?: return httpBadRequest("expected {\"allow_limited_sensors\": true|false}")
+      ServerPrefs.setThermalLimitedSensorsAllowed(serviceContext, allowed)
+    }
+    val snapshot = ThermalGuard.snapshot() ?: return httpNotFound("thermal_protection_disabled")
+    return httpOkJson(snapshot.toJson().toString())
+  }
 
   internal fun handleServerReload(): HttpResponse =
     serverControlHandler.handleServerReload(defaultModel, keepAliveUnloadedModelName)
