@@ -122,6 +122,26 @@ class ThermalGuardTest {
   }
 
   @Test
+  fun `a failing limited-sensor setting fails closed instead of throwing`() {
+    reading = ThermalReading(30f, null, null, 0, 0.5f)
+    ThermalGuard.install(read = { reading }, enabled = { true }, limitedAllowed = { error("boom") }, clock = { now }, startSampler = false)
+    ThermalGuard.sample()
+    assertNotNull(ThermalGuard.refusal())
+  }
+
+  @Test
+  fun `work admitted while protection was off is cancelled once it is on`() {
+    var enabled = false
+    ThermalGuard.install(read = { reading }, enabled = { enabled }, limitedAllowed = { false }, clock = { now }, startSampler = false)
+    ThermalGuard.sample()
+    ThermalGuard.admit { cancels++ }!!.running()
+    enabled = true
+    reading = reading!!.copy(batteryC = 41f)
+    ThermalGuard.sample()
+    assertEquals(1, cancels)
+  }
+
+  @Test
   fun `disabled protection changes nothing`() {
     reading = null
     install(enabled = false)
