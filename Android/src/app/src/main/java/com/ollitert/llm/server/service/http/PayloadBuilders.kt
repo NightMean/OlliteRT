@@ -17,6 +17,8 @@
 
 package com.ollitert.llm.server.service.http
 
+import com.ollitert.llm.server.service.thermal.ThermalGuard
+import com.ollitert.llm.server.service.thermal.toJson
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
@@ -185,6 +187,7 @@ object PayloadBuilders {
       snapshot.uptimeSeconds?.let { put("uptime_seconds", JsonPrimitive(it)) }
       // Surface update availability in health response — lightweight boolean for monitoring dashboards
       put("update_available", JsonPrimitive(ServerMetrics.availableUpdateVersion.value != null))
+      ThermalGuard.snapshot()?.let { put("thermal", it.toJson()) }
 
       if (includeMetrics) {
         put("version", JsonPrimitive(BuildConfig.VERSION_NAME))
