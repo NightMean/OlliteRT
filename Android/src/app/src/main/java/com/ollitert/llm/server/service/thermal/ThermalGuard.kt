@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.service.thermal
 
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 internal const val THERMAL_REFUSED_ERROR = "thermal_protection"
@@ -67,6 +68,7 @@ object ThermalGuard {
   private var verdict = ThermalVerdict(SensorMode.NONE, true, "no sample yet")
   private var sampledAt: Long? = null
   private var restUntil = 0L
+  private var sampler: ScheduledExecutorService? = null
 
   fun install(
     read: () -> ThermalReading?,
@@ -77,6 +79,8 @@ object ThermalGuard {
     startSampler: Boolean = true,
   ) {
     synchronized(lock) {
+      sampler?.shutdownNow()
+      sampler = null
       this.read = read
       this.enabled = enabled
       this.limitedAllowed = limitedAllowed
@@ -89,12 +93,18 @@ object ThermalGuard {
       tickets.clear()
     }
     if (startSampler) {
-      Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "OlliteRT-Thermal").apply { isDaemon = true } }
-        .scheduleWithFixedDelay({ sample() }, 0, SAMPLE_MS, TimeUnit.MILLISECONDS)
+      val executor = Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "OlliteRT-Thermal").apply { isDaemon = true } }
+      executor.scheduleWithFixedDelay({
+        // A scheduled task that throws is never run again, so nothing may escape.
+        try { sample() } catch (_: Throwable) { }
+      }, 0, SAMPLE_MS, TimeUnit.MILLISECONDS)
+      synchronized(lock) { sampler = executor }
     }
   }
 
   internal fun uninstall() = synchronized(lock) {
+    sampler?.shutdownNow()
+    sampler = null
     read = null
     enabled = { false }
     tickets.clear()
@@ -127,12 +137,12 @@ object ThermalGuard {
   /** Admits one inference, or returns null when it must be refused. */
   fun admit(cancel: () -> Unit): Ticket? = synchronized(lock) {
     if (refusalLocked(ignoreRest = false) != null) return@synchronized null
-    Ticket(cancel).also { if (isEnabled()) tickets.add(it) }
+    Ticket(cancel).also { tickets.add(it) }
   }
 
   fun snapshot(): ThermalSnapshot? = synchronized(lock) {
     if (read == null || !isEnabled()) return@synchronized null
-    ThermalSnapshot(reading, verdict.mode, refusalLocked(ignoreRest = false), limitedAllowed())
+    ThermalSnapshot(reading, verdict.mode, refusalLocked(ignoreRest = false), isLimitedAllowed())
   }
 
   private fun release(ticket: Ticket) = synchronized(lock) {
@@ -146,13 +156,15 @@ object ThermalGuard {
 
   private fun isEnabled(): Boolean = try { enabled() } catch (_: Throwable) { true }
 
+  private fun isLimitedAllowed(): Boolean = try { limitedAllowed() } catch (_: Throwable) { false }
+
   private fun refusalLocked(ignoreRest: Boolean): String? {
     if (read == null || !isEnabled()) return null
     val at = sampledAt
     if (at == null || clock() - at > STALE_MS) return "thermal monitor is not sampling"
     if (verdict.hot) return verdict.reason ?: "cooling down"
     if (verdict.mode == SensorMode.LIMITED) {
-      if (!limitedAllowed()) return "chip temperature is not readable and limited-sensor mode is not allowed"
+      if (!isLimitedAllowed()) return "chip temperature is not readable and limited-sensor mode is not allowed"
       if (!ignoreRest && clock() < restUntil) return "resting between requests"
     }
     return null
