@@ -72,6 +72,8 @@ object LiteRtEngineFactory {
   private data class ExperimentalFlagState(
     val isSpeculativeDecodingEnabled: Boolean?,
     val isConversationConstrainedDecodingEnabled: Boolean,
+    val useHwCacheUpdateForNpu: Boolean?,
+    val enableNeonForNpuGreedySampling: Boolean?,
   )
 
   /**
@@ -92,6 +94,8 @@ object LiteRtEngineFactory {
       isSpeculativeDecodingEnabled = ExperimentalFlags.enableSpeculativeDecoding,
       isConversationConstrainedDecodingEnabled =
         ExperimentalFlags.enableConversationConstrainedDecoding,
+      useHwCacheUpdateForNpu = ExperimentalFlags.useHwCacheUpdateForNpu,
+      enableNeonForNpuGreedySampling = ExperimentalFlags.enableNeonForNpuGreedySampling,
     )
   }
 
@@ -100,18 +104,50 @@ object LiteRtEngineFactory {
     ExperimentalFlags.enableSpeculativeDecoding = state.isSpeculativeDecodingEnabled
     ExperimentalFlags.enableConversationConstrainedDecoding =
       state.isConversationConstrainedDecodingEnabled
+    ExperimentalFlags.useHwCacheUpdateForNpu = state.useHwCacheUpdateForNpu
+    ExperimentalFlags.enableNeonForNpuGreedySampling = state.enableNeonForNpuGreedySampling
+  }
+
+  /**
+   * Turns on the handwritten NPU decode fast path that LiteRT-LM 0.20.x stopped
+   * defaulting to.
+   *
+   * On 0.20.x, NPU decode on Tensor G3 power-cycles the EdgeTPU around every
+   * decode step (~0.15 tok/s vs ~11 tok/s on 0.19.1). The 0.19.1 CLI forced the
+   * handwritten KV-cache-update and NEON greedy-sampling paths on by default,
+   * keeping the Tachyon session warm across a generation. Both knobs are new in
+   * 0.20+ and default to null (= defer to the model's NPU executor metadata,
+   * which AOT Tensor G3 bundles lack, landing on the slow path). Setting them
+   * true restores 0.19.1-speed decode. Validated by @john-rocky on Pixel 8a
+   * (0.15 -> 5.4+ tok/s, matching 0.19.1): google-ai-edge/LiteRT-LM#4961.
+   *
+   * `useHwMaskingForNpu` / `useHwPleForNpu` are deliberately left null: they
+   * measured to change nothing on Tensor G3 (LiteRT-LM#4961), so they keep
+   * deferring to the model's NPU executor metadata.
+   *
+   * Must be called inside [nativeFlagScope] and BEFORE the Engine is created —
+   * the flags are read only at engine-construction / benchmark time.
+   */
+  @OptIn(ExperimentalApi::class)
+  private fun applyNpuFastPathFlags() {
+    ExperimentalFlags.useHwCacheUpdateForNpu = true
+    ExperimentalFlags.enableNeonForNpuGreedySampling = true
   }
 
   /** Runs one native benchmark under the same flag ownership as engine construction. */
   @OptIn(ExperimentalApi::class)
   internal fun <Value> withSpeculativeDecodingFlag(
     isEnabled: Boolean,
+    applyNpuFastPath: Boolean = false,
     action: () -> Value,
   ): Value = nativeFlagScope.run(
     capture = ::captureExperimentalFlags,
     restore = ::restoreExperimentalFlags,
   ) {
     ExperimentalFlags.enableSpeculativeDecoding = isEnabled
+    if (applyNpuFastPath) {
+      applyNpuFastPathFlags()
+    }
     action()
   }
 
@@ -562,6 +598,13 @@ object LiteRtEngineFactory {
     restore = ::restoreExperimentalFlags,
   ) {
     ExperimentalFlags.enableSpeculativeDecoding = enableSpeculativeDecoding
+    if (engineConfig.backend is Backend.NPU) {
+      // LiteRT-LM 0.20.x regression: without the handwritten NPU decode paths the
+      // EdgeTPU power-cycles around every decode step on Tensor G3 (~0.15 tok/s).
+      // The flags are read at Engine construction, so set them before creating it.
+      // See google-ai-edge/LiteRT-LM#4961.
+      applyNpuFastPathFlags()
+    }
     var engine: Engine? = null
     try {
       val initializedEngine = Engine(engineConfig)

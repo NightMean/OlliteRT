@@ -180,7 +180,12 @@ constructor(
       for (i in 0 until runCount) {
         Log.d(TAG, "Start running #$i...")
         val benchmarkInfo =
-          LiteRtEngineFactory.withSpeculativeDecodingFlag(speculativeDecoding) {
+          LiteRtEngineFactory.withSpeculativeDecodingFlag(
+            isEnabled = speculativeDecoding,
+            // The SDK benchmark() creates its own Engine and reads the NPU fast-path
+            // flags at call time — set them for npu/tpu runs too (LiteRT-LM#4961).
+            applyNpuFastPath = backend is Backend.NPU,
+          ) {
             benchmark(
               modelPath = modelPath,
               backend = backend,
