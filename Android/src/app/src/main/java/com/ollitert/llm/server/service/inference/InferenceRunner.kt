@@ -174,6 +174,7 @@ class InferenceRunner(
     }
 
     val session = ConversationDispatchSession(
+      context = context,
       debugLogTag = TAG,
       incrementalReuseLabel = "INCREMENTAL_REUSE_BLOCKING",
       model = model,
@@ -215,7 +216,7 @@ class InferenceRunner(
       cancelInference = { ServerLlmModelHelper.stopResponse(model) },
       recoverConversation = session::recoverConversation,
       onInferenceFinished = {
-        session.restoreOriginalConfigIfLoaded()
+        session.restoreOriginalConfig()
         if (inferenceActuallyStarted.get()) ServerMetrics.onInferenceCompleted()
       },
       elapsedMs = { SystemClock.elapsedRealtime() },

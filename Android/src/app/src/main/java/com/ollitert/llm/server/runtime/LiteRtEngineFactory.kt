@@ -477,12 +477,7 @@ object LiteRtEngineFactory {
         key = ConfigKeys.ACCELERATOR,
         defaultValue = Accelerator.GPU.label,
       )
-    return nativeFlagScope.run(
-      capture = ::captureExperimentalFlags,
-      restore = ::restoreExperimentalFlags,
-    ) {
-      ExperimentalFlags.enableConversationConstrainedDecoding =
-        enableConversationConstrainedDecoding
+    return withConversationConstrainedDecoding(enableConversationConstrainedDecoding) {
       val isNpuBackend = accelerator == Accelerator.NPU.label || accelerator == Accelerator.TPU.label
       engine.createConversation(
         ConversationConfig(
@@ -508,5 +503,22 @@ object LiteRtEngineFactory {
         )
       )
     }
+  }
+
+  internal fun createIdleConversation(engine: Engine): Conversation =
+    withConversationConstrainedDecoding(false) {
+      engine.createConversation(ConversationConfig(automaticToolCalling = false))
+    }
+
+  @OptIn(ExperimentalApi::class)
+  private fun withConversationConstrainedDecoding(
+    enabled: Boolean,
+    create: () -> Conversation,
+  ): Conversation = nativeFlagScope.run(
+    capture = ::captureExperimentalFlags,
+    restore = ::restoreExperimentalFlags,
+  ) {
+    ExperimentalFlags.enableConversationConstrainedDecoding = enabled
+    create()
   }
 }

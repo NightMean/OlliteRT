@@ -23,10 +23,11 @@ import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.ExperimentalApi
+import com.google.ai.edge.litertlm.LiteRtLmJniException
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.ToolProvider
-import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
+import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
@@ -40,6 +41,9 @@ typealias ResultListener =
 typealias CleanUpListener = () -> Unit
 
 private const val TAG = "OlliteRT.ModelHelper"
+private val CONVERSATION_STATUS = Regex("^Failed to create conversation(?: config)?: ([A-Z_]{1,32}): ")
+private const val SENTENCEPIECE_REQUIRED =
+  "Constrained decoding is only supported for SentencePiece tokenizer."
 
 data class LlmModelInstance(val engine: Engine, var conversation: Conversation)
 
@@ -111,6 +115,7 @@ object ServerLlmModelHelper {
 
   @OptIn(ExperimentalApi::class)
   fun resetConversation(
+    context: Context,
     model: Model,
     supportImage: Boolean = false,
     supportAudio: Boolean = false,
@@ -120,23 +125,21 @@ object ServerLlmModelHelper {
     enableConversationConstrainedDecoding: Boolean = false,
     conversationCacheGeneration: Long? = null,
   ) {
+    Log.d(TAG, "Resetting conversation for model '${model.name}'")
+    if (conversationCacheGeneration != null) {
+      discardCachedTurns(model.name, conversationCacheGeneration)
+    } else {
+      invalidateCachedTurns(model.name)
+    }
+    val instance = model.instance as? LlmModelInstance
+      ?: throw IllegalStateException(context.getString(R.string.error_model_instance_not_initialized))
+
     try {
-      Log.d(TAG, "Resetting conversation for model '${model.name}'")
-
-      if (conversationCacheGeneration != null) {
-        discardCachedTurns(model.name, conversationCacheGeneration)
-      } else {
-        invalidateCachedTurns(model.name)
-      }
-
-      val instance = model.instance as? LlmModelInstance ?: return
-
-      try {
-        instance.conversation.close()
-      } catch (e: Exception) {
-        Log.w(TAG, "Old conversation close failed (proceeding with new): ${e.message}")
-      }
-
+      instance.conversation.close()
+    } catch (e: Exception) {
+      Log.w(TAG, "Old conversation close failed (proceeding with new): ${e.javaClass.simpleName}")
+    }
+    try {
       instance.conversation = LiteRtEngineFactory.createConversation(
         engine = instance.engine,
         model = model,
@@ -145,22 +148,63 @@ object ServerLlmModelHelper {
         initialMessages = initialMessages,
         enableConversationConstrainedDecoding = enableConversationConstrainedDecoding,
       )
-
-      Log.d(TAG, "Resetting done")
-    } catch (e: Exception) {
-      Log.e(TAG, "Failed to reset conversation completely", e)
-      RequestLogStore.addEvent(
-        "Failed to reset conversation: ${e.message?.take(LOG_ERROR_PREVIEW_SHORT_CHARS) ?: "Unknown error"}",
-        level = LogLevel.ERROR,
-        modelName = model.name,
-      )
-      try { (model.instance as? LlmModelInstance)?.engine?.close() } catch (closeEx: Exception) {
-        Log.w(TAG, "Engine.close() failed during conversation reset", closeEx)
+    } catch (failure: Exception) {
+      val detail = conversationFailureDetail(context, failure)
+      val event = context.getString(R.string.logs_event_conversation_reset_failed, detail)
+      Log.e(TAG, event)
+      try {
+        RequestLogStore.addEvent(event, level = LogLevel.ERROR, modelName = model.name)
+      } catch (logFailure: Exception) {
+        Log.w(TAG, "Could not record conversation reset failure: ${logFailure.javaClass.simpleName}")
       }
-      cleanUpListeners.remove(model.name)?.invoke()
-      model.instance = null
-      System.gc()
+
+      // Rebuild an idle conversation so the next request can use this engine.
+      // This request still fails before dispatch with its original setup error.
+      var recovered = false
+      try {
+        instance.conversation = LiteRtEngineFactory.createIdleConversation(instance.engine)
+        recovered = true
+      } catch (recoveryFailure: Exception) {
+        Log.w(TAG, "Could not recover conversation: ${conversationFailureDetail(context, recoveryFailure)}")
+      } finally {
+        if (!recovered) discardFailedInstance(model, instance)
+      }
+      throw IllegalStateException(context.getString(R.string.error_conversation_reset_failed, detail))
+    } catch (fatal: Error) {
+      discardFailedInstance(model, instance)
+      throw fatal
     }
+    Log.d(TAG, "Resetting done")
+  }
+
+  private fun discardFailedInstance(model: Model, instance: LlmModelInstance) {
+    model.instance = null
+    val listener = cleanUpListeners.remove(model.name)
+    try {
+      instance.engine.close()
+    } catch (closeFailure: Exception) {
+      Log.w(TAG, "Engine close failed after conversation reset: ${closeFailure.javaClass.simpleName}")
+    }
+    try {
+      listener?.invoke()
+    } catch (listenerFailure: Exception) {
+      Log.w(TAG, "Conversation cleanup listener failed: ${listenerFailure.javaClass.simpleName}")
+    }
+    System.gc()
+  }
+
+  private fun conversationFailureDetail(context: Context, failure: Exception): String {
+    if (failure !is LiteRtLmJniException) return failure.javaClass.simpleName
+    // Native errors may contain client-supplied tool schemas or message text.
+    val message = failure.message.orEmpty()
+    val status = CONVERSATION_STATUS.find(message)
+      ?: return context.getString(R.string.error_conversation_litert_unknown)
+    if (status.groupValues[1] == "INVALID_ARGUMENT" &&
+      message.startsWith(SENTENCEPIECE_REQUIRED, status.range.last + 1)
+    ) {
+      return context.getString(R.string.error_conversation_tokenizer_unsupported)
+    }
+    return context.getString(R.string.error_conversation_litert_status, status.groupValues[1])
   }
 
   /** Safe cleanup: close native resources with try-catch, null instance, hint GC. */
@@ -207,6 +251,7 @@ object ServerLlmModelHelper {
   }
 
   fun runInference(
+    context: Context,
     model: Model,
     input: String,
     resultListener: ResultListener,
@@ -234,7 +279,7 @@ object ServerLlmModelHelper {
   ) {
     val instance = model.instance as? LlmModelInstance
     if (instance == null) {
-      onError("LlmModelInstance is not initialized.")
+      onError(context.getString(R.string.error_model_instance_not_initialized))
       return
     }
 

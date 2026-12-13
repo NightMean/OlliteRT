@@ -722,6 +722,8 @@
   <string name="logs_headline_image_decode_failed" translatable="false">Image Decode Failed</string>
   <string name="logs_headline_queued_reload" translatable="false">Queued Reload</string>
   <string name="logs_headline_conversation_reset_failed" translatable="false">Conversation Reset Failed</string>
+  <!-- The Activity Log parser matches this prefix in persisted events. -->
+  <string name="logs_event_conversation_reset_failed" translatable="false">Failed to reset conversation: %1$s</string>
   <string name="logs_headline_settings_updated" translatable="false">Settings updated</string>
   <string name="logs_headline_config_via_api" translatable="false">Config via REST API</string>
   <string name="logs_headline_model_restart" translatable="false">Model Restart</string>
@@ -1138,6 +1140,12 @@
   <string name="error_invalid_client_ip_policy">Invalid client IP access policy. Open Settings and correct the address list.</string>
   <string name="error_storage_low_model_init">Not enough storage to load model (%1$sMB available, need at least %2$sMB). Free up space and try again.</string>
   <string name="error_model_init_unknown">Unknown error during model initialization</string>
+  <!-- ErrorSuggestions classifies this existing API message by its text. -->
+  <string name="error_model_instance_not_initialized" translatable="false">LlmModelInstance is not initialized.</string>
+  <string name="error_conversation_reset_failed">Failed to reset conversation: %1$s</string>
+  <string name="error_conversation_litert_unknown">LiteRT conversation error</string>
+  <string name="error_conversation_litert_status">LiteRT returned %1$s</string>
+  <string name="error_conversation_tokenizer_unsupported">Constrained decoding requires a SentencePiece tokenizer. Turn off Tool Schema Injection or choose a compatible model.</string>
   <string name="error_unknown">Unknown error</string>
 
   <!-- ModelManagerViewModel: error/toast messages -->
