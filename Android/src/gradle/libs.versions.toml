@@ -15,19 +15,19 @@ workRuntime = "2.11.2"
 dataStore = "1.2.1"
 protobuf = "0.10.0"
 protobufJavaLite = "4.34.1"
-# litertlm 0.19.1: statically-linked core; NPU decode 11.3-11.9 tok/s on Tensor G3 with
-# session persistence (1 EdgeTPU power cycle/request, Box-parity). The whole 0.20.x
-# generation (official 0.20.0/0.20.1 + custom -raw1 rebuild) power-cycles the EdgeTPU per
-# decode step (0.14-0.16 tok/s) — bisect data: ollitert-phone-llm skill,
-# references/npu-support.md. VibeVoice ASR passthrough verified on 0.19.1 (WER 0.056
-# parity with raw1); the applyPromptTemplateInSession knob is NOT needed here — see
-# LiteRtLmAsrEngine.kt transcribeDirect().
-litertlm = "0.19.1"
+# litertlm 0.20.1 + NPU fast-path flags (LiteRT-LM#4961 workaround). The 0.20.x runtime
+# power-cycles the EdgeTPU on every decode step on Tensor G3 (0.14-0.16 tok/s) unless
+# ExperimentalFlags.useHwCacheUpdateForNpu + enableNeonForNpuGreedySampling are set —
+# applied in LiteRtEngineFactory.applyNpuFastPathFlags() before Engine creation. Verified
+# vc1299 on Tensor G3: ~12.9 tok/s decode, 1 EdgeTPU power cycle/request (regression was
+# 15-16/request). 0.20.1's POM pulls litert core 2.4.1, so the dispatch runtime below is
+# pinned to match.
+litertlm = "0.20.1"
 # Google Tensor NPU dispatch runtime (libLiteRtDispatch_GoogleTensor.so) — required by
-# build.gradle.kts for AOT NPU engine creation. 0.19.1's POM declares no litert core dep
-# (statically linked); dispatch 2.4.0 verified working with it. Keep paired with
+# build.gradle.kts for AOT NPU engine creation. 2.4.1 matched to litertlm 0.20.1's litert
+# core dependency (its POM pulls litert core 2.4.1). Keep paired with
 # useLegacyPackaging=true in app/build.gradle.kts.
-litert-npu-runtime-google-tensor = "2.4.0"
+litert-npu-runtime-google-tensor = "2.4.1"
 markdownRenderer = "0.40.2"
 splashscreen = "1.2.0"
 hilt = "2.60.1"
