@@ -71,6 +71,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ServerStatus
@@ -319,17 +323,31 @@ fun ModelManagerDialogs(
       },
       title = { Text(stringResource(R.string.dialog_switch_model_title)) },
       text = {
+        val currentName = activeModelName ?: stringResource(R.string.label_current_model)
+        val nextName = switchModel.displayName.ifEmpty { switchModel.name }
+        // Format the localized sentence first so the names can be inserted as literal text.
+        val currentNameMarker = '\u0001'
+        val nextNameMarker = '\u0002'
+        val message = stringResource(R.string.dialog_switch_model_body, currentNameMarker, nextNameMarker)
+        val codeStyle = SpanStyle(
+          fontFamily = FontFamily.Monospace,
+          color = MaterialTheme.colorScheme.onSurface,
+          background = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
         Column(
           modifier = Modifier.verticalScroll(rememberScrollState()),
           verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-          Text(
-            stringResource(
-              R.string.dialog_switch_model_body,
-              activeModelName ?: stringResource(R.string.label_current_model),
-              switchModel.displayName.ifEmpty { switchModel.name },
-            )
-          )
+          Text(buildAnnotatedString {
+            for (character in message) {
+              when (character) {
+                currentNameMarker -> withStyle(codeStyle) { append(currentName) }
+                nextNameMarker -> withStyle(codeStyle) { append(nextName) }
+                else -> append(character)
+              }
+            }
+          })
+          Text(stringResource(R.string.dialog_switch_model_restart))
           WarningBanner(
             message = stringResource(R.string.dialog_switch_model_memory_warning),
             compact = false,
