@@ -17,11 +17,8 @@
 
 package com.ollitert.llm.server.ui.modelmanager
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -48,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -57,13 +55,13 @@ import com.ollitert.llm.server.ui.theme.OlliteRTWarningContainer
 import com.ollitert.llm.server.ui.theme.OlliteRTWarningText
 
 /**
- * State representing missing permissions required for background foreground server execution.
+ * Notification and battery settings that warrant a warning on the Models screen.
  */
 data class ModelManagerPermissionState(
-  val missingNotifPermission: Boolean,
+  val notificationsDisabled: Boolean,
   val missingBatteryExemption: Boolean,
 ) {
-  val hasMissingPermissions: Boolean get() = missingNotifPermission || missingBatteryExemption
+  val hasMissingPermissions: Boolean get() = notificationsDisabled || missingBatteryExemption
 }
 
 /**
@@ -83,12 +81,8 @@ fun rememberModelManagerPermissionState(context: Context): ModelManagerPermissio
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
-  val missingNotifPermission by remember(resumeCount) {
-    mutableStateOf(
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-      } else false
-    )
+  val notificationsDisabled = remember(context, resumeCount) {
+    !NotificationManagerCompat.from(context).areNotificationsEnabled()
   }
   val missingBatteryExemption by remember(resumeCount) {
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -96,7 +90,7 @@ fun rememberModelManagerPermissionState(context: Context): ModelManagerPermissio
   }
 
   return ModelManagerPermissionState(
-    missingNotifPermission = missingNotifPermission,
+    notificationsDisabled = notificationsDisabled,
     missingBatteryExemption = missingBatteryExemption,
   )
 }
@@ -110,13 +104,12 @@ fun PermissionWarningBanner(
   context: Context,
   modifier: Modifier = Modifier,
 ) {
-  val notifLabel = stringResource(R.string.models_permission_notification)
-  val batteryLabel = stringResource(R.string.models_permission_battery)
-  val issues = buildList {
-    if (permissionState.missingNotifPermission) add(notifLabel)
-    if (permissionState.missingBatteryExemption) add(batteryLabel)
+  val warning = when {
+    permissionState.notificationsDisabled && permissionState.missingBatteryExemption ->
+      R.string.models_notifications_and_battery_warning
+    permissionState.notificationsDisabled -> R.string.models_notifications_disabled_warning
+    else -> R.string.models_battery_optimization_warning
   }
-  val issueText = issues.joinToString(" and ")
 
   Row(
     modifier = modifier
@@ -142,7 +135,7 @@ fun PermissionWarningBanner(
       modifier = Modifier.size(18.dp),
     )
     Text(
-      text = stringResource(R.string.models_permission_warning, issueText),
+      text = stringResource(warning),
       style = MaterialTheme.typography.bodySmall,
       color = OlliteRTWarningText,
       modifier = Modifier.weight(1f),

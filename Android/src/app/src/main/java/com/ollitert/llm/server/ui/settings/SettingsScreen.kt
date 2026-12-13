@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
@@ -103,6 +104,9 @@ fun SettingsScreen(
   val context = LocalContext.current
 
   val vm: SettingsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+  androidx.compose.runtime.LaunchedEffect(context, LocalConfiguration.current.locales) {
+    vm.updateSearchResources(context)
+  }
 
   val settingsSavedText = stringResource(R.string.toast_settings_saved)
 
@@ -264,6 +268,9 @@ fun SettingsScreen(
     }
     AnimatedVisibility(visible = vm.cardVisible(CardId.UPDATES), enter = expandVertically(), exit = shrinkVertically()) {
       UpdatesCard(vm, context)
+    }
+    AnimatedVisibility(visible = vm.cardVisible(CardId.LANGUAGE), enter = expandVertically(), exit = shrinkVertically()) {
+      LanguageCard(vm.searchQuery)
     }
     AnimatedVisibility(visible = vm.cardVisible(CardId.DEVELOPER), enter = expandVertically(), exit = shrinkVertically()) {
       DeveloperCard(vm, context)

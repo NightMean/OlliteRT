@@ -18,7 +18,7 @@
 
 <resources xmlns:tools="http://schemas.android.com/tools">
   <!-- Dark-only base theme -->
-  <style name="Theme.OlliteRT" parent="android:Theme.Material.NoActionBar" />
+  <style name="Theme.OlliteRT" parent="Theme.AppCompat.NoActionBar" />
   <style name="Theme.OlliteRT.SplashScreen" parent="Theme.SplashScreen">
       <!-- Match surface color #131314 -->
       <item name="windowSplashScreenBackground">#FF131314</item>

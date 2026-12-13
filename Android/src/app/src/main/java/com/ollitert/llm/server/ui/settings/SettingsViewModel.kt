@@ -222,13 +222,18 @@ class SettingsViewModel @Inject constructor(
   // ─── Search ──────────────────────────────────────────────────────────────
   var searchQuery by mutableStateOf("")
 
-  /** Cached searchable text per setting key: label + description + card title (from strings.xml). */
-  private val searchableTextByKey: Map<String, String> = buildMap {
+  private var searchableTextByKey by mutableStateOf(buildSearchIndex(context))
+
+  internal fun updateSearchResources(resourcesContext: Context) {
+    searchableTextByKey = buildSearchIndex(resourcesContext)
+  }
+
+  private fun buildSearchIndex(resourcesContext: Context): Map<String, String> = buildMap {
     for (card in allCardDefs) {
-      val cardTitle = context.getString(card.titleRes)
+      val cardTitle = resourcesContext.getString(card.titleRes)
       for (def in card.settings) {
-        val label = context.getString(def.labelRes)
-        val desc = context.getString(def.descriptionRes)
+        val label = resourcesContext.getString(def.labelRes)
+        val desc = resourcesContext.getString(def.descriptionRes)
         put(def.key, "$label $desc $cardTitle")
       }
     }

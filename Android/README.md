@@ -1,6 +1,6 @@
 # OlliteRT (Android)
 
-Android application for OlliteRT — an on-device LLM inference server that turns any Android phone into a selfhosted, OpenAI-compatible API endpoint.
+OlliteRT runs an OpenAI-compatible inference server on ARM64 devices with Android 10 or later. Support for Android 10 and 11 is experimental. Android 12 or later is recommended.
 
 See the [root README](../README.md) for project overview and user documentation.
 
@@ -39,7 +39,10 @@ For the full architecture diagram, package structure, threading model, and reque
 ./gradlew :app:lintStableDebug            # Lint checks
 ```
 
-Instrumented tests require a connected ARM64 device. Emulators need `-PDISABLE_ABI_SPLITS=true`.
+Run the instrumented tests on a connected device or on an x86_64 emulator
+with `-PDISABLE_ABI_SPLITS=true`. The emulator suite checks Android
+integration. Use an ARM64 environment for inference testing.
+See the [instrumented test instructions](../docs/BUILDING.md#instrumented-tests).
 
 ---
 

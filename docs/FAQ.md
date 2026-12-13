@@ -34,11 +34,9 @@
 
 ### What are the minimum requirements?
 
-**Android 12+** (API 31) on an **arm64-v8a** device with at least **6 GB RAM** (8 GB+ recommended for multimodal models). Nearly all Android phones from 2017+ meet these requirements.
+OlliteRT requires **Android 10+** (API 29) on an **arm64-v8a** device with at least **6 GB RAM**. Multimodal models need more memory, with 8 GB+ recommended. Android 10 and 11 are experimental. Android 12+ is recommended.
 
-Android 12 is the minimum because Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) runtime requires GPU acceleration APIs not available on older versions. **Other architectures (armeabi-v7a, x86, x86_64) are not supported**  — the LiteRT native library crashes on x86_64 emulators due to unsupported CPU instructions, and 32-bit architectures have no native libraries at all.
-
-See the [Model Guide](MODELS.md) for per-model RAM requirements.
+On Android 10 and 11, start with a small text model on CPU. See the [Model Guide](MODELS.md) for per-model RAM requirements.
 
 ---
 
