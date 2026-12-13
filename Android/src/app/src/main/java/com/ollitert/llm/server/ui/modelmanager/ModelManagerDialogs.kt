@@ -73,7 +73,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
@@ -330,7 +330,7 @@ fun ModelManagerDialogs(
         val nextNameMarker = '\u0002'
         val message = stringResource(R.string.dialog_switch_model_body, currentNameMarker, nextNameMarker)
         val codeStyle = SpanStyle(
-          fontFamily = FontFamily.Monospace,
+          fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurface,
           background = MaterialTheme.colorScheme.surfaceContainerHighest,
         )
@@ -351,6 +351,7 @@ fun ModelManagerDialogs(
           WarningBanner(
             message = stringResource(R.string.dialog_switch_model_memory_warning),
             compact = false,
+            title = stringResource(R.string.dialog_switch_model_memory_warning_title),
           )
         }
       },

@@ -19,6 +19,7 @@ package com.ollitert.llm.server.ui.common
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -33,6 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.ui.theme.OlliteRTWarningContainer
 import com.ollitert.llm.server.ui.theme.OlliteRTWarningText
@@ -42,6 +46,7 @@ internal fun WarningBanner(
   message: String,
   modifier: Modifier = Modifier,
   compact: Boolean = true,
+  title: String? = null,
   onClick: (() -> Unit)? = null,
 ) {
   val clickModifier = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
@@ -65,11 +70,24 @@ internal fun WarningBanner(
         modifier = Modifier.size(18.dp),
       )
     }
-    Text(
-      text = message,
-      style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-      color = OlliteRTWarningText,
+    Column(
       modifier = Modifier.weight(1f),
-    )
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      if (title != null) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.bodyMedium,
+          fontWeight = FontWeight.SemiBold,
+          color = OlliteRTWarningText,
+          modifier = Modifier.semantics { heading() },
+        )
+      }
+      Text(
+        text = message,
+        style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+        color = OlliteRTWarningText,
+      )
+    }
   }
 }

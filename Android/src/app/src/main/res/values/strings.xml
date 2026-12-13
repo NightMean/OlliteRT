@@ -185,6 +185,7 @@
   <string name="dialog_switch_model_title">Switch model?</string>
   <string name="dialog_switch_model_body">This will unload %1$s and load %2$s.</string>
   <string name="dialog_switch_model_restart">The server will restart.</string>
+  <string name="dialog_switch_model_memory_warning_title">GPU memory warning</string>
   <string name="dialog_switch_model_memory_warning">Switching between large models can fail on devices with limited RAM if LiteRT cannot release GPU memory.\n\nIf this happens, restart the app and load the new model directly. If it still fails, restart the device.</string>
   <string name="label_current_model">current model</string>
   <string name="button_switch">Switch</string>
