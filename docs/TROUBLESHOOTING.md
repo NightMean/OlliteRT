@@ -89,6 +89,7 @@ The [keep-alive](FAQ.md#what-is-keep-alive--idle-unload) feature automatically u
 - **Gated models** may require accepting terms or getting approval on the model's repository page. Add a token in **Settings → Provider Tokens** for Hugging Face or the ModelScope site that owns the repository.
 - **Network errors** — if a download fails mid-way, try again. Downloads resume from where they left off unless being cancelled by user
 - **No internet** — the app needs an internet connection to download models. After downloading, the app works fully offline.
+- **Model size mismatch** — compare the expected byte count with the exact file and revision at the provider before retrying. For a custom list, set `sizeInBytes` to that file's byte count and check that any explicit `url` points to the same revision. Increase `contentVersion` when you publish a corrected list, then refresh the URL source. For a local list, import the edited list and disable the old source. If you have a verified copy, you can import the `.litertlm` file from storage.
 
 ### Model import fails
 
