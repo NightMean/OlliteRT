@@ -21,28 +21,14 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -51,8 +37,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ollitert.llm.server.R
-import com.ollitert.llm.server.ui.theme.OlliteRTWarningContainer
-import com.ollitert.llm.server.ui.theme.OlliteRTWarningText
+import com.ollitert.llm.server.ui.common.WarningBanner
 
 /**
  * Notification and battery settings that warrant a warning on the Models screen.
@@ -111,34 +96,16 @@ fun PermissionWarningBanner(
     else -> R.string.models_battery_optimization_warning
   }
 
-  Row(
+  WarningBanner(
+    message = stringResource(warning),
     modifier = modifier
-      .fillMaxWidth()
       .padding(horizontal = 16.dp)
-      .padding(bottom = 12.dp)
-      .clip(RoundedCornerShape(12.dp))
-      .background(OlliteRTWarningContainer)
-      .clickable {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-          data = "package:${context.packageName}".toUri()
-        }
-        context.startActivity(intent)
+      .padding(bottom = 12.dp),
+    onClick = {
+      val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = "package:${context.packageName}".toUri()
       }
-      .padding(horizontal = 14.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    Icon(
-      imageVector = Icons.Outlined.Warning,
-      contentDescription = null,
-      tint = OlliteRTWarningText,
-      modifier = Modifier.size(18.dp),
-    )
-    Text(
-      text = stringResource(warning),
-      style = MaterialTheme.typography.bodySmall,
-      color = OlliteRTWarningText,
-      modifier = Modifier.weight(1f),
-    )
-  }
+      context.startActivity(intent)
+    },
+  )
 }

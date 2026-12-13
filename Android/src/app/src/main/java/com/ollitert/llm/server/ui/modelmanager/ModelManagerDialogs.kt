@@ -32,10 +32,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Dns
@@ -76,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.ui.common.ErrorAlertDialog
 import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
 import com.ollitert.llm.server.ui.common.UrlInputDialog
+import com.ollitert.llm.server.ui.common.WarningBanner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -315,13 +319,19 @@ fun ModelManagerDialogs(
       },
       title = { Text(stringResource(R.string.dialog_switch_model_title)) },
       text = {
-        Text(
-          stringResource(
-            R.string.dialog_switch_model_body,
-            activeModelName ?: stringResource(R.string.label_current_model),
-            switchModel.displayName.ifEmpty { switchModel.name },
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Text(
+            stringResource(
+              R.string.dialog_switch_model_body,
+              activeModelName ?: stringResource(R.string.label_current_model),
+              switchModel.displayName.ifEmpty { switchModel.name },
+            )
           )
-        )
+          WarningBanner(stringResource(R.string.dialog_switch_model_memory_warning))
+        }
       },
       confirmButton = {
         Button(onClick = {
