@@ -137,9 +137,14 @@ When enabled sources list the same model ID, the Official source takes precedenc
 
 ### Community Model Sources
 
-Model lists kept by their authors, not by the OlliteRT project. To use one, add its URL as a custom model source.
+OlliteRT can browse Hugging Face directly: open **Models → + → Explore Hugging Face** to search for and add `.litertlm` models.
+
+Community-made sources:
 
 - [john-rocky LiteRT models](https://github.com/john-rocky/awesome-litert/tree/main/ollitert) — LiteRT-LM chat models from [litert-community](https://huggingface.co/litert-community): `https://raw.githubusercontent.com/john-rocky/awesome-litert/main/ollitert/models.json`
+
+> [!WARNING]
+> Community model sources are maintained by their authors and are not reviewed or verified by OlliteRT. Check the source and each model's card and license before downloading. Only add sources you trust. You are responsible for the models you choose to download and use.
 
 ### Incompatible Models
 
