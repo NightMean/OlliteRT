@@ -20,9 +20,9 @@ import com.ollitert.llm.server.data.allowlist.DiscoveredModelEntry
 import com.ollitert.llm.server.data.allowlist.DiscoveredModels
 import com.ollitert.llm.server.data.allowlist.DiscoveredProvider
 import com.ollitert.llm.server.data.allowlist.ModelScopeSite
-import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.storage.DiscoveredModelRemoval
 import com.ollitert.llm.server.proto.ImportedModel
+import com.ollitert.llm.server.proto.LlmConfig
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,7 +53,7 @@ internal interface DiscoveredModelsRepository {
     site: ModelScopeSite = ModelScopeSite.CHINA,
   ): String?
 
-  fun updateCapabilities(provider: DiscoveredProvider, modelName: String, capabilities: Set<ModelCapability>): Boolean
+  fun updateDefaults(expected: DiscoveredModelEntry, name: String, config: LlmConfig, resetInferenceConfig: () -> Unit)
 
   /** The caller must hold the model lock before removing its files and import record. */
   fun remove(provider: DiscoveredProvider, modelName: String, modelDirectory: String, beforeRemoveRecord: () -> Unit): Boolean
@@ -97,11 +97,17 @@ internal class DefaultDiscoveredModelsRepository(
     ?.also { invalidate(provider) }
 
   @Synchronized
-  override fun updateCapabilities(
-    provider: DiscoveredProvider, modelName: String, capabilities: Set<ModelCapability>,
-  ): Boolean = DiscoveredModels(requireDirectory(), provider)
-    .updateCapabilities(modelName, capabilities)
-    .also { changed -> if (changed) invalidate(provider) }
+  override fun updateDefaults(
+    expected: DiscoveredModelEntry, name: String, config: LlmConfig, resetInferenceConfig: () -> Unit,
+  ) {
+    val provider = expected.record.provider
+    val changed = DiscoveredModels(requireDirectory(), provider).updateDefaults(expected, name, config)
+    try {
+      resetInferenceConfig()
+    } finally {
+      if (changed) invalidate(provider)
+    }
+  }
 
   @Synchronized
   override fun remove(

@@ -16,9 +16,13 @@
 
 package com.ollitert.llm.server.data.allowlist
 
-import com.ollitert.llm.server.data.model.ModelCapability
+import com.ollitert.llm.server.data.prefs.DEFAULT_MAX_TOKEN
+import com.ollitert.llm.server.data.prefs.DEFAULT_TEMPERATURE
+import com.ollitert.llm.server.data.prefs.DEFAULT_TOPK
+import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
 import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
 import com.ollitert.llm.server.proto.ImportedModel
+import com.ollitert.llm.server.proto.LlmConfig
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -62,6 +66,37 @@ internal data class DiscoveredModel(
   // Records written before site selection always came from the China site.
   val modelScopeSite: ModelScopeSite = ModelScopeSite.CHINA,
 ) {
+  fun toLlmConfig(): LlmConfig = LlmConfig.newBuilder()
+    .setDefaultMaxTokens(maxTokens ?: DEFAULT_MAX_TOKEN)
+    .setDefaultTopk(topK ?: DEFAULT_TOPK)
+    .setDefaultTopp(topP ?: DEFAULT_TOPP)
+    .setDefaultTemperature(temperature ?: DEFAULT_TEMPERATURE)
+    .addAllCompatibleAccelerators(accelerators.map { it.uppercase(Locale.ROOT) })
+    .setSupportImage(vision)
+    .setSupportAudio(audio)
+    .setSupportThinking(thinking)
+    .setSupportTools(tools)
+    .setSupportSpeculativeDecoding(speculativeDecoding)
+    .build()
+
+  fun withDefaults(name: String?, config: LlmConfig, preserveImplicitDefaults: Boolean = false): DiscoveredModel {
+    val previous = if (preserveImplicitDefaults) toLlmConfig() else null
+    // Saving another field must not turn a legacy implicit default into an explicit limit.
+    return copy(
+      displayName = name,
+      maxTokens = if (config.defaultMaxTokens == previous?.defaultMaxTokens) maxTokens else config.defaultMaxTokens,
+      topK = if (config.defaultTopk == previous?.defaultTopk) topK else config.defaultTopk,
+      topP = if (config.defaultTopp == previous?.defaultTopp) topP else config.defaultTopp,
+      temperature = if (config.defaultTemperature == previous?.defaultTemperature) temperature else config.defaultTemperature,
+      accelerators = config.compatibleAcceleratorsList.map { it.trim().lowercase(Locale.ROOT) },
+      vision = config.supportImage,
+      audio = config.supportAudio,
+      thinking = config.supportThinking,
+      tools = config.supportTools,
+      speculativeDecoding = config.supportSpeculativeDecoding,
+    )
+  }
+
   fun toAllowedModel(): AllowedModel {
     require(isValidHuggingFaceModelId(repository))
     require(isSupportedHuggingFaceFile(path))
@@ -124,26 +159,14 @@ internal class DiscoveredModels(
     info: ImportedModel,
     site: ModelScopeSite = ModelScopeSite.CHINA,
   ): String? {
-    val config = info.llmConfig
     val model = DiscoveredModel(
       repository = repository,
       path = path,
       revision = revision,
       size = size,
-      vision = config.supportImage,
-      audio = config.supportAudio,
-      thinking = config.supportThinking,
-      tools = config.supportTools,
-      accelerators = config.compatibleAcceleratorsList.map { it.trim().lowercase(Locale.ROOT) },
-      displayName = info.displayName,
-      maxTokens = config.defaultMaxTokens,
-      topK = config.defaultTopk,
-      topP = config.defaultTopp,
-      temperature = config.defaultTemperature,
-      speculativeDecoding = config.supportSpeculativeDecoding,
       provider = provider,
       modelScopeSite = site,
-    )
+    ).withDefaults(info.displayName, info.llmConfig)
     return if (add(model)) model.toAllowedModel().name else null
   }
 
@@ -165,20 +188,16 @@ internal class DiscoveredModels(
     true
   }
 
-  fun updateCapabilities(modelName: String, capabilities: Set<ModelCapability>): Boolean = synchronized(lock) {
+  fun updateDefaults(expected: DiscoveredModelEntry, name: String, config: LlmConfig): Boolean = synchronized(lock) {
     val entries = readLocked()
-    val index = entries.indexOfFirst { it.allowed.name == modelName }
-    check(index >= 0) { "Discovered model '$modelName' is no longer registered" }
+    val index = entries.indexOfFirst { it.allowed.name == expected.allowed.name }
+    check(index >= 0) { "Discovered model is no longer registered" }
     val current = entries[index].record
-    // Keep the pinned revision, file identity, and inference defaults from the stored record.
-    val updated = current.copy(
-      vision = ModelCapability.VISION in capabilities,
-      audio = ModelCapability.AUDIO in capabilities,
-      thinking = ModelCapability.THINKING in capabilities,
-      tools = ModelCapability.TOOLS in capabilities,
-      speculativeDecoding = ModelCapability.SPECULATIVE_DECODING in capabilities,
-    )
+    check(current == expected.record) { "Discovered model defaults changed while editing" }
+    val displayName = if (name == (current.displayName ?: expected.allowed.name)) current.displayName else name
+    val updated = current.withDefaults(displayName, config, preserveImplicitDefaults = true)
     if (updated == current) return false
+    updated.toAllowedModel()
     writeLocked(entries.mapIndexed { i, entry -> if (i == index) updated else entry.record })
     true
   }

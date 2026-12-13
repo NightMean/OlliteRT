@@ -1068,8 +1068,6 @@
   <string name="dialog_edit_model_defaults_title">Edit Model Defaults</string>
   <string name="dialog_edit_model_active_warning">Server is running this model — changes take effect after it reloads. Saved inference customizations will be reset to these new defaults.</string>
   <string name="dialog_edit_model_defaults_note">Saved inference customizations will be reset to these new defaults.</string>
-  <string name="dialog_edit_model_capabilities_reload">Changes take effect when the server reloads this model.</string>
-  <string name="dialog_edit_model_capabilities_save_failed">Could not save capabilities. Try again, or refresh Models and reopen this editor.</string>
 
   <!-- SettingsViewModel: validation errors -->
   <string name="validation_invalid_port">Invalid port number</string>

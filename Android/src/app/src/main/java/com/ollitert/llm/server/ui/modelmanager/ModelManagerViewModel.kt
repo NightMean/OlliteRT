@@ -32,6 +32,7 @@ import com.ollitert.llm.server.common.GitHubConfig
 import com.ollitert.llm.server.common.SemVer
 import com.ollitert.llm.server.common.humanReadableSize
 import com.ollitert.llm.server.data.allowlist.AllowedModel
+import com.ollitert.llm.server.data.allowlist.DiscoveredModelEntry
 import com.ollitert.llm.server.data.allowlist.DiscoveredProvider
 import com.ollitert.llm.server.data.allowlist.isDiscoveredSource
 import com.ollitert.llm.server.data.repository.DefaultDiscoveredModelsRepository
@@ -67,13 +68,13 @@ import com.ollitert.llm.server.data.allowlist.RepositoryManager
 import com.ollitert.llm.server.data.prefs.SOC
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
-import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.allowlist.ModelFactory
 import com.ollitert.llm.server.data.repository.DefaultModelStorageRepository
 import com.ollitert.llm.server.data.repository.ModelStorageRepository
 import com.ollitert.llm.server.data.repository.DefaultPreferencesRepository
 import com.ollitert.llm.server.data.repository.PreferencesRepository
 import com.ollitert.llm.server.proto.ImportedModel
+import com.ollitert.llm.server.proto.LlmConfig
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.repository.DefaultServerStateRepository
 import com.ollitert.llm.server.data.repository.ServerStateRepository
@@ -1016,35 +1017,49 @@ internal constructor(
 
   }
 
-  internal fun updateDiscoveredCapabilities(
-    model: Model,
-    capabilities: Set<ModelCapability>,
+  internal suspend fun readDiscoveredModelDefaults(model: Model): DiscoveredModelEntry? {
+    return try {
+      val provider = DiscoveredProvider.entries.first { it.sourceId == model.sourceRepositoryId }
+      withContext(ioDispatcher) { discoveredModelsRepository.read(provider).first { it.allowed.name == model.name } }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.e(TAG, "Could not read discovered model defaults", e)
+      _toastErrorChannel.trySend(context.getString(R.string.models_failed_to_load))
+      null
+    }
+  }
+
+  internal fun updateDiscoveredModelDefaults(
+    expected: DiscoveredModelEntry,
+    name: String,
+    config: LlmConfig,
     onResult: (Boolean) -> Unit,
   ) {
     viewModelScope.launch(mainDispatcher) {
-      val changed = try {
-        val provider = DiscoveredProvider.entries.first { it.sourceId == model.sourceRepositoryId }
+      try {
         withContext(ioDispatcher) {
-          discoveredModelsRepository.updateCapabilities(provider, model.name, capabilities)
+          discoveredModelsRepository.updateDefaults(expected, name, config) {
+            preferencesRepository.clearInferenceConfig(expected.allowed.modelFile)
+          }
         }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        Log.e(TAG, "Could not update discovered model capabilities", e)
+        Log.e(TAG, "Could not update discovered model defaults", e)
+        startModelAllowlistLoad(isManualRetry = false)
         onResult(false)
         return@launch
       }
-      if (changed) {
-        startModelAllowlistLoad(isManualRetry = false)
-        try {
-          RequestLogStore.addEvent(
-            "Model capabilities updated",
-            modelName = model.name,
-            category = EventCategory.MODEL,
-          )
-        } catch (e: Exception) {
-          Log.w(TAG, "Could not log the saved model capabilities", e)
-        }
+      startModelAllowlistLoad(isManualRetry = false)
+      try {
+        RequestLogStore.addEvent(
+          "Model defaults updated",
+          modelName = expected.allowed.name,
+          category = EventCategory.MODEL,
+        )
+      } catch (e: Exception) {
+        Log.w(TAG, "Could not log the saved model defaults", e)
       }
       onResult(true)
     }

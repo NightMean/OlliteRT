@@ -51,9 +51,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.R
-import com.ollitert.llm.server.ui.modelmanager.EditDiscoveredModelDefaults
-import com.ollitert.llm.server.ui.modelmanager.EditImportedModelDialog
+import com.ollitert.llm.server.ui.modelmanager.EditModelDefaultsDialog
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.allowlist.DiscoveredModelEntry
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.allowlist.isDiscoveredSource
 import com.ollitert.llm.server.data.model.EventCategory
@@ -256,39 +256,68 @@ fun ModelItem(
     }
     val loadedInfo = existingInfo
     if (loadedInfo != null) {
-      EditImportedModelDialog(
-        existingModel = loadedInfo,
+      val fileName = loadedInfo.fileName
+      val fileStem = fileName.substringBeforeLast('.', fileName).ifEmpty { fileName }
+      val extension = fileName.removePrefix(fileStem)
+      val initialName = loadedInfo.displayName.ifEmpty { fileStem }
+      EditModelDefaultsDialog(
+        initialName = initialName,
+        fileExtension = extension,
+        initialConfig = loadedInfo.llmConfig,
         isCurrentlyActive = activeModelName == model.name && serverStatus != ServerStatus.STOPPED,
-        existingImportedModelNames = modelManagerUiState.models.filter { it.imported }.map { it.storageFileName }.toSet(),
-        allowlistModelNames = modelManagerUiState.models.filter { !it.imported }.map { it.name }.toSet(),
         onDismiss = { showEditDefaults = false },
-        onRename = { oldFileName, newFileName, displayName, onResult ->
-          modelManagerViewModel.renameImportedModel(oldFileName, newFileName, displayName, onResult)
+        validateName = { name ->
+          val newFileName = name + extension
+          when {
+            newFileName == fileName && name == initialName -> null
+            newFileName != fileName && modelManagerUiState.models.any { it.imported && it.storageFileName == newFileName } ->
+              R.string.error_model_name_taken_imported
+            modelManagerUiState.models.any { !it.imported && (it.name == newFileName || it.name == name) } ->
+              R.string.error_model_name_taken_allowlist
+            else -> null
+          }
         },
-        onDone = { expected, updated ->
-          modelManagerViewModel.updateImportedModelDefaults(expected, updated)
-          showEditDefaults = false
-          showInferenceSettings = false
+        onSave = { name, config, onResult ->
+          val newFileName = name + extension
+          modelManagerViewModel.renameImportedModel(fileName, newFileName, name) { renamed ->
+            onResult(if (renamed) null else R.string.error_model_rename_failed)
+            if (renamed) {
+              val expected = loadedInfo.toBuilder().setFileName(newFileName).setDisplayName(name).build()
+              modelManagerViewModel.updateImportedModelDefaults(expected, expected.toBuilder().setLlmConfig(config).build())
+              showEditDefaults = false
+              showInferenceSettings = false
+            }
+          }
         },
       )
     }
   }
 
   if (showEditDefaults && isDiscovered) {
-    EditDiscoveredModelDefaults(
-      model = model,
-      isCurrentlyActive = activeModelName == model.name && serverStatus != ServerStatus.STOPPED,
-      onDismiss = { showEditDefaults = false },
-      onSave = { capabilities, onResult ->
-        modelManagerViewModel.updateDiscoveredCapabilities(model, capabilities) { saved ->
-          onResult(saved)
-          if (saved) {
-            showEditDefaults = false
-            showInferenceSettings = false
+    var entry by remember { mutableStateOf<DiscoveredModelEntry?>(null) }
+    LaunchedEffect(model.name) {
+      entry = modelManagerViewModel.readDiscoveredModelDefaults(model)
+      if (entry == null) showEditDefaults = false
+    }
+    val loadedEntry = entry
+    if (loadedEntry != null) {
+      EditModelDefaultsDialog(
+        initialName = loadedEntry.allowed.displayName.orEmpty().ifEmpty { loadedEntry.allowed.name },
+        fileExtension = "." + loadedEntry.allowed.modelFile.substringAfterLast('.'),
+        initialConfig = loadedEntry.record.toLlmConfig(),
+        isCurrentlyActive = activeModelName == model.name && serverStatus != ServerStatus.STOPPED,
+        onDismiss = { showEditDefaults = false },
+        onSave = { name, config, onResult ->
+          modelManagerViewModel.updateDiscoveredModelDefaults(loadedEntry, name, config) { saved ->
+            onResult(if (saved) null else R.string.error_model_settings_update_failed)
+            if (saved) {
+              showEditDefaults = false
+              showInferenceSettings = false
+            }
           }
-        }
-      },
-    )
+        },
+      )
+    }
   }
 
   // Inference Settings bottom sheet

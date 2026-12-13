@@ -171,7 +171,7 @@ class DiscoveredModelsTest {
     assertEquals(true, firstAllowed.llmSupportImage)
   }
 
-  @Test fun capabilityEditReachesServerCatalogAndPreservesThePinnedDownload() {
+  @Test fun defaultsEditReachesServerCatalogAndPreservesThePinnedDownload() {
     val directory = temporary.newFolder()
     val provider = DiscoveredProvider.HUGGING_FACE
     val original = model().copy(displayName = "Custom name", topK = 42, accelerators = listOf("cpu", "npu"))
@@ -180,26 +180,64 @@ class DiscoveredModelsTest {
     store.add(original)
     store.add(other)
     val registry = DefaultDiscoveredModelsRepository { directory }
-    val before = registry.load(provider).entries.first().allowed
+    val entry = registry.load(provider).entries.first()
+    val before = entry.allowed
     val capabilities = setOf(ModelCapability.AUDIO, ModelCapability.THINKING, ModelCapability.TOOLS, ModelCapability.SPECULATIVE_DECODING)
+    val edited = original.toLlmConfig().toBuilder()
+      .setDefaultMaxTokens(2048)
+      .setDefaultTopk(55)
+      .setDefaultTopp(0.8f)
+      .setDefaultTemperature(0.6f)
+      .addCompatibleAccelerators("GPU")
+      .setSupportImage(false)
+      .setSupportAudio(true)
+      .setSupportThinking(true)
+      .setSupportTools(true)
+      .setSupportSpeculativeDecoding(true)
+      .build()
+    var configResets = 0
 
-    assertTrue(registry.updateCapabilities(provider, before.name, capabilities))
-    assertFalse(registry.updateCapabilities(provider, before.name, capabilities))
+    registry.updateDefaults(entry, "Updated-name", edited) { configResets++ }
+    val current = registry.read(provider).first()
+    registry.updateDefaults(current, "Updated-name", edited) { configResets++ }
+    assertThrows(IllegalStateException::class.java) {
+      registry.updateDefaults(entry, "Stale-name", edited) { configResets++ }
+    }
     assertEquals(mapOf(provider to 1L), registry.revisions.value)
+    assertEquals(2, configResets)
 
     val entries = ModelCatalogMerger(directory).load().associateBy { it.name }
     val after = entries.getValue(before.name)
-    assertEquals(before.copy(llmSupportImage = false, llmSupportAudio = true, llmSupportThinking = true,
+    assertEquals(before.copy(displayName = "Updated-name", defaultConfig = before.defaultConfig.copy(
+      accelerators = "cpu,npu,gpu", maxTokens = 2048, maxContextLength = 2048, topK = 55, topP = 0.8f, temperature = 0.6f,
+    ), llmSupportImage = false, llmSupportAudio = true, llmSupportThinking = true,
       llmSupportTools = true, llmSupportSpeculativeDecoding = true), after)
     assertEquals(capabilities + ModelCapability.NPU, after.toModel(soc = "test-soc").capabilities)
     assertEquals(other.toAllowedModel(), entries.getValue(other.toAllowedModel().name))
 
     assertTrue(registry.remove(provider, before.name, "model-files") {})
     assertThrows(IllegalStateException::class.java) {
-      registry.updateCapabilities(provider, before.name, capabilities)
+      registry.updateDefaults(current, "Removed-name", edited) { configResets++ }
     }
+    assertEquals(2, configResets)
     assertEquals(mapOf(provider to 2L), registry.revisions.value)
     assertEquals(listOf(other), store.read())
+  }
+
+  @Test fun editingLegacyModelPreservesImplicitContextLimit() {
+    val directory = temporary.newFolder()
+    val provider = DiscoveredProvider.MODELSCOPE
+    val original = model().copy(provider = provider, modelScopeSite = ModelScopeSite.INTERNATIONAL)
+    DiscoveredModels(directory, provider).add(original)
+    val registry = DefaultDiscoveredModelsRepository { directory }
+    val entry = registry.read(provider).single()
+
+    registry.updateDefaults(entry, entry.allowed.name, original.toLlmConfig().toBuilder().setSupportTools(true).build()) {}
+
+    val updated = registry.read(provider).single()
+    assertEquals(original.copy(tools = true), updated.record)
+    assertEquals(null, updated.allowed.defaultConfig.maxContextLength)
+    assertEquals(entry.allowed.url, updated.allowed.url)
   }
 
   @Test fun selectedSettingsSurviveStorageAndReachCatalog() {
