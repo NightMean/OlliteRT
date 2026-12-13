@@ -41,28 +41,33 @@ import com.ollitert.llm.server.ui.theme.OlliteRTWarningText
 internal fun WarningBanner(
   message: String,
   modifier: Modifier = Modifier,
+  compact: Boolean = true,
   onClick: (() -> Unit)? = null,
 ) {
   val clickModifier = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
+  val horizontalPadding = if (compact) 14.dp else 16.dp
+  val verticalPadding = if (compact) 10.dp else 16.dp
   Row(
     modifier = modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(12.dp))
       .background(OlliteRTWarningContainer)
       .then(clickModifier)
-      .padding(horizontal = 14.dp, vertical = 10.dp),
+      .padding(horizontal = horizontalPadding, vertical = verticalPadding),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Icon(
-      imageVector = Icons.Outlined.Warning,
-      contentDescription = null,
-      tint = OlliteRTWarningText,
-      modifier = Modifier.size(18.dp),
-    )
+    if (compact) {
+      Icon(
+        imageVector = Icons.Outlined.Warning,
+        contentDescription = null,
+        tint = OlliteRTWarningText,
+        modifier = Modifier.size(18.dp),
+      )
+    }
     Text(
       text = message,
-      style = MaterialTheme.typography.bodySmall,
+      style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
       color = OlliteRTWarningText,
       modifier = Modifier.weight(1f),
     )

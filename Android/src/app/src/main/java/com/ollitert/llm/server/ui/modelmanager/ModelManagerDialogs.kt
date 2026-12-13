@@ -321,7 +321,7 @@ fun ModelManagerDialogs(
       text = {
         Column(
           modifier = Modifier.verticalScroll(rememberScrollState()),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
+          verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
           Text(
             stringResource(
@@ -330,7 +330,10 @@ fun ModelManagerDialogs(
               switchModel.displayName.ifEmpty { switchModel.name },
             )
           )
-          WarningBanner(stringResource(R.string.dialog_switch_model_memory_warning))
+          WarningBanner(
+            message = stringResource(R.string.dialog_switch_model_memory_warning),
+            compact = false,
+          )
         }
       },
       confirmButton = {
