@@ -36,6 +36,7 @@ import com.ollitert.llm.server.proto.LlmBenchmarkBasicInfo
 import com.ollitert.llm.server.proto.LlmBenchmarkResult
 import com.ollitert.llm.server.proto.LlmBenchmarkStats
 import com.ollitert.llm.server.runtime.LiteRtEngineFactory
+import com.ollitert.llm.server.runtime.speculativeDecodingConfig
 import com.ollitert.llm.server.proto.ValueSeries
 import com.ollitert.llm.server.data.repository.DefaultServerStateRepository
 import com.ollitert.llm.server.data.repository.ServerStateRepository
@@ -180,13 +181,14 @@ constructor(
       for (i in 0 until runCount) {
         Log.d(TAG, "Start running #$i...")
         val benchmarkInfo =
-          LiteRtEngineFactory.withSpeculativeDecodingFlag(speculativeDecoding) {
+          LiteRtEngineFactory.withNativeFlagScope {
             benchmark(
               modelPath = modelPath,
               backend = backend,
               prefillTokens = prefillTokens,
               decodeTokens = decodeTokens,
               cacheDir = cacheDirPath,
+              speculativeDecodingConfig = speculativeDecodingConfig(speculativeDecoding),
             )
           }
         Log.d(TAG, "Done #$i")

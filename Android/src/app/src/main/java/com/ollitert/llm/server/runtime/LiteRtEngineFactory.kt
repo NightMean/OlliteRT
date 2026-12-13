@@ -32,6 +32,8 @@ import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.ModelInfo
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingMode
 import com.google.ai.edge.litertlm.ToolProvider
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.cleanUpLiteRtErrorMessage
@@ -64,51 +66,39 @@ internal fun Map<String, Any>?.samplerSeedOrRandom(): Int =
   (this?.get(SAMPLER_SEED_CONFIG_KEY) as? Number)?.toInt()
     ?: Random.nextInt(1, Int.MAX_VALUE)
 
-object LiteRtEngineFactory {
-
-  private data class ExperimentalFlagState(
-    val isSpeculativeDecodingEnabled: Boolean?,
-    val isConversationConstrainedDecodingEnabled: Boolean,
+internal fun speculativeDecodingConfig(enabled: Boolean): SpeculativeDecodingConfig =
+  SpeculativeDecodingConfig(
+    mode = if (enabled) SpeculativeDecodingMode.ON else SpeculativeDecodingMode.OFF,
   )
 
+object LiteRtEngineFactory {
+
   /**
-   * Serializes every mutation of the process-global [ExperimentalFlags] statics.
+   * Serializes access to the process-global conversation constrained-decoding flag.
    *
-   * The flags are JVM-wide statics in the LiteRT SDK, but engine init runs on the
+   * This flag is a JVM-wide static in the LiteRT SDK, but engine init runs on the
    * model-loader thread while conversation creation runs under the service's
    * inference lock on the executor thread (and a vision/audio reinit can overlap
-   * a warmup load). Without this mutex, two threads flipping
-   * `enableSpeculativeDecoding` / `enableConversationConstrainedDecoding` around
-   * concurrent create calls can hand one of them the wrong native configuration.
+   * a warmup load). Without this mutex, concurrent conversation creation or
+   * benchmarking could read another operation's flag value.
    */
-  private val nativeFlagScope = RestoredGlobalStateScope<ExperimentalFlagState>()
+  private val nativeFlagScope = RestoredGlobalStateScope<Boolean>()
 
   @OptIn(ExperimentalApi::class)
-  private fun captureExperimentalFlags(): ExperimentalFlagState {
-    return ExperimentalFlagState(
-      isSpeculativeDecodingEnabled = ExperimentalFlags.enableSpeculativeDecoding,
-      isConversationConstrainedDecodingEnabled =
-        ExperimentalFlags.enableConversationConstrainedDecoding,
-    )
+  private fun captureExperimentalFlags(): Boolean =
+    ExperimentalFlags.enableConversationConstrainedDecoding
+
+  @OptIn(ExperimentalApi::class)
+  private fun restoreExperimentalFlags(state: Boolean) {
+    ExperimentalFlags.enableConversationConstrainedDecoding = state
   }
 
+  /** Prevents a benchmark from observing a temporary conversation flag. */
   @OptIn(ExperimentalApi::class)
-  private fun restoreExperimentalFlags(state: ExperimentalFlagState) {
-    ExperimentalFlags.enableSpeculativeDecoding = state.isSpeculativeDecodingEnabled
-    ExperimentalFlags.enableConversationConstrainedDecoding =
-      state.isConversationConstrainedDecodingEnabled
-  }
-
-  /** Runs one native benchmark under the same flag ownership as engine construction. */
-  @OptIn(ExperimentalApi::class)
-  internal fun <Value> withSpeculativeDecodingFlag(
-    isEnabled: Boolean,
-    action: () -> Value,
-  ): Value = nativeFlagScope.run(
+  internal fun <Value> withNativeFlagScope(action: () -> Value): Value = nativeFlagScope.run(
     capture = ::captureExperimentalFlags,
     restore = ::restoreExperimentalFlags,
   ) {
-    ExperimentalFlags.enableSpeculativeDecoding = isEnabled
     action()
   }
 
@@ -266,7 +256,7 @@ object LiteRtEngineFactory {
     val canFallbackToCpu = backendResolution.canFallbackToCpu
     val modelPath = model.getPath(context = context)
 
-    fun engineConfigFor(backend: Backend, vision: Backend) = EngineConfig(
+    fun engineConfigFor(backend: Backend, vision: Backend, speculativeDecoding: Boolean) = EngineConfig(
       modelPath = modelPath,
       backend = backend,
       visionBackend = if (supportImage) vision else null,
@@ -278,6 +268,7 @@ object LiteRtEngineFactory {
         else -> Backend.CPU()
       },
       maxNumTokens = maxTokens,
+      speculativeDecodingConfig = speculativeDecodingConfig(speculativeDecoding),
       cacheDir =
         if (modelPath.startsWith("/data/local/tmp"))
           context.getExternalFilesDir(null)?.absolutePath
@@ -302,8 +293,7 @@ object LiteRtEngineFactory {
 
     try {
       model.instance = initEngineWithConversation(
-        engineConfig = engineConfigFor(preferredBackend, visionBackend),
-        enableSpeculativeDecoding = enableSpeculativeDecoding,
+        engineConfig = engineConfigFor(preferredBackend, visionBackend, enableSpeculativeDecoding),
         enableConversationConstrainedDecoding = enableConversationConstrainedDecoding,
         topK = topK,
         topP = topP,
@@ -339,8 +329,7 @@ object LiteRtEngineFactory {
           model.instance = initEngineWithConversation(
             // CPU fallback also forces the vision backend to CPU — a GPU that just failed
             // for the main backend is unlikely to succeed for vision either.
-            engineConfig = engineConfigFor(Backend.CPU(), Backend.CPU()),
-            enableSpeculativeDecoding = false,
+            engineConfig = engineConfigFor(Backend.CPU(), Backend.CPU(), false),
             enableConversationConstrainedDecoding = enableConversationConstrainedDecoding,
             topK = topK,
             topP = topP,
@@ -396,7 +385,6 @@ object LiteRtEngineFactory {
   @OptIn(ExperimentalApi::class)
   private fun initEngineWithConversation(
     engineConfig: EngineConfig,
-    enableSpeculativeDecoding: Boolean,
     enableConversationConstrainedDecoding: Boolean,
     topK: Int,
     topP: Float,
@@ -409,14 +397,11 @@ object LiteRtEngineFactory {
     capture = ::captureExperimentalFlags,
     restore = ::restoreExperimentalFlags,
   ) {
-    ExperimentalFlags.enableSpeculativeDecoding = enableSpeculativeDecoding
     var engine: Engine? = null
     try {
       val initializedEngine = Engine(engineConfig)
       engine = initializedEngine
       initializedEngine.initialize()
-      ExperimentalFlags.enableSpeculativeDecoding = false
-
       ExperimentalFlags.enableConversationConstrainedDecoding =
         enableConversationConstrainedDecoding
       // NPU backends reject custom sampler configs, so only non-NPU gets one.
