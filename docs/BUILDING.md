@@ -188,20 +188,18 @@ export KEY_PASSWORD=...
 ./gradlew :app:compileStableDebugKotlin :app:lintStableDebug :app:testStableDebugUnitTest
 ```
 
-### Instrumented tests
+### Instrumented Tests
 
-On GitHub, open **Actions → Instrumented tests — Android emulator** and select
-**Run workflow**. Choose **all** to test API 29 through 37, or select one API
-level to debug. The workflow runs on x86_64 emulators and keeps reports for
-14 days.
-
-To run the same suite on a local x86_64 emulator, run this from `Android/src`:
+Run on a connected device or x86_64 emulator from `Android/src`:
 
 ```bash
 ./gradlew :app:connectedStableDebugAndroidTest -PDISABLE_ABI_SPLITS=true
 ```
 
-These tests cover Android integration. Use native ARM64 for inference tests.
+> [!NOTE]
+> Instrumented tests cover Android integration, not inference. Use an **arm64-v8a** device for inference testing.
+
+The **Instrumented tests — Android emulator** GitHub Actions workflow can also run the suite on API 29–37. Running it manually requires write access to the repository.
 
 ## Translations
 
