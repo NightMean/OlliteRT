@@ -498,10 +498,8 @@
   <string name="settings_advanced_timeouts_section">Timeouts</string>
   <string name="settings_advanced_sampling_section">Sampling</string>
   <string name="settings_default_seed_label">Default seed</string>
-  <string name="settings_default_seed_desc_prefix">Optional seed used when a request does not provide one. Due to</string>
-  <string name="settings_default_seed_issue_link" translatable="false">LiteRT-LM issue #2080</string>
-  <string name="settings_default_seed_desc_suffix">, session sampler settings—including seed—are currently ignored on GPU and NPU; they apply on CPU only.</string>
-  <string name="settings_default_seed_placeholder">Blank for a random seed</string>
+  <string name="settings_default_seed_desc">Set a fixed seed for CPU and GPU sampling. Leave blank to use the request seed when allowed, or generate a random seed.</string>
+  <string name="settings_default_seed_placeholder">Automatic</string>
   <string name="validation_default_seed_invalid">Enter a non-negative 32-bit integer or leave the seed blank</string>
   <string name="settings_timeout_chat_completions_label">Chat completions timeout</string>
   <string name="settings_timeout_chat_completions_desc">Maximum time for /v1/chat/completions and /v1/messages requests</string>
@@ -728,6 +726,8 @@
   <string name="logs_headline_image_decode_failed">Image Decode Failed</string>
   <string name="logs_headline_queued_reload">Queued Reload</string>
   <string name="logs_headline_conversation_reset_failed">Conversation Reset Failed</string>
+  <!-- The Activity Log parser matches this prefix in persisted events. -->
+  <string name="logs_event_conversation_reset_failed" translatable="false">Failed to reset conversation: %1$s</string>
   <string name="logs_headline_settings_updated">Settings updated</string>
   <string name="logs_headline_config_via_api">Config via REST API</string>
   <string name="logs_headline_model_restart">Model Restart</string>
@@ -993,7 +993,7 @@
 
   <!-- GPU Unavailable Dialog -->
   <string name="gpu_unavailable_dialog_title">GPU Acceleration Unavailable</string>
-  <string name="gpu_unavailable_dialog_body">The OpenCL library required for GPU inference is not accessible on this device. This is a known limitation of the current version of LiteRT LM on some phones (e.g. Pixel 5).\n\nThe app will use CPU instead — inference works correctly but is slower. Sampler settings (TopK, TopP, Temperature) may not take effect.\n\nIf you\'d like GPU support for your device, consider raising an issue at the</string>
+  <string name="gpu_unavailable_dialog_body">The OpenCL library required for GPU inference is not accessible on this device. This is a known limitation of the current version of LiteRT LM on some phones (e.g. Pixel 5).\n\nThe app will use CPU instead — inference works correctly but is slower.\n\nIf you\'d like GPU support for your device, consider raising an issue at the</string>
   <string name="gpu_unavailable_dialog_link_text">LiteRT-LM GitHub</string>
   <string name="gpu_unavailable_dialog_dont_show_again">Don\'t show this again</string>
   <string name="gpu_unavailable_caption">GPU unavailable — OpenCL not accessible.</string>
@@ -1148,6 +1148,12 @@
   <string name="error_invalid_client_ip_policy">Invalid client IP access policy. Open Settings and correct the address list.</string>
   <string name="error_storage_low_model_init">Not enough storage to load model (%1$sMB available, need at least %2$sMB). Free up space and try again.</string>
   <string name="error_model_init_unknown">Unknown error during model initialization</string>
+  <!-- ErrorSuggestions classifies this existing API message by its text. -->
+  <string name="error_model_instance_not_initialized" translatable="false">LlmModelInstance is not initialized.</string>
+  <string name="error_conversation_reset_failed">Failed to reset conversation: %1$s</string>
+  <string name="error_conversation_litert_unknown">LiteRT conversation error</string>
+  <string name="error_conversation_litert_status">LiteRT returned %1$s</string>
+  <string name="error_conversation_tokenizer_unsupported">Constrained decoding requires a SentencePiece tokenizer. Turn off Tool Schema Injection or choose a compatible model.</string>
   <string name="error_unknown">Unknown error</string>
 
   <!-- ModelManagerViewModel: error/toast messages -->
@@ -1218,7 +1224,7 @@
   <!-- ServerLlmModelHelper: error messages -->
   <string name="error_model_file_not_found">Model file not found: %1$s</string>
   <string name="error_model_file_corrupted">Model file appears corrupted or truncated (%1$d bytes): %2$s</string>
-  <string name="error_model_file_size_mismatch">Model file is corrupted (size mismatch: %1$s on disk, expected %2$s). Please delete the model and download it again.</string>
+  <string name="error_model_file_size_mismatch">Model size is %1$d bytes. Expected %2$d bytes. Check the source and file revision.</string>
   <string name="error_storage_insufficient">Insufficient storage to load model (%1$sMB free, need at least %2$sMB). Free up space by deleting unused models or files, then try again.</string>
 
   <!-- ErrorSuggestions: recovery suggestions -->

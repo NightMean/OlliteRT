@@ -213,10 +213,11 @@ class RequestLogStoreTest {
   }
 
   @Test
-  fun loadEntriesClampsStalePendingEntriesToCancelled() {    val loaded = listOf(
-      entry("ok", isPending = false),
-      entry("stuck", isPending = true),
-      entry("already-cancelled", isPending = false, isCancelled = true),
+  fun loadEntriesClampsStalePendingEntriesToCancelled() {
+    val loaded = listOf(
+      entry("ok", isPending = false, timestamp = 3L),
+      entry("stuck", isPending = true, timestamp = 2L),
+      entry("already-cancelled", isPending = false, isCancelled = true, timestamp = 1L),
     )
     RequestLogStore.loadEntries(loaded)
     val entries = RequestLogStore.entries.value

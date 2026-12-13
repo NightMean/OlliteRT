@@ -77,7 +77,7 @@ jobs:
         working-directory: .
 
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           # Always checkout default branch for workflow_dispatch (tag may
           # not exist yet, or we need to verify it first). Push-triggered
@@ -163,7 +163,7 @@ jobs:
           echo "Version check passed: tag=$TAG_BASE, gradle.properties=$GRADLE_VERSION"
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: ${{ env.JDK_VERSION }}
@@ -360,12 +360,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: main
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 

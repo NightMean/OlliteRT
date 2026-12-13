@@ -19,10 +19,8 @@ package com.ollitert.llm.server.service.http
 import com.ollitert.llm.server.common.ErrorSuggestions
 import com.ollitert.llm.server.common.ServerMetrics
 import android.content.Context
-import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.model.ErrorKind
-import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.prefs.MAX_MAX_TOKENS
 import com.ollitert.llm.server.data.prefs.MAX_TEMPERATURE
@@ -37,7 +35,6 @@ import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
 import com.ollitert.llm.server.data.model.maxContextTokens
-import com.ollitert.llm.server.runtime.LlmModelInstance
 import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.inference.PromptCompactor
 import com.ollitert.llm.server.service.inference.estimateTokens
@@ -92,35 +89,8 @@ internal fun resolveSamplerOverrides(
     val ignored = describeClientSamplerParams(temperature, topP, topK, maxTokens, seed)
     if (ignored != null) RequestLogStore.update(logId) { it.copy(ignoredClientParams = ignored) }
   }
-  if (!ignore && logId != null && model.isGpuBackend() &&
-    hasSamplerSensitiveParams(temperature, topP, topK, seed) &&
-    model.claimGpuSamplerWarningForCurrentLoad()
-  ) {
-    RequestLogStore.addEvent(
-      "Sampler params are ignored on LiteRT-LM 0.11 GPU",
-      level = LogLevel.WARNING,
-      modelName = model.name,
-      category = EventCategory.SERVER,
-      body = "LiteRT-LM 0.11.0's GPU executor uses fixed sampler defaults instead of the request's " +
-        "temperature/top_p/top_k/seed (upstream issue google-ai-edge/LiteRT-LM#2080), causing deterministic " +
-        "greedy decoding. Select CPU accelerator for sampler-sensitive requests.",
-    )
-  }
   return buildPerRequestConfig(model, effectiveTemp, effectiveTopP, effectiveTopK, effectiveMaxTokens, effectiveSeed)
 }
-
-internal fun hasSamplerSensitiveParams(
-  temperature: Double?,
-  topP: Double?,
-  topK: Int?,
-  seed: Int?,
-): Boolean = temperature != null || topP != null || topK != null || seed != null
-
-private fun Model.claimGpuSamplerWarningForCurrentLoad(): Boolean =
-  (instance as? LlmModelInstance)?.diagnostics?.claimGpuSamplerWarning() == true
-
-private fun Model.isGpuBackend(): Boolean =
-  getStringConfigValue(key = ConfigKeys.ACCELERATOR, defaultValue = Accelerator.GPU.label) == Accelerator.GPU.label
 
 internal fun describeClientSamplerParams(
   temperature: Double?,

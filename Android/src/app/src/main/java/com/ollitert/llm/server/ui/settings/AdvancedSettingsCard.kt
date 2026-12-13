@@ -35,26 +35,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import com.ollitert.llm.server.ui.common.olliteTextFieldColors
-import com.ollitert.llm.server.ui.theme.customColors
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 
 @Composable
 internal fun AdvancedSettingsCard(vm: SettingsViewModel) {
-  val uriHandler = LocalUriHandler.current
   CollapsibleSettingsCard(
     icon = Icons.Outlined.Science,
     title = stringResource(R.string.settings_card_advanced_settings),
@@ -86,23 +77,7 @@ internal fun AdvancedSettingsCard(vm: SettingsViewModel) {
       )
       Spacer(modifier = Modifier.height(4.dp))
       Text(
-        text = buildAnnotatedString {
-          append(stringResource(R.string.settings_default_seed_desc_prefix))
-          append(" ")
-          withLink(
-            link = LinkAnnotation.Url(
-              url = LITERT_LM_SAMPLER_ISSUE_URL,
-              styles = TextLinkStyles(
-                style = SpanStyle(
-                  color = MaterialTheme.customColors.linkColor,
-                  textDecoration = TextDecoration.Underline,
-                ),
-              ),
-              linkInteractionListener = { uriHandler.openUri(LITERT_LM_SAMPLER_ISSUE_URL) },
-            ),
-          ) { append(stringResource(R.string.settings_default_seed_issue_link)) }
-          append(stringResource(R.string.settings_default_seed_desc_suffix))
-        },
+        text = stringResource(R.string.settings_default_seed_desc),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -197,9 +172,6 @@ internal fun AdvancedSettingsCard(vm: SettingsViewModel) {
     }
   }
 }
-
-private const val LITERT_LM_SAMPLER_ISSUE_URL =
-  "https://github.com/google-ai-edge/LiteRT-LM/issues/2080"
 
 @Composable
 private fun SectionHeader(

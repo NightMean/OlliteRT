@@ -89,6 +89,7 @@ The [keep-alive](FAQ.md#what-is-keep-alive--idle-unload) feature automatically u
 - **Gated models** may require accepting terms or getting approval on the model's repository page. Add a token in **Settings → Provider Tokens** for Hugging Face or the ModelScope site that owns the repository.
 - **Network errors** — if a download fails mid-way, try again. Downloads resume from where they left off unless being cancelled by user
 - **No internet** — the app needs an internet connection to download models. After downloading, the app works fully offline.
+- **Model size mismatch** — compare the expected byte count with the exact file and revision at the provider before retrying. For a custom list, set `sizeInBytes` to that file's byte count and check that any explicit `url` points to the same revision. Increase `contentVersion` when you publish a corrected list, then refresh the URL source. For a local list, import the edited list and disable the old source. If you have a verified copy, you can import the `.litertlm` file from storage.
 
 ### Model import fails
 
@@ -216,6 +217,7 @@ OlliteRT supports two tool calling modes:
 
 ### Tool calling doesn't work / returns wrong results
 
+- **Conversation Reset Failed** — if LiteRT rejects the request during conversation setup, the API reports a setup error and the Logs screen shows its cause when available. Check whether a plain chat request works, then try the request with Tool Schema Injection off.
 - **Try disabling Tool Schema Injection** — if your model doesn't support SDK-level schema injection, disable it in Settings → Model Behaviour. The app will fall back to prompt-based tool calling
 - **Use the right model** — only Gemma 4 E2B and E4B support tool calling reliably. Smaller models (Gemma 3 1B, Qwen 2.5, DeepSeek-R1) may ignore tool instructions entirely or produce malformed output
 - **Keep tool definitions simple** — use short, clear names and descriptions. The more tools you define, the more context they consume and the harder it is for the model to follow them correctly

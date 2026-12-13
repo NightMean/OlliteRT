@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service.inference
 
+import android.content.Context
 import android.util.Log
 import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.data.model.Model
@@ -43,6 +44,7 @@ import java.util.concurrent.atomic.AtomicReference
  * atomic because it bridges the executor thread and the HTTP coroutine.
  */
 internal class ConversationDispatchSession(
+  private val context: Context,
   private val debugLogTag: String,
   private val incrementalReuseLabel: String,
   private val model: Model,
@@ -129,7 +131,8 @@ internal class ConversationDispatchSession(
       Log.i(debugLogTag, "$incrementalReuseLabel requestId=$requestId model=${model.name} userTextLen=${preparedIncrementalUserText?.length}")
     } else {
       ServerLlmModelHelper.resetConversation(
-        model,
+        context = context,
+        model = model,
         supportImage = supportImage,
         supportAudio = supportAudio,
         systemInstruction = resolveSystemInstruction(),
@@ -148,6 +151,7 @@ internal class ConversationDispatchSession(
     onError: (message: String) -> Unit,
   ) {
     ServerLlmModelHelper.runInference(
+      context = context,
       model = model,
       input = input,
       resultListener = { partial, done, thought -> onPartial(partial, done, thought) },
@@ -198,9 +202,10 @@ internal class ConversationDispatchSession(
 
   /** Best-effort conversation recovery after a failed request; runs under the inference lock. */
   fun recoverConversation() {
-    restoreOriginalConfigIfLoaded()
+    restoreOriginalConfig()
     ServerLlmModelHelper.resetConversation(
-      model,
+      context = context,
+      model = model,
       supportImage = supportImage,
       supportAudio = supportAudio,
       systemInstruction = resolveSystemInstruction(),
@@ -211,15 +216,11 @@ internal class ConversationDispatchSession(
   }
 
   /**
-   * Restores the model's persisted config after a per-request snapshot override.
-   * Only applied when a loaded model instance exists so a failed init never receives
-   * restored values. Called by recovery and normal-completion hooks.
+   * Restores the config after a request, including when a failed conversation reset
+   * has unloaded the engine. A later model load must start with the original config.
    */
-  fun restoreOriginalConfigIfLoaded() {
-    val snapshot = originalConfig ?: return
-    if (model.instance != null) {
-      model.configValues = snapshot
-    }
+  fun restoreOriginalConfig() {
+    originalConfig?.let { model.configValues = it }
   }
 
   /**

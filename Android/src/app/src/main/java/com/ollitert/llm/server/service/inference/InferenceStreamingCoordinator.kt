@@ -108,6 +108,7 @@ internal class InferenceStreamingCoordinator(
     }
 
     val session = ConversationDispatchSession(
+      context = context,
       debugLogTag = TAG,
       incrementalReuseLabel = "INCREMENTAL_REUSE",
       model = model,
@@ -221,7 +222,7 @@ internal class InferenceStreamingCoordinator(
           channel.trySend(StreamEvent.Error(error))
         },
         onInferenceFinished = {
-          session.restoreOriginalConfigIfLoaded()
+          session.restoreOriginalConfig()
           state.markMetricsCompleted()
         },
         onCaughtThrowable = { t -> emitDebugStackTrace(t, format.sourceTag, model.name) },
