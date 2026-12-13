@@ -67,6 +67,7 @@ import com.ollitert.llm.server.data.allowlist.RepositoryManager
 import com.ollitert.llm.server.data.prefs.SOC
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
+import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.allowlist.ModelFactory
 import com.ollitert.llm.server.data.repository.DefaultModelStorageRepository
 import com.ollitert.llm.server.data.repository.ModelStorageRepository
@@ -1013,6 +1014,40 @@ internal constructor(
       )
     }
 
+  }
+
+  internal fun updateDiscoveredCapabilities(
+    model: Model,
+    capabilities: Set<ModelCapability>,
+    onResult: (Boolean) -> Unit,
+  ) {
+    viewModelScope.launch(mainDispatcher) {
+      val changed = try {
+        val provider = DiscoveredProvider.entries.first { it.sourceId == model.sourceRepositoryId }
+        withContext(ioDispatcher) {
+          discoveredModelsRepository.updateCapabilities(provider, model.name, capabilities)
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Could not update discovered model capabilities", e)
+        onResult(false)
+        return@launch
+      }
+      if (changed) {
+        startModelAllowlistLoad(isManualRetry = false)
+        try {
+          RequestLogStore.addEvent(
+            "Model capabilities updated",
+            modelName = model.name,
+            category = EventCategory.MODEL,
+          )
+        } catch (e: Exception) {
+          Log.w(TAG, "Could not log the saved model capabilities", e)
+        }
+      }
+      onResult(true)
+    }
   }
 
   fun updateImportedModelDefaults(expected: ImportedModel, updatedInfo: ImportedModel) {

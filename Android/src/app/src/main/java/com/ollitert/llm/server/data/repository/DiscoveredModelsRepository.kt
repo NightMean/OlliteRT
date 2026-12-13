@@ -20,6 +20,7 @@ import com.ollitert.llm.server.data.allowlist.DiscoveredModelEntry
 import com.ollitert.llm.server.data.allowlist.DiscoveredModels
 import com.ollitert.llm.server.data.allowlist.DiscoveredProvider
 import com.ollitert.llm.server.data.allowlist.ModelScopeSite
+import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.storage.DiscoveredModelRemoval
 import com.ollitert.llm.server.proto.ImportedModel
 import java.io.File
@@ -51,6 +52,8 @@ internal interface DiscoveredModelsRepository {
     configuration: ImportedModel,
     site: ModelScopeSite = ModelScopeSite.CHINA,
   ): String?
+
+  fun updateCapabilities(provider: DiscoveredProvider, modelName: String, capabilities: Set<ModelCapability>): Boolean
 
   /** The caller must hold the model lock before removing its files and import record. */
   fun remove(provider: DiscoveredProvider, modelName: String, modelDirectory: String, beforeRemoveRecord: () -> Unit): Boolean
@@ -92,6 +95,13 @@ internal class DefaultDiscoveredModelsRepository(
   ): String? = DiscoveredModels(requireDirectory(), provider)
     .addConfiguredFile(repository, path, revision, size, configuration, site)
     ?.also { invalidate(provider) }
+
+  @Synchronized
+  override fun updateCapabilities(
+    provider: DiscoveredProvider, modelName: String, capabilities: Set<ModelCapability>,
+  ): Boolean = DiscoveredModels(requireDirectory(), provider)
+    .updateCapabilities(modelName, capabilities)
+    .also { changed -> if (changed) invalidate(provider) }
 
   @Synchronized
   override fun remove(

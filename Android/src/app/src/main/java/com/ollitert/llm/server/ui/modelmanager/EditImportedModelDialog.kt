@@ -20,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,6 +54,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.ModelCapability
+import com.ollitert.llm.server.data.model.ModelCapability.AUDIO
+import com.ollitert.llm.server.data.model.ModelCapability.SPECULATIVE_DECODING
+import com.ollitert.llm.server.data.model.ModelCapability.THINKING
+import com.ollitert.llm.server.data.model.ModelCapability.TOOLS
+import com.ollitert.llm.server.data.model.ModelCapability.VISION
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.DEFAULT_MAX_TOKEN
 import com.ollitert.llm.server.data.prefs.DEFAULT_TEMPERATURE
@@ -127,11 +135,6 @@ fun EditImportedModelDialog(
         put(ConfigKeys.DEFAULT_TOPK.id, cfg.defaultTopk.toFloat())
         put(ConfigKeys.DEFAULT_TOPP.id, cfg.defaultTopp)
         put(ConfigKeys.DEFAULT_TEMPERATURE.id, cfg.defaultTemperature)
-        put(ConfigKeys.SUPPORT_IMAGE.id, cfg.supportImage)
-        put(ConfigKeys.SUPPORT_AUDIO.id, cfg.supportAudio)
-        put(ConfigKeys.SUPPORT_THINKING.id, cfg.supportThinking)
-        put(ConfigKeys.SUPPORT_TOOLS.id, cfg.supportTools)
-        put(ConfigKeys.SUPPORT_SPECULATIVE_DECODING.id, cfg.supportSpeculativeDecoding)
         if (cfg.compatibleAcceleratorsList.isNotEmpty()) {
           put(ConfigKeys.COMPATIBLE_ACCELERATORS.id, cfg.compatibleAcceleratorsList.joinToString(","))
         }
@@ -141,9 +144,141 @@ fun EditImportedModelDialog(
   val values: SnapshotStateMap<String, Any> = remember {
     mutableStateMapOf<String, Any>().apply { putAll(initialValues) }
   }
+  val capabilities = remember(existingModel) {
+    val config = existingModel.llmConfig
+    buildSet {
+      if (config.supportImage) add(VISION)
+      if (config.supportAudio) add(AUDIO)
+      if (config.supportThinking) add(THINKING)
+      if (config.supportTools) add(TOOLS)
+      if (config.supportSpeculativeDecoding) add(SPECULATIVE_DECODING)
+    }
+  }
+
+  EditModelDefaultsDialog(
+    initialCapabilities = capabilities,
+    isSaving = isSaving,
+    isCurrentlyActive = isCurrentlyActive,
+    note = stringResource(
+      if (isCurrentlyActive) R.string.dialog_edit_model_active_warning
+      else R.string.dialog_edit_model_defaults_note,
+    ),
+    onDismiss = onDismiss,
+    onSave = save@{ selected ->
+      val error = validateName(editedStem)
+      if (error.isNotEmpty()) {
+        nameError = error
+        return@save
+      }
+
+      val newFileName = editedStem + fileExtension
+      val supportedAccelerators = safeConfigValue(
+        values, ConfigKeys.COMPATIBLE_ACCELERATORS, ValueType.STRING, SUPPORTED_ACCELERATORS[0].label
+      ).split(",")
+      val updated = ImportedModel.newBuilder()
+        .setFileName(newFileName)
+        .setFileSize(existingModel.fileSize)
+        .setDisplayName(editedStem)
+        .setLlmConfig(
+          LlmConfig.newBuilder()
+            .addAllCompatibleAccelerators(supportedAccelerators)
+            .setDefaultMaxTokens(safeConfigValue(values, ConfigKeys.DEFAULT_MAX_TOKENS, ValueType.INT, DEFAULT_MAX_TOKEN))
+            .setDefaultTopk(safeConfigValue(values, ConfigKeys.DEFAULT_TOPK, ValueType.INT, DEFAULT_TOPK))
+            .setDefaultTopp(safeConfigValue(values, ConfigKeys.DEFAULT_TOPP, ValueType.FLOAT, DEFAULT_TOPP))
+            .setDefaultTemperature(safeConfigValue(values, ConfigKeys.DEFAULT_TEMPERATURE, ValueType.FLOAT, DEFAULT_TEMPERATURE))
+            .setSupportImage(VISION in selected)
+            .setSupportAudio(AUDIO in selected)
+            .setSupportThinking(THINKING in selected)
+            .setSupportTools(TOOLS in selected)
+            .setSupportSpeculativeDecoding(SPECULATIVE_DECODING in selected)
+            .build(),
+        )
+        .build()
+      isSaving = true
+      onRename(existingModel.fileName, newFileName, editedStem) { renamed ->
+        isSaving = false
+        if (renamed) {
+          val expected = existingModel.toBuilder().setFileName(newFileName).setDisplayName(editedStem).build()
+          onDone(expected, updated)
+        } else {
+          nameError = errorRenameFailed
+        }
+      }
+    },
+  ) {
+    OutlinedTextField(
+      value = editedStem,
+      onValueChange = { newValue ->
+        editedStem = newValue
+        nameError = validateName(newValue)
+      },
+      label = { Text(stringResource(R.string.config_label_name)) },
+      suffix = { Text(fileExtension, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+      isError = nameError.isNotEmpty(),
+      supportingText = if (nameError.isNotEmpty()) {
+        { Text(nameError) }
+      } else null,
+      singleLine = true,
+      enabled = !isCurrentlyActive,
+      modifier = Modifier.fillMaxWidth(),
+    )
+    ConfigEditorsPanel(configs = editConfigs, values = values)
+  }
+}
+
+@Composable
+internal fun EditDiscoveredModelDefaults(
+  model: Model,
+  isCurrentlyActive: Boolean,
+  onDismiss: () -> Unit,
+  onSave: (Set<ModelCapability>, (Boolean) -> Unit) -> Unit,
+) {
+  var isSaving by remember { mutableStateOf(false) }
+  var saveFailed by remember { mutableStateOf(false) }
+  EditModelDefaultsDialog(
+    initialCapabilities = model.capabilities,
+    isSaving = isSaving,
+    isCurrentlyActive = isCurrentlyActive,
+    note = if (isCurrentlyActive) stringResource(R.string.dialog_edit_model_capabilities_reload) else null,
+    saveError = if (saveFailed) stringResource(R.string.dialog_edit_model_capabilities_save_failed) else null,
+    allowUnchangedSave = false,
+    onDismiss = onDismiss,
+    onSave = { capabilities ->
+      isSaving = true
+      saveFailed = false
+      onSave(capabilities) { saved ->
+        isSaving = false
+        saveFailed = !saved
+      }
+    },
+  )
+}
+
+// NPU availability comes from the model's compatible accelerators.
+private val capabilityRows = listOf(
+  VISION to ConfigKeys.SUPPORT_IMAGE,
+  AUDIO to ConfigKeys.SUPPORT_AUDIO,
+  THINKING to ConfigKeys.SUPPORT_THINKING,
+  TOOLS to ConfigKeys.SUPPORT_TOOLS,
+  SPECULATIVE_DECODING to ConfigKeys.SUPPORT_SPECULATIVE_DECODING,
+).chunked(2)
+
+@Composable
+private fun EditModelDefaultsDialog(
+  initialCapabilities: Set<ModelCapability>,
+  isSaving: Boolean,
+  isCurrentlyActive: Boolean,
+  note: String?,
+  onDismiss: () -> Unit,
+  onSave: (Set<ModelCapability>) -> Unit,
+  saveError: String? = null,
+  allowUnchangedSave: Boolean = true,
+  fields: @Composable ColumnScope.() -> Unit = {},
+) {
+  var selected by remember(initialCapabilities) { mutableStateOf(initialCapabilities) }
   val interactionSource = remember { MutableInteractionSource() }
 
-  Dialog(onDismissRequest = onDismiss) {
+  Dialog(onDismissRequest = { if (!isSaving) onDismiss() }) {
     val focusManager = LocalFocusManager.current
     Card(
       modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().clickable(
@@ -162,161 +297,61 @@ fun EditImportedModelDialog(
           modifier = Modifier.padding(bottom = 4.dp),
         )
 
-        if (isCurrentlyActive) {
+        if (note != null) {
           Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Icon(
-              Icons.Rounded.Error,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(18.dp),
-            )
+            if (isCurrentlyActive) {
+              Icon(
+                Icons.Rounded.Error,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+              )
+            }
             Text(
-              stringResource(R.string.dialog_edit_model_active_warning),
+              note,
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-        } else {
-          Text(
-            stringResource(R.string.dialog_edit_model_defaults_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 4.dp),
-          )
         }
 
         Column(
           modifier = Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-          OutlinedTextField(
-            value = editedStem,
-            onValueChange = { newValue ->
-              editedStem = newValue
-              nameError = validateName(newValue)
-            },
-            label = { Text(stringResource(R.string.config_label_name)) },
-            suffix = { Text(fileExtension, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-            isError = nameError.isNotEmpty(),
-            supportingText = if (nameError.isNotEmpty()) {
-              { Text(nameError) }
-            } else null,
-            singleLine = true,
-            enabled = !isCurrentlyActive,
-            modifier = Modifier.fillMaxWidth(),
-          )
-
-          ConfigEditorsPanel(configs = editConfigs, values = values)
-
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-          ) {
-            CompactToggle(
-              label = stringResource(ConfigKeys.SUPPORT_IMAGE.labelResId),
-              checked = values[ConfigKeys.SUPPORT_IMAGE.id] as? Boolean ?: false,
-              onCheckedChange = { values[ConfigKeys.SUPPORT_IMAGE.id] = it },
-              modifier = Modifier.weight(1f),
-            )
-            CompactToggle(
-              label = stringResource(ConfigKeys.SUPPORT_AUDIO.labelResId),
-              checked = values[ConfigKeys.SUPPORT_AUDIO.id] as? Boolean ?: false,
-              onCheckedChange = { values[ConfigKeys.SUPPORT_AUDIO.id] = it },
-              modifier = Modifier.weight(1f),
-            )
+          fields()
+          for (row in capabilityRows) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+              for ((capability, configKey) in row) {
+                CompactToggle(
+                  label = stringResource(configKey.labelResId),
+                  checked = capability in selected,
+                  onCheckedChange = { selected = if (it) selected + capability else selected - capability },
+                  modifier = Modifier.weight(1f),
+                  enabled = !isSaving,
+                )
+              }
+              if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
+            }
           }
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-          ) {
-            CompactToggle(
-              label = stringResource(ConfigKeys.SUPPORT_THINKING.labelResId),
-              checked = values[ConfigKeys.SUPPORT_THINKING.id] as? Boolean ?: false,
-              onCheckedChange = { values[ConfigKeys.SUPPORT_THINKING.id] = it },
-              modifier = Modifier.weight(1f),
-            )
-            CompactToggle(
-              label = stringResource(ConfigKeys.SUPPORT_TOOLS.labelResId),
-              checked = values[ConfigKeys.SUPPORT_TOOLS.id] as? Boolean ?: false,
-              onCheckedChange = { values[ConfigKeys.SUPPORT_TOOLS.id] = it },
-              modifier = Modifier.weight(1f),
-            )
-          }
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-          ) {
-            CompactToggle(
-              label = stringResource(ConfigKeys.SUPPORT_SPECULATIVE_DECODING.labelResId),
-              checked = values[ConfigKeys.SUPPORT_SPECULATIVE_DECODING.id] as? Boolean ?: false,
-              onCheckedChange = { values[ConfigKeys.SUPPORT_SPECULATIVE_DECODING.id] = it },
-              modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.weight(1f))
-          }
+          if (saveError != null) Text(saveError, color = MaterialTheme.colorScheme.error)
         }
 
         Row(
           modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
           horizontalArrangement = Arrangement.End,
         ) {
-          TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+          TextButton(enabled = !isSaving, onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
           Button(
-            onClick = {
-              val error = validateName(editedStem)
-              if (error.isNotEmpty()) {
-                nameError = error
-                return@Button
-              }
-
-              val newFileName = editedStem + fileExtension
-              val supportedAccelerators = safeConfigValue(
-                values, ConfigKeys.COMPATIBLE_ACCELERATORS, ValueType.STRING, SUPPORTED_ACCELERATORS[0].label
-              ).split(",")
-              val defaultMaxTokens = safeConfigValue(values, ConfigKeys.DEFAULT_MAX_TOKENS, ValueType.INT, DEFAULT_MAX_TOKEN)
-              val defaultTopk = safeConfigValue(values, ConfigKeys.DEFAULT_TOPK, ValueType.INT, DEFAULT_TOPK)
-              val defaultTopp = safeConfigValue(values, ConfigKeys.DEFAULT_TOPP, ValueType.FLOAT, DEFAULT_TOPP)
-              val defaultTemperature = safeConfigValue(values, ConfigKeys.DEFAULT_TEMPERATURE, ValueType.FLOAT, DEFAULT_TEMPERATURE)
-              val supportImage = safeConfigValue(values, ConfigKeys.SUPPORT_IMAGE, ValueType.BOOLEAN, false)
-              val supportAudio = safeConfigValue(values, ConfigKeys.SUPPORT_AUDIO, ValueType.BOOLEAN, false)
-              val supportThinking = safeConfigValue(values, ConfigKeys.SUPPORT_THINKING, ValueType.BOOLEAN, false)
-              val supportTools = safeConfigValue(values, ConfigKeys.SUPPORT_TOOLS, ValueType.BOOLEAN, false)
-              val supportSpeculativeDecoding = safeConfigValue(values, ConfigKeys.SUPPORT_SPECULATIVE_DECODING, ValueType.BOOLEAN, false)
-              val updated = ImportedModel.newBuilder()
-                .setFileName(newFileName)
-                .setFileSize(existingModel.fileSize)
-                .setDisplayName(editedStem)
-                .setLlmConfig(
-                  LlmConfig.newBuilder()
-                    .addAllCompatibleAccelerators(supportedAccelerators)
-                    .setDefaultMaxTokens(defaultMaxTokens)
-                    .setDefaultTopk(defaultTopk)
-                    .setDefaultTopp(defaultTopp)
-                    .setDefaultTemperature(defaultTemperature)
-                    .setSupportImage(supportImage)
-                    .setSupportAudio(supportAudio)
-                    .setSupportThinking(supportThinking)
-                    .setSupportTools(supportTools)
-                    .setSupportSpeculativeDecoding(supportSpeculativeDecoding)
-                    .build()
-                )
-                .build()
-              isSaving = true
-              onRename(existingModel.fileName, newFileName, editedStem) { renamed ->
-                isSaving = false
-                if (renamed) {
-                  val expected = existingModel.toBuilder().setFileName(newFileName).setDisplayName(editedStem).build()
-                  onDone(expected, updated)
-                } else {
-                  nameError = errorRenameFailed
-                }
-              }
-            },
-            enabled = !isSaving,
+            onClick = { onSave(selected) },
+            enabled = !isSaving && (allowUnchangedSave || selected != initialCapabilities),
           ) {
             Text(stringResource(R.string.button_save))
           }

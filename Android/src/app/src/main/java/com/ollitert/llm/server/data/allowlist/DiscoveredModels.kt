@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.allowlist
 
+import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
 import com.ollitert.llm.server.proto.ImportedModel
 import java.io.File
@@ -161,6 +162,24 @@ internal class DiscoveredModels(
     val remaining = entries.filterNot { it.allowed.name == modelName }
     if (remaining.size == entries.size) return false
     writeLocked(remaining.map { it.record })
+    true
+  }
+
+  fun updateCapabilities(modelName: String, capabilities: Set<ModelCapability>): Boolean = synchronized(lock) {
+    val entries = readLocked()
+    val index = entries.indexOfFirst { it.allowed.name == modelName }
+    check(index >= 0) { "Discovered model '$modelName' is no longer registered" }
+    val current = entries[index].record
+    // Keep the pinned revision, file identity, and inference defaults from the stored record.
+    val updated = current.copy(
+      vision = ModelCapability.VISION in capabilities,
+      audio = ModelCapability.AUDIO in capabilities,
+      thinking = ModelCapability.THINKING in capabilities,
+      tools = ModelCapability.TOOLS in capabilities,
+      speculativeDecoding = ModelCapability.SPECULATIVE_DECODING in capabilities,
+    )
+    if (updated == current) return false
+    writeLocked(entries.mapIndexed { i, entry -> if (i == index) updated else entry.record })
     true
   }
 

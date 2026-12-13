@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.allowlist
 
+import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.repository.DefaultDiscoveredModelsRepository
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
@@ -168,6 +169,37 @@ class DiscoveredModelsTest {
     assertTrue(firstAllowed.url!!.contains("/nested/model%20file.litertlm"))
     assertEquals("cpu,gpu", firstAllowed.defaultConfig.accelerators)
     assertEquals(true, firstAllowed.llmSupportImage)
+  }
+
+  @Test fun capabilityEditReachesServerCatalogAndPreservesThePinnedDownload() {
+    val directory = temporary.newFolder()
+    val provider = DiscoveredProvider.HUGGING_FACE
+    val original = model().copy(displayName = "Custom name", topK = 42, accelerators = listOf("cpu", "npu"))
+    val other = model("other.litertlm")
+    val store = DiscoveredModels(directory, provider)
+    store.add(original)
+    store.add(other)
+    val registry = DefaultDiscoveredModelsRepository { directory }
+    val before = registry.load(provider).entries.first().allowed
+    val capabilities = setOf(ModelCapability.AUDIO, ModelCapability.THINKING, ModelCapability.TOOLS, ModelCapability.SPECULATIVE_DECODING)
+
+    assertTrue(registry.updateCapabilities(provider, before.name, capabilities))
+    assertFalse(registry.updateCapabilities(provider, before.name, capabilities))
+    assertEquals(mapOf(provider to 1L), registry.revisions.value)
+
+    val entries = ModelCatalogMerger(directory).load().associateBy { it.name }
+    val after = entries.getValue(before.name)
+    assertEquals(before.copy(llmSupportImage = false, llmSupportAudio = true, llmSupportThinking = true,
+      llmSupportTools = true, llmSupportSpeculativeDecoding = true), after)
+    assertEquals(capabilities + ModelCapability.NPU, after.toModel(soc = "test-soc").capabilities)
+    assertEquals(other.toAllowedModel(), entries.getValue(other.toAllowedModel().name))
+
+    assertTrue(registry.remove(provider, before.name, "model-files") {})
+    assertThrows(IllegalStateException::class.java) {
+      registry.updateCapabilities(provider, before.name, capabilities)
+    }
+    assertEquals(mapOf(provider to 2L), registry.revisions.value)
+    assertEquals(listOf(other), store.read())
   }
 
   @Test fun selectedSettingsSurviveStorageAndReachCatalog() {

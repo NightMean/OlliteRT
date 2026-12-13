@@ -120,6 +120,7 @@ internal fun CompactToggle(
   checked: Boolean,
   onCheckedChange: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
+  enabled: Boolean = true,
 ) {
   Row(
     modifier = modifier,
@@ -127,6 +128,6 @@ internal fun CompactToggle(
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
     Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-    Switch(checked = checked, onCheckedChange = onCheckedChange)
+    Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
   }
 }

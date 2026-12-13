@@ -33,7 +33,7 @@
 **No cloud. No API keys. No subscriptions. Just your phone.**
 
 ## Features
-- **Multi-model Support** — Browse and download models from Hugging Face or ModelScope, import local `.litertlm` files, or add custom model sources via JSON file or URL
+- **Multi-model Support** — Browse and download models from Hugging Face or ModelScope, import local `.litertlm` files, or add custom model sources via JSON file or URL. Use the pencil in Inference Settings to edit the capabilities of a downloaded model from Hugging Face or ModelScope.
 - **Multimodal & Reasoning** — Vision, audio, thinking, streaming support, and tool calling (experimental) for capable models
 - **Benchmark Built-in** — Test and compare models on your device to find the best fit for your hardware
 - **Activity Logs** — Detailed request/response logs with search, filtering, and JSON highlighting

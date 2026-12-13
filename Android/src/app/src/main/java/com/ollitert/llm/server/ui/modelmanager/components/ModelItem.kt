@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.ui.modelmanager.EditDiscoveredModelDefaults
 import com.ollitert.llm.server.ui.modelmanager.EditImportedModelDialog
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
@@ -109,7 +110,8 @@ fun ModelItem(
   val isModelError = serverStatus == ServerStatus.ERROR && activeModelName == model.name
   val isActiveModel = isServerRunning && activeModelName == model.name
 
-  val showRemove = !isIncompatible && isDiscoveredSource(model.sourceRepositoryId) &&
+  val isDiscovered = isDiscoveredSource(model.sourceRepositoryId)
+  val showRemove = !isIncompatible && isDiscovered &&
     downloadStatus?.status == ModelDownloadStatusType.NOT_DOWNLOADED && !isActiveModel && !isModelLoading
   val showDelete = !isIncompatible && model.localFileRelativeDirPathOverride.isEmpty() &&
     downloadStatus?.status == ModelDownloadStatusType.SUCCEEDED && showDeleteButton
@@ -272,6 +274,23 @@ fun ModelItem(
     }
   }
 
+  if (showEditDefaults && isDiscovered) {
+    EditDiscoveredModelDefaults(
+      model = model,
+      isCurrentlyActive = activeModelName == model.name && serverStatus != ServerStatus.STOPPED,
+      onDismiss = { showEditDefaults = false },
+      onSave = { capabilities, onResult ->
+        modelManagerViewModel.updateDiscoveredCapabilities(model, capabilities) { saved ->
+          onResult(saved)
+          if (saved) {
+            showEditDefaults = false
+            showInferenceSettings = false
+          }
+        }
+      },
+    )
+  }
+
   // Inference Settings bottom sheet
   if (showInferenceSettings) {
     val context = LocalContext.current
@@ -285,7 +304,7 @@ fun ModelItem(
       customPromptsEnabled = modelManagerViewModel.isCustomPromptsEnabled(),
       initialSystemPrompt = modelManagerViewModel.getSystemPrompt(model.prefsKey),
       onDismiss = { showInferenceSettings = false },
-      onEditDefaults = if (model.imported) {
+      onEditDefaults = if (model.imported || isDiscovered) {
         { showEditDefaults = true }
       } else null,
       onApply = { newConfigValues, systemPrompt, isReset ->
