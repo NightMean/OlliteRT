@@ -41,6 +41,7 @@ import com.ollitert.llm.server.R
 import com.ollitert.llm.server.ui.common.MarkdownText
 import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
 import com.ollitert.llm.server.ui.common.SMALL_BUTTON_CONTENT_PADDING
+import com.ollitert.llm.server.ui.theme.destructiveButtonColors
 
 @Composable
 internal fun BenchmarkDeleteConfirmDialog(
@@ -54,6 +55,7 @@ internal fun BenchmarkDeleteConfirmDialog(
     confirmButton = {
       Button(
         onClick = onConfirm,
+        colors = destructiveButtonColors(),
         contentPadding = SMALL_BUTTON_CONTENT_PADDING,
       ) {
         Text(stringResource(R.string.delete))

@@ -118,6 +118,7 @@ internal fun ClearActiveLogsDialog(
             viewModel.clearAllFilters()
             viewModel.setShowClearActiveDialog(false)
           },
+          colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {
           Text(stringResource(R.string.logs_dialog_clear_active_clear))
         }

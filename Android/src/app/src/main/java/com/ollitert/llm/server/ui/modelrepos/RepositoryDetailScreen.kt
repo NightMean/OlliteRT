@@ -40,7 +40,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -64,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.ui.theme.destructiveButtonColors
 import com.ollitert.llm.server.common.humanReadableSize
 import com.ollitert.llm.server.ui.common.MarkdownText
 import com.ollitert.llm.server.ui.common.SCREEN_CONTENT_MAX_WIDTH
@@ -212,9 +212,7 @@ fun RepositoryDetailScreen(
               },
               modifier = Modifier.fillMaxWidth(),
               shape = RoundedCornerShape(50),
-              colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.error,
-              ),
+              colors = destructiveButtonColors(),
             ) {
               Icon(
                 imageVector = Icons.Outlined.Delete,
@@ -314,15 +312,18 @@ fun RepositoryDetailScreen(
         Text(stringResource(R.string.repo_delete_downloading_message, downloadingBlockModelNames.size))
       },
       confirmButton = {
-        TextButton(onClick = {
-          for (name in downloadingBlockModelNames) {
-            onCancelDownload(name)
-          }
-          viewModel.deleteRepo(repo.id)
-          downloadingBlockModelNames = emptyList()
-          onBackClick(true)
-        }) {
-          Text(stringResource(R.string.repo_delete_downloading_cancel_and_delete), color = MaterialTheme.colorScheme.error)
+        Button(
+          onClick = {
+            for (name in downloadingBlockModelNames) {
+              onCancelDownload(name)
+            }
+            viewModel.deleteRepo(repo.id)
+            downloadingBlockModelNames = emptyList()
+            onBackClick(true)
+          },
+          colors = destructiveButtonColors(),
+        ) {
+          Text(stringResource(R.string.repo_delete_downloading_cancel_and_delete))
         }
       },
       dismissButton = {
@@ -340,12 +341,15 @@ fun RepositoryDetailScreen(
       title = { Text(stringResource(R.string.repo_delete_title)) },
       text = { Text(stringResource(R.string.repo_delete_message, repo.name.ifEmpty { repo.url })) },
       confirmButton = {
-        TextButton(onClick = {
-          viewModel.deleteRepo(repo.id)
-          showDeleteDialog = false
-          onBackClick(true)
-        }) {
-          Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error)
+        Button(
+          onClick = {
+            viewModel.deleteRepo(repo.id)
+            showDeleteDialog = false
+            onBackClick(true)
+          },
+          colors = destructiveButtonColors(),
+        ) {
+          Text(stringResource(R.string.remove))
         }
       },
       dismissButton = {

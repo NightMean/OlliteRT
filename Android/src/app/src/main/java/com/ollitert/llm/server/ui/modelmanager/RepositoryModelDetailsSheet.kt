@@ -274,9 +274,9 @@ private fun RepositoryFileRow(
         if (imported != null) Text(stringResource(if (imported.status == ModelDownloadStatusType.SUCCEEDED) R.string.repository_already_downloaded else R.string.repository_already_imported), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
       if (imported != null) {
-        val tint = if (imported.status == ModelDownloadStatusType.SUCCEEDED || imported.status == ModelDownloadStatusType.PARTIALLY_DOWNLOADED) OlliteRTDeleteRed else OlliteRTPrimary
         TooltipIconButton(icon = Icons.Outlined.Delete, tooltip = stringResource(R.string.model_tooltip_delete),
-          modifier = Modifier.padding(end = 8.dp), tint = tint, backgroundColor = tint.copy(alpha = 0.12f),
+          modifier = Modifier.padding(end = 8.dp),
+          tint = OlliteRTDeleteRed, backgroundColor = OlliteRTDeleteRed.copy(alpha = 0.12f),
           enabled = !loading && imported.model != null && canInspectDiscoveredRemoval(imported.status),
           onClick = { onDelete(imported) })
       }

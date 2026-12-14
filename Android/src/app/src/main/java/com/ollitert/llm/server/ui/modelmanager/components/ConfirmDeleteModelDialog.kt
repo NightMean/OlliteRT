@@ -20,8 +20,6 @@ package com.ollitert.llm.server.ui.modelmanager.components
 import android.widget.Toast
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +34,7 @@ import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
+import com.ollitert.llm.server.ui.theme.destructiveButtonColors
 
 /** Composable function to display a confirmation dialog for deleting a model. */
 @Composable
@@ -46,7 +45,12 @@ fun ConfirmDeleteModelDialog(model: Model, onConfirm: () -> Unit, onDismiss: () 
     text = {
       Text(stringResource(R.string.confirm_delete_model_dialog_content, model.name))
     },
-    confirmButton = { Button(onClick = onConfirm) { Text(stringResource(R.string.ok)) } },
+    confirmButton = {
+      Button(
+        onClick = onConfirm,
+        colors = destructiveButtonColors(),
+      ) { Text(stringResource(R.string.delete)) }
+    },
     dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
   )
 }
@@ -84,7 +88,7 @@ internal fun DiscoveredModelRemovalDialog(model: Model, manager: ModelManagerVie
             if (!removed) Toast.makeText(context, failed, Toast.LENGTH_LONG).show()
           }
         },
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+        colors = destructiveButtonColors(),
       ) { Text(stringResource(R.string.model_tooltip_delete)) }
     },
     dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },

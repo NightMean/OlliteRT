@@ -68,6 +68,7 @@ import com.ollitert.llm.server.ui.common.TooltipIconButton
 import com.ollitert.llm.server.ui.common.formatModelError
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.modelmanager.InferenceSettingsSheet
+import com.ollitert.llm.server.ui.theme.OlliteRTDeleteRed
 import com.ollitert.llm.server.ui.theme.customColors
 import com.ollitert.llm.server.service.queueReloadAfterLoad
 import com.ollitert.llm.server.service.reload
@@ -213,6 +214,8 @@ fun ModelItem(
           icon = Icons.Outlined.Delete,
           tooltip = stringResource(R.string.hf_remove_model),
           onClick = { showRemoveDiscovered = true },
+          tint = OlliteRTDeleteRed,
+          backgroundColor = OlliteRTDeleteRed.copy(alpha = 0.12f),
         )
       }
       if (!isIncompatible && model.localFileRelativeDirPathOverride.isEmpty()) {

@@ -31,6 +31,7 @@ import com.ollitert.llm.server.data.prefs.configThinkingEnabled
 import com.ollitert.llm.server.data.prefs.configTopK
 import com.ollitert.llm.server.data.prefs.configTopP
 import com.ollitert.llm.server.data.prefs.maxTokensInt
+import com.ollitert.llm.server.ui.theme.destructiveButtonColors
 
 @Composable
 internal fun InferenceResetConfirmDialog(
@@ -55,7 +56,7 @@ internal fun InferenceResetConfirmDialog(
     title = { Text(stringResource(R.string.dialog_reset_inference_title)) },
     text = { Text(stringResource(R.string.dialog_reset_inference_body)) },
     confirmButton = {
-      Button(onClick = {
+      Button(colors = destructiveButtonColors(), onClick = {
         val defTemp = defaults.configTemperature() ?: 1.0f
         val defMaxTokens = defaults.maxTokensInt() ?: 1024
         val defTopK = defaults.configTopK() ?: 40

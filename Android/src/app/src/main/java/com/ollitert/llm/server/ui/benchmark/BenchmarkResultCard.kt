@@ -277,6 +277,7 @@ internal fun BenchmarkResultCard(
       ) {
         OutlinedButton(
           onClick = onDelete,
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
           contentPadding = SMALL_BUTTON_CONTENT_PADDING,
         ) {
           Row(

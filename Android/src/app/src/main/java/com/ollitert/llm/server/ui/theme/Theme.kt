@@ -18,6 +18,8 @@
 package com.ollitert.llm.server.ui.theme
 
 import android.app.Activity
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -88,6 +90,12 @@ val LocalCustomColors = staticCompositionLocalOf { CustomColors() }
 
 val MaterialTheme.customColors: CustomColors
   @Composable @ReadOnlyComposable get() = LocalCustomColors.current
+
+@Composable
+internal fun destructiveButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
+  containerColor = MaterialTheme.colorScheme.error,
+  contentColor = MaterialTheme.colorScheme.onError,
+)
 
 @Composable
 fun OlliteRTTheme(content: @Composable () -> Unit) {
