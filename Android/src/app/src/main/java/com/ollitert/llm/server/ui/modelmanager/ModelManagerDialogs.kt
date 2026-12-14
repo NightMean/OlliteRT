@@ -175,67 +175,69 @@ fun ModelManagerDialogs(
         style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.padding(vertical = 4.dp, horizontal = 16.dp),
       )
-      BottomSheetActionRow(
-        iconRes = R.drawable.hugging_face_logo,
-        labelRes = R.string.hf_explore_title,
-        contentDescriptionRes = R.string.hf_explore_title,
-        onClick = {
-          state.showImportModelSheet = false
-          onExploreHuggingFace()
-        },
-      )
-      BottomSheetActionRow(
-        iconRes = R.drawable.modelscope_logo,
-        labelRes = R.string.modelscope_explore_title,
-        contentDescriptionRes = R.string.modelscope_explore_title,
-        onClick = {
-          state.showImportModelSheet = false
-          onExploreModelScope()
-        },
-      )
-      BottomSheetActionRow(
-        icon = Icons.AutoMirrored.Outlined.NoteAdd,
-        labelRes = R.string.label_import_from_local_file,
-        contentDescriptionRes = R.string.cd_import_model_from_local_file_button,
-        onClick = {
-          scope.launch {
-            delay(200)
+      Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        BottomSheetActionRow(
+          iconRes = R.drawable.hugging_face_logo,
+          labelRes = R.string.hf_explore_title,
+          contentDescriptionRes = R.string.hf_explore_title,
+          onClick = {
             state.showImportModelSheet = false
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-              addCategory(Intent.CATEGORY_OPENABLE)
-              type = "*/*"
-              putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
-            }
-            filePickerLauncher.launch(intent)
-          }
-        },
-      )
-      BottomSheetActionRow(
-        icon = Icons.Outlined.Dns,
-        labelRes = R.string.label_import_from_model_list,
-        contentDescriptionRes = R.string.cd_import_model_list_button,
-        onClick = {
-          scope.launch {
-            delay(200)
+            onExploreHuggingFace()
+          },
+        )
+        BottomSheetActionRow(
+          iconRes = R.drawable.modelscope_logo,
+          labelRes = R.string.modelscope_explore_title,
+          contentDescriptionRes = R.string.modelscope_explore_title,
+          onClick = {
             state.showImportModelSheet = false
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-              addCategory(Intent.CATEGORY_OPENABLE)
-              type = "application/json"
-              putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+            onExploreModelScope()
+          },
+        )
+        BottomSheetActionRow(
+          icon = Icons.AutoMirrored.Outlined.NoteAdd,
+          labelRes = R.string.label_import_from_local_file,
+          contentDescriptionRes = R.string.cd_import_model_from_local_file_button,
+          onClick = {
+            scope.launch {
+              delay(200)
+              state.showImportModelSheet = false
+              val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+              }
+              filePickerLauncher.launch(intent)
             }
-            modelListPickerLauncher.launch(intent)
-          }
-        },
-      )
-      BottomSheetActionRow(
-        icon = Icons.Outlined.Link,
-        labelRes = R.string.label_import_from_url,
-        contentDescriptionRes = R.string.cd_import_model_list_url_button,
-        onClick = {
-          state.showImportModelSheet = false
-          state.showImportUrlDialog = true
-        },
-      )
+          },
+        )
+        BottomSheetActionRow(
+          icon = Icons.Outlined.Dns,
+          labelRes = R.string.label_import_from_model_list,
+          contentDescriptionRes = R.string.cd_import_model_list_button,
+          onClick = {
+            scope.launch {
+              delay(200)
+              state.showImportModelSheet = false
+              val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+              }
+              modelListPickerLauncher.launch(intent)
+            }
+          },
+        )
+        BottomSheetActionRow(
+          icon = Icons.Outlined.Link,
+          labelRes = R.string.label_import_from_url,
+          contentDescriptionRes = R.string.cd_import_model_list_url_button,
+          onClick = {
+            state.showImportModelSheet = false
+            state.showImportUrlDialog = true
+          },
+        )
+      }
     }
   }
 

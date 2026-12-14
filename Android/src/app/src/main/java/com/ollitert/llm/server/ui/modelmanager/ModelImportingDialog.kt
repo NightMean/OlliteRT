@@ -66,7 +66,10 @@ internal fun ModelImportingDialog(
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
         Text(
-          stringResource(R.string.dialog_import_model_title),
+          stringResource(
+            if (state is LocalModelImportState.Copying) R.string.dialog_importing_model_title
+            else R.string.dialog_import_model_title,
+          ),
           style = MaterialTheme.typography.titleLarge,
           modifier = Modifier.padding(bottom = 8.dp),
         )

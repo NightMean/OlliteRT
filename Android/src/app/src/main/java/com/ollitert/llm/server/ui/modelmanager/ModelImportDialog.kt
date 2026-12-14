@@ -180,32 +180,32 @@ internal fun ModelImportSettingsDialog(
           modifier = Modifier.padding(bottom = 8.dp),
         )
 
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(OlliteRTPrimary)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.Info,
-            contentDescription = null,
-            tint = OlliteRTOnPrimary,
-            modifier = Modifier.size(18.dp),
-          )
-          Text(
-            text = stringResource(R.string.import_defaults_disclaimer),
-            style = MaterialTheme.typography.bodySmall,
-            color = OlliteRTOnPrimary,
-          )
-        }
-
         Column(
           modifier = Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .background(OlliteRTPrimary)
+              .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Info,
+              contentDescription = null,
+              tint = OlliteRTOnPrimary,
+              modifier = Modifier.size(18.dp),
+            )
+            Text(
+              text = stringResource(R.string.import_defaults_disclaimer),
+              style = MaterialTheme.typography.bodySmall,
+              color = OlliteRTOnPrimary,
+            )
+          }
+
           if (remote) {
             Text(stringResource(R.string.hf_import_npu_settings_note), style = MaterialTheme.typography.bodySmall)
           }
