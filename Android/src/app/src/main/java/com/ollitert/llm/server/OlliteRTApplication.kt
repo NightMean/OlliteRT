@@ -17,6 +17,10 @@
 
 package com.ollitert.llm.server
 
+import com.ollitert.llm.server.data.prefs.isThermalLimitedSensorsAllowed
+import com.ollitert.llm.server.data.prefs.isThermalProtectionEnabled
+import com.ollitert.llm.server.service.thermal.AndroidThermalSensors
+import com.ollitert.llm.server.service.thermal.ThermalGuard
 import com.ollitert.llm.server.common.ServerMetrics
 import android.app.Application
 import android.app.Activity
@@ -135,6 +139,13 @@ class OlliteRTApplication : Application(), Configuration.Provider, SingletonImag
 
   override fun onCreate() {
     super.onCreate()
+
+    val thermalSensors = AndroidThermalSensors(this)
+    ThermalGuard.install(
+      read = thermalSensors::read,
+      enabled = { ServerPrefs.isThermalProtectionEnabled(this) },
+      limitedAllowed = { ServerPrefs.isThermalLimitedSensorsAllowed(this) },
+    )
 
     val floatingMonitorEntryPoint = EntryPointAccessors.fromApplication(this, FloatingMonitorEntryPoint::class.java)
     registerActivityLifecycleCallbacks(ForegroundLifecycleCallbacks(floatingMonitorEntryPoint.lifecycleProvider()))
