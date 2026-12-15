@@ -1318,4 +1318,11 @@
     <string name="provider_token_test_description">Test %1$s</string>
     <string name="provider_token_rate_limited">Too many requests. Try again later.</string>
     <string name="provider_token_unavailable">Could not test the token. Try again later.</string>
+
+  <!-- Added by the zh-rCN translation work: duration unit labels for the settings
+       dropdowns. Stored preference values stay "seconds"/"minutes"/"hours"/"days". -->
+  <string name="unit_seconds">seconds</string>
+  <string name="unit_minutes">minutes</string>
+  <string name="unit_hours">hours</string>
+  <string name="unit_days">days</string>
 </resources>
