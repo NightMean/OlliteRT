@@ -95,7 +95,8 @@ class AllowlistRefreshWorker @AssistedInject constructor(
             allUpdatableModels.add(UpdatableInfo(
               name = model.name,
               displayName = model.displayName.ifEmpty { model.name },
-              latestVersion = allowedModel.commitHash,
+              // Same value as the update dialog stores on Ignore. A chip-specific file has its own hash.
+              latestVersion = model.latestModelFile?.commitHash ?: model.version,
             ))
           } else {
             nonUpdatableDownloaded.add(model.name)
