@@ -17,7 +17,6 @@
 
 package com.ollitert.llm.server.ui.navigation
 
-import android.util.Log
 import android.widget.Toast
 import com.ollitert.llm.server.R
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -76,7 +75,6 @@ import com.ollitert.llm.server.ui.settings.ProviderTokensScreen
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
 import com.ollitert.llm.server.ui.server.StatusScreen
 
-private const val TAG = "OlliteRT.Nav"
 private const val TRANSITION_DURATION_MS = 350
 
 private fun enterTween(): FiniteAnimationSpec<IntOffset> =
@@ -119,6 +117,8 @@ fun OlliteRTNavHost(
   modifier: Modifier = Modifier,
   startDestination: OlliteRTRoute = OlliteRTRoute.Models,
   onSetTopBarTrailingContent: ((@Composable () -> Unit)?) -> Unit = {},
+  showModelsRequested: Boolean = false,
+  onModelsShown: () -> Unit = {},
 ) {
   val lifecycleOwner = LocalLifecycleOwner.current
   val context = LocalContext.current
@@ -462,15 +462,11 @@ fun OlliteRTNavHost(
     }
   }
 
-  // Handle incoming deep links. Must run as a side effect, not in composition —
-  // the composable body can execute many times per frame batch.
-  val activity = androidx.activity.compose.LocalActivity.current
-  LaunchedEffect(activity) {
-    val data = activity?.intent?.data ?: return@LaunchedEffect
-    activity.intent.data = null
-    Log.d(TAG, "deep link: $data")
-    if (data.toString() == "com.ollitert.llm.server://global_model_manager") {
+  // Must run after NavHost sets the graph, and not in composition, which can run many times.
+  LaunchedEffect(showModelsRequested) {
+    if (showModelsRequested) {
       navController.navigate(OlliteRTRoute.Models) { launchSingleTop = true }
+      onModelsShown()
     }
   }
 }

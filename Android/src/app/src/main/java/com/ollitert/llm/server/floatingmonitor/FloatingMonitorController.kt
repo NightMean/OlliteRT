@@ -25,6 +25,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
+import com.ollitert.llm.server.MainActivity
 import com.ollitert.llm.server.OlliteRTLifecycleProvider
 import com.ollitert.llm.server.common.FloatingInferenceSettings
 import com.ollitert.llm.server.common.FloatingMonitorBounds
@@ -177,10 +178,8 @@ class FloatingMonitorController @Inject constructor(
   }
 
   private fun openApp() {
-    val launchIntent = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName) ?: return
-    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     try {
-      appContext.startActivity(launchIntent)
+      appContext.startActivity(MainActivity.openIntent(appContext).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
     } catch (e: RuntimeException) {
       Log.w(TAG, "Unable to open app from floating monitor", e)
     }

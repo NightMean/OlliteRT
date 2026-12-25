@@ -23,7 +23,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -48,31 +47,25 @@ class DownloadCompletionNotifierTest(
   private val runtimePermissionRequired: Boolean,
 ) {
   private val context = mockk<Context>()
-  private val packageManager = mockk<PackageManager>()
   private val manager = mockk<NotificationManagerCompat>(relaxUnitFun = true)
   private val lifecycleProvider = mockk<OlliteRTLifecycleProvider>()
   private val notifier = DownloadCompletionNotifier(context, lifecycleProvider)
   private val notification = mockk<Notification>()
-  private val packageName = "com.ollitert.llm.server"
   private val modelName = "Test Model"
 
   @Before
   fun setUp() {
-    mockkStatic(NotificationManagerCompat::class, ContextCompat::class, PendingIntent::class, Uri::class)
+    mockkStatic(NotificationManagerCompat::class, ContextCompat::class, PendingIntent::class)
     mockkConstructor(NotificationCompat.Builder::class)
     every { lifecycleProvider.isAppInForeground } returns false
     every { NotificationManagerCompat.from(context) } returns manager
     every { context.getSystemService(Context.NOTIFICATION_SERVICE) } returns mockk<NotificationManager>()
-    every { context.packageManager } returns packageManager
-    every { context.packageName } returns packageName
-    every { packageManager.getLaunchIntentForPackage(packageName) } returns mockk<Intent>()
     every { context.getString(R.string.notif_channel_download_name) } returns "Downloads"
     every { context.getString(R.string.notification_title_success) } returns "Downloaded"
     every { context.getString(R.string.notification_content_success, modelName) } returns "Model downloaded"
     every { context.getString(R.string.notification_title_fail) } returns "Download failed"
     every { context.getString(R.string.notification_content_fail, modelName) } returns "Model download failed"
     every { PendingIntent.getActivity(context, any(), any<Intent>(), any()) } returns mockk()
-    every { Uri.parse(any()) } returns mockk()
     every { anyConstructed<NotificationCompat.Builder>().build() } returns notification
     setPermission(PackageManager.PERMISSION_DENIED)
   }
@@ -80,7 +73,7 @@ class DownloadCompletionNotifierTest(
   @After
   fun tearDown() {
     unmockkConstructor(NotificationCompat.Builder::class)
-    unmockkStatic(NotificationManagerCompat::class, ContextCompat::class, PendingIntent::class, Uri::class)
+    unmockkStatic(NotificationManagerCompat::class, ContextCompat::class, PendingIntent::class)
   }
 
   @Test

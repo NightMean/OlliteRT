@@ -28,7 +28,7 @@ import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.net.toUri
+import com.ollitert.llm.server.MainActivity
 import com.ollitert.llm.server.OlliteRTLifecycleProvider
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.supportsRuntimeNotificationPermission
@@ -37,6 +37,8 @@ import javax.inject.Inject
 
 private const val CHANNEL_ID = "download_notification"
 private const val NOTIFICATION_ID = 1
+// Android ignores extras when it compares intents, so a shared code would mix up two notifications.
+private const val REQUEST_CODE = 104
 private const val TAG = "OlliteRT.Download"
 
 internal class DownloadCompletionNotifier @Inject constructor(
@@ -58,15 +60,12 @@ internal class DownloadCompletionNotifier @Inject constructor(
       )
       val manager = NotificationManagerCompat.from(context)
       manager.createNotificationChannel(channel)
-      val intent = if (succeeded) {
-        Intent(Intent.ACTION_VIEW, "com.ollitert.llm.server://global_model_manager".toUri())
-          .apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
-      } else {
-        context.packageManager.getLaunchIntentForPackage(context.packageName)
-          ?: Intent(context, context.javaClass)
+      val intent = MainActivity.openIntent(context).apply {
+        putExtra(MainActivity.EXTRA_SHOW_MODELS, succeeded)
+        addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
       }
       val pendingIntent = PendingIntent.getActivity(
-        context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        context, REQUEST_CODE, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
       val title = if (succeeded) R.string.notification_title_success else R.string.notification_title_fail
       val text = if (succeeded) R.string.notification_content_success else R.string.notification_content_fail

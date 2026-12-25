@@ -21,7 +21,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Environment
 import android.os.StatFs
@@ -554,10 +553,7 @@ class DownloadWorker @AssistedInject internal constructor(
     }
     val content = applicationContext.getString(R.string.download_notif_progress, progress)
 
-    val intent =
-      Intent(applicationContext, MainActivity::class.java).apply {
-        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-      }
+    val intent = MainActivity.openIntent(applicationContext)
     val pendingIntent =
       PendingIntent.getActivity(
         applicationContext,

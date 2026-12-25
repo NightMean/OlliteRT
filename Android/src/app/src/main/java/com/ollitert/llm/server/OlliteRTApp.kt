@@ -71,6 +71,8 @@ fun OlliteRTApp(
   serverViewModel: ServerViewModel,
   modelUpdateDialogName: String? = null,
   onDismissModelUpdateDialog: () -> Unit = {},
+  showModelsRequested: Boolean = false,
+  onModelsShown: () -> Unit = {},
   navController: NavHostController = rememberNavController(),
 ) {
   val backStackEntry by navController.currentBackStackEntryAsState()
@@ -391,6 +393,8 @@ fun OlliteRTApp(
         modifier = if (isHuggingFaceExplore) Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
           else Modifier.padding(innerPadding),
         onSetTopBarTrailingContent = { topBarTrailingContent = it },
+        showModelsRequested = showModelsRequested,
+        onModelsShown = onModelsShown,
       )
   }
 }

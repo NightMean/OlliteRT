@@ -75,11 +75,8 @@ class ServerNotificationManager(private val context: Context) {
 
   /** Starts the foreground service with a minimal placeholder notification to meet the Android 10s deadline. */
   fun startForegroundPlaceholder(service: Service) {
-    val placeholderIntent = Intent(context, MainActivity::class.java).apply {
-      addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    }
     val placeholderContentIntent = PendingIntent.getActivity(
-      context, 0, placeholderIntent, PendingIntent.FLAG_IMMUTABLE,
+      context, 0, MainActivity.openIntent(context), PendingIntent.FLAG_IMMUTABLE,
     )
     val placeholderNotification = NotificationHelper.build(
       context = context,
@@ -107,7 +104,7 @@ class ServerNotificationManager(private val context: Context) {
   ): LoadNotificationState {
     val contentIntent = PendingIntent.getActivity(
       context, 0,
-      Intent(context, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP },
+      MainActivity.openIntent(context),
       PendingIntent.FLAG_IMMUTABLE,
     )
     val stopIntent = PendingIntent.getService(
@@ -228,7 +225,7 @@ class ServerNotificationManager(private val context: Context) {
       )
       val openIntent = PendingIntent.getActivity(
         context, 0,
-        Intent(context, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP },
+        MainActivity.openIntent(context),
         PendingIntent.FLAG_IMMUTABLE,
       )
       val text = if (corrupted.size == 1)

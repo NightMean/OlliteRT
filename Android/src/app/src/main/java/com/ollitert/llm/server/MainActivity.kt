@@ -18,6 +18,7 @@
 package com.ollitert.llm.server
 
 import android.animation.ObjectAnimator
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -69,6 +70,9 @@ class MainActivity : AppCompatActivity() {
   var modelUpdateDialogName: String? by mutableStateOf(null)
     private set
 
+  /** Set by a notification. Stays set until the app content is ready to show the Models screen. */
+  private var showModelsRequested by mutableStateOf(false)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     val splashScreen = installSplashScreen()
     super.onCreate(savedInstanceState)
@@ -86,6 +90,8 @@ class MainActivity : AppCompatActivity() {
               serverViewModel = serverViewModel,
               modelUpdateDialogName = modelUpdateDialogName,
               onDismissModelUpdateDialog = { modelUpdateDialogName = null },
+              showModelsRequested = showModelsRequested,
+              onModelsShown = { showModelsRequested = false },
             )
 
             // Fade out a "mask" that has the same color as the background of the splash screen
@@ -169,18 +175,39 @@ class MainActivity : AppCompatActivity() {
       window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    handleModelUpdateIntent(intent)
+    // A restored or reopened activity gets its first intent again, which was handled before.
+    val isFromRecents = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+    if (savedInstanceState == null && !isFromRecents) handleNotificationIntent(intent)
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    handleModelUpdateIntent(intent)
+    handleNotificationIntent(intent)
   }
 
-  private fun handleModelUpdateIntent(intent: Intent?) {
+  private fun handleNotificationIntent(intent: Intent?) {
+    if (intent?.getBooleanExtra(EXTRA_SHOW_MODELS, false) == true) showModelsRequested = true
     val modelName = intent?.getStringExtra(AllowlistRefreshWorker.EXTRA_MODEL_UPDATE_NAME)
     if (modelName != null) {
       modelUpdateDialogName = modelName
+    }
+  }
+
+  companion object {
+    /** Asks the app to show the Models screen. */
+    const val EXTRA_SHOW_MODELS = "show_models"
+
+    /**
+     * Opens the app from outside it, for example from a notification.
+     *
+     * The intent must match the one of the app icon. If it does not, Android opens a second
+     * MainActivity on top of the first. Add [Intent.FLAG_ACTIVITY_CLEAR_TOP] when the intent has
+     * extras. Without it, Android only brings a running app to the front and drops the extras.
+     */
+    fun openIntent(context: Context): Intent = Intent(context, MainActivity::class.java).apply {
+      action = Intent.ACTION_MAIN
+      addCategory(Intent.CATEGORY_LAUNCHER)
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK
     }
   }
 }

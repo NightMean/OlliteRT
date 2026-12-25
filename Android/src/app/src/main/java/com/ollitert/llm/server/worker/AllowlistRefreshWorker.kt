@@ -143,9 +143,9 @@ class AllowlistRefreshWorker @AssistedInject constructor(
   }
 
   private fun postModelUpdateNotification(context: Context, modelName: String, displayName: String) {
-    val tapIntent = Intent(context, MainActivity::class.java).apply {
+    val tapIntent = MainActivity.openIntent(context).apply {
       putExtra(EXTRA_MODEL_UPDATE_NAME, modelName)
-      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
     val pendingIntent = PendingIntent.getActivity(
       context,
