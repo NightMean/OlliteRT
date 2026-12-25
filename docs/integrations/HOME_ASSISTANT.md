@@ -120,10 +120,10 @@ Use `GET` to read the current configuration. For compatibility, `POST` with an e
 
 | Field | Type | Description |
 |:------|:-----|:------------|
-| `temperature` | number | Sampling temperature (0.0 - 2.0) |
-| `max_tokens` | integer | Context size of the model (prompt and answer together). A new value applies after a reload |
-| `top_k` | integer | Top-k sampling |
-| `top_p` | number | Nucleus sampling threshold |
+| `temperature` | number | Sampling temperature (0.0 - 2.0). You cannot set it for NPU models |
+| `max_tokens` | integer | Context size of the model (prompt and answer together). A new value applies after a reload. You cannot change it for NPU models |
+| `top_k` | integer | Top-k sampling. You cannot set it for NPU models |
+| `top_p` | number | Nucleus sampling threshold. You cannot set it for NPU models |
 | `default_seed` | integer or `null` | Global non-negative seed override; `null` clears it. Overrides request-level seeds and applies without a model restart |
 | `accelerator` | string | Active model accelerator (`cpu`, `gpu`, or `npu`); read-only |
 | `thinking_enabled` | boolean | Enable chain-of-thought mode |

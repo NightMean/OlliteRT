@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.ui.common.PlainTooltipIconButton
+import com.ollitert.llm.server.ui.theme.customColors
 
 private const val UNAVAILABLE_ALPHA = 0.4f
 
@@ -65,6 +68,7 @@ internal fun VariantRow(
   onSelect: () -> Unit,
   modifier: Modifier = Modifier,
   note: String? = null,
+  fixedContextTokens: Int? = null,
   dimmed: Boolean = false,
   actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -84,10 +88,29 @@ internal fun VariantRow(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
         )
+        if (fixedContextTokens != null) FixedContextNote(fixedContextTokens, Modifier.alpha(alpha))
         if (note != null) Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
       actions()
     }
+  }
+}
+
+/** Warns that the context size of a file cannot be changed, before the user downloads it. */
+@Composable
+internal fun FixedContextNote(tokens: Int, modifier: Modifier = Modifier) {
+  Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Icon(
+      Icons.Outlined.Lock,
+      contentDescription = null,
+      tint = MaterialTheme.customColors.warningTextColor,
+      modifier = Modifier.size(14.dp),
+    )
+    Text(
+      stringResource(R.string.variant_fixed_context, tokens),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.customColors.warningTextColor,
+    )
   }
 }
 

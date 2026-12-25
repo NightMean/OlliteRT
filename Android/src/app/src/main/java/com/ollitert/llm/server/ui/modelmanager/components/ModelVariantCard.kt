@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.R
@@ -73,6 +74,8 @@ import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.data.model.RuntimeType
 import com.ollitert.llm.server.data.model.UnsupportedModelVariant
+import com.ollitert.llm.server.data.prefs.ConfigKeys
+import com.ollitert.llm.server.data.prefs.NumberSliderConfig
 import com.ollitert.llm.server.ui.common.MarkdownText
 import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
 import com.ollitert.llm.server.ui.common.TooltipIconButton
@@ -80,6 +83,7 @@ import com.ollitert.llm.server.ui.common.npuLabelResId
 import com.ollitert.llm.server.ui.modelmanager.ModelGroup
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.modelmanager.isOfferedForDownload
+import com.ollitert.llm.server.ui.modelmanager.npuSamplingLimitation
 import com.ollitert.llm.server.ui.theme.customColors
 
 /**
@@ -302,7 +306,9 @@ private fun VariantPickerSheet(
             details = listOfNotNull(
               variant.totalBytes.humanReadableSize(),
               if (variant.isNpuOnly) stringResource(R.string.variant_for_chip, chipDisplayName(SOC)) else null,
+              variant.maxContextChoice?.let { stringResource(R.string.variant_context_up_to, it) },
             ),
+            fixedContextTokens = variant.fixedContextTokens,
             selected = variant.name == selected.name,
             enabled = !checkingAccess,
             onSelect = { onPick(variant.name) },
@@ -344,14 +350,21 @@ private fun VariantPickerSheet(
   }
 }
 
+/** The largest context size that the user can choose, or null if it is fixed or not known. */
+private val Model.maxContextChoice: Int?
+  get() = if (fixedContextTokens != null) null
+    else (configs.firstOrNull { it.key == ConfigKeys.MAX_TOKENS } as? NumberSliderConfig)?.sliderMax?.toInt()
+
 @Composable
 private fun variantInfo(model: Model): VariantInfo {
   if (model.isNpuOnly) {
     return VariantInfo(
       title = stringResource(R.string.variant_info_title, stringResource(npuLabelResId)),
-      paragraphs = listOf(
+      paragraphs = listOfNotNull(
         AnnotatedString(stringResource(if (isPixelDevice()) R.string.variant_info_tpu_what else R.string.variant_info_npu_what)),
         AnnotatedString(stringResource(R.string.variant_info_npu_chip, chipDisplayName(SOC))),
+        model.fixedContextTokens?.let { AnnotatedString.fromHtml(stringResource(R.string.variant_info_npu_context, it)) },
+        npuSamplingLimitation(),
         AnnotatedString(stringResource(R.string.variant_info_npu_problems)),
       ),
     )
@@ -361,7 +374,7 @@ private fun variantInfo(model: Model): VariantInfo {
   return VariantInfo(
     title = if (gpu && cpu) stringResource(R.string.variant_info_gpu_cpu_title)
       else stringResource(R.string.variant_info_title, variantLabel(model)),
-    paragraphs = listOf(
+    paragraphs = listOfNotNull(
       stringResource(
         when {
           gpu && cpu -> R.string.variant_info_gpu_cpu_what
@@ -370,6 +383,7 @@ private fun variantInfo(model: Model): VariantInfo {
         },
       ),
       stringResource(R.string.variant_info_standard_phones),
+      model.maxContextChoice?.let { stringResource(R.string.variant_info_context_up_to, it) },
     ).map(::AnnotatedString),
   )
 }

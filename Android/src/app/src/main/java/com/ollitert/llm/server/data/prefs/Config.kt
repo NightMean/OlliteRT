@@ -17,6 +17,7 @@
 
 package com.ollitert.llm.server.data.prefs
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.model.isNpuOnly
 import com.ollitert.llm.server.data.model.Model
 
 import androidx.annotation.StringRes
@@ -253,7 +254,9 @@ fun createLlmChatConfigs(
 ): List<Config> {
   var maxTokensConfig: Config =
     LabelConfig(key = ConfigKeys.MAX_TOKENS, defaultValue = "$defaultMaxToken")
-  if (defaultMaxContextLength != null) {
+  if (accelerators.isNpuOnly) {
+    maxTokensConfig = fixedMaxTokensConfig(defaultMaxToken)
+  } else if (defaultMaxContextLength != null) {
     maxTokensConfig =
       NumberSliderConfig(
         key = ConfigKeys.MAX_TOKENS,
@@ -299,13 +302,27 @@ fun createLlmChatConfigs(
       .toMutableList()
 
   if (supportThinking) {
-    configs.add(BooleanSwitchConfig(key = ConfigKeys.ENABLE_THINKING, defaultValue = false, needReinitialization = false)) // Read at request time, not during Engine init
+    configs.add(enableThinkingConfig())
   }
   if (supportSpeculativeDecoding) {
     configs.add(BooleanSwitchConfig(key = ConfigKeys.ENABLE_SPECULATIVE_DECODING, defaultValue = false, requiresModelUpdate = true))
   }
   return configs
 }
+
+/** Read at request time, not during Engine init. */
+private fun enableThinkingConfig(): Config =
+  BooleanSwitchConfig(key = ConfigKeys.ENABLE_THINKING, defaultValue = false, needReinitialization = false)
+
+/** Shows the context size of an NPU file. It is set when the file is compiled, so it cannot change. */
+private fun fixedMaxTokensConfig(tokens: Int): Config =
+  NumberSliderConfig(
+    key = ConfigKeys.MAX_TOKENS,
+    sliderMin = tokens.toFloat(),
+    sliderMax = tokens.toFloat(),
+    defaultValue = tokens.toFloat(),
+    valueType = ValueType.INT,
+  ).apply { enabled = false }
 
 /**
  * Creates the configuration settings for an LLM model that only supports NPU.
@@ -315,13 +332,15 @@ fun createLlmChatConfigs(
 fun createLlmChatConfigsForNpuModel(
   defaultMaxToken: Int = DEFAULT_MAX_TOKEN,
   accelerators: List<Accelerator> = DEFAULT_ACCELERATORS,
+  supportThinking: Boolean = false,
 ): List<Config> {
-  return listOf(
-    LabelConfig(key = ConfigKeys.MAX_TOKENS, defaultValue = "$defaultMaxToken"),
+  return listOfNotNull(
+    fixedMaxTokensConfig(defaultMaxToken),
     SegmentedButtonConfig(
       key = ConfigKeys.ACCELERATOR,
       defaultValue = accelerators.sortedBy { preferredAcceleratorOrder(it) }.first().label,
       options = accelerators.sortedBy { preferredAcceleratorOrder(it) }.map { it.label },
     ),
+    if (supportThinking) enableThinkingConfig() else null,
   )
 }

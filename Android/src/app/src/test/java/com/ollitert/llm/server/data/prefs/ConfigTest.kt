@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.prefs
 
+import com.ollitert.llm.server.data.model.Accelerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -223,10 +224,17 @@ class ConfigTest {
   }
 
   @Test
-  fun createLlmChatConfigsForNpuModelMaxTokensIsLabel() {
-    val configs = createLlmChatConfigsForNpuModel()
-    val maxTokensConfig = configs.first { it.key.id == "max_tokens" }
-    assertTrue("NPU max_tokens should be LabelConfig (no slider)", maxTokensConfig is LabelConfig)
+  fun npuOnlyModelsHaveFixedMaxTokens() {
+    val npu = listOf(Accelerator.NPU)
+    listOf(
+      createLlmChatConfigsForNpuModel(defaultMaxToken = 4096, accelerators = npu),
+      createLlmChatConfigs(defaultMaxToken = 4096, defaultMaxContextLength = 32_000, accelerators = npu),
+    ).forEach { configs ->
+      val maxTokens = configs.first { it.key.id == "max_tokens" } as NumberSliderConfig
+      assertFalse(maxTokens.enabled)
+      assertEquals(4096f, maxTokens.sliderMin)
+      assertEquals(4096f, maxTokens.sliderMax)
+    }
   }
 
   // ── createLlmChatConfigs() — speculative decoding toggle ─────────────────

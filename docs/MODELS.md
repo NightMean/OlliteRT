@@ -87,6 +87,8 @@ Some models have more than one version, such as **GPU / CPU** and **NPU**. They 
 - Each downloaded version has its own row with its own settings, and its own model name in the API.
 - The list shows the download size. Tap the info icon next to a version to see what it is and when to choose it.
 - An **NPU** badge on the card means that an NPU version runs on your device. Each NPU file works only on the chip that it was made for. Pixel devices show **TPU** instead, which is Google's name for the NPU.
+- An NPU file sets its own **context size**, which cannot be changed. It can be smaller than the context of the GPU / CPU version of the same model. The app shows the size before you download the file, and **Max Tokens** is locked in the settings of that version.
+- An NPU version does not use **Temperature**, **Top-K**, or **Top-P**, so these settings are disabled. This is a current limitation of LiteRT on Android and might be fixed in the future. See [LiteRT-LM issue 5240](https://github.com/google-ai-edge/LiteRT-LM/issues/5240).
 - In the list of versions, tap **Show unsupported variants** to see those for other chips.
 
 ## Favorite Models

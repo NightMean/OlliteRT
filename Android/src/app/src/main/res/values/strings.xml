@@ -1011,6 +1011,12 @@
   <string name="inference_settings_system_prompt_description">Prepended to every conversation as a system instruction</string>
   <string name="inference_settings_label_system_prompt">SYSTEM PROMPT</string>
   <string name="inference_settings_system_prompt_placeholder">e.g. You are a helpful coding assistant…</string>
+  <string name="inference_settings_hint_set_by_model">Set by model</string>
+  <string name="inference_settings_hint_not_used">Not used</string>
+  <!-- &lt;b> marks bold text. It is escaped because a plain tag is lost when a string has arguments. -->
+  <string name="npu_note_context">&lt;b>Max Tokens is %1$,d&lt;/b>. It is set by the model file and cannot be changed.</string>
+  <string name="npu_sampling_limitation">&lt;b>Temperature&lt;/b>, &lt;b>Top-K&lt;/b>, and &lt;b>Top-P are not used&lt;/b>. This is a current limitation of LiteRT on Android and might be fixed in the future.</string>
+  <string name="npu_sampling_issue_link">See the GitHub issue</string>
   <string name="inference_settings_reload_warning">Changes to Max Tokens or Accelerator will reload the model</string>
   <string name="inference_settings_save_apply">Save &amp; Apply Configuration</string>
   <string name="inference_settings_error_out_of_range">Values must be within the allowed range</string>
@@ -1281,18 +1287,22 @@
   <!-- %1$s is a chip name, such as Tensor G5, %2$s is NPU or TPU -->
   <string name="hf_file_needs_chip">Needs %1$s %2$s</string>
   <string name="variant_for_chip">For %1$s</string>
+  <string name="variant_context_up_to">Context up to %1$,d tokens</string>
+  <string name="variant_fixed_context">Context set by model: %1$,d tokens</string>
   <string name="variant_download_another">Download another variant</string>
   <string name="variant_info_tooltip">About %1$s</string>
   <string name="variant_info_title">What is the %1$s?</string>
   <string name="variant_info_npu_what">The NPU (Neural Processing Unit) is a part of your device\'s processor that is built to run AI models. It can answer faster and use less battery than the GPU or CPU.</string>
   <string name="variant_info_tpu_what">The TPU (Tensor Processing Unit) is a part of your Pixel\'s processor that Google built to run AI models. It can answer faster and use less battery than the GPU or CPU.</string>
   <string name="variant_info_npu_chip">This variant works only on devices with the %1$s chip.</string>
+  <string name="variant_info_npu_context">The &lt;b>context size is %1$,d tokens&lt;/b>. It is set by the model file and cannot be changed. For larger prompts, use the GPU / CPU variant.</string>
   <string name="variant_info_npu_problems">If the model does not load or the answers look wrong, use the GPU / CPU variant.</string>
   <string name="variant_info_gpu_cpu_title">What are the GPU and CPU?</string>
   <string name="variant_info_gpu_cpu_what">This variant runs on your device\'s graphics processor (GPU) or main processor (CPU). The GPU is usually faster, and the CPU is slower. You can switch between them in the inference settings.</string>
   <string name="variant_info_gpu_what">This variant runs on your device\'s graphics processor (GPU).</string>
   <string name="variant_info_cpu_what">This variant runs on your device\'s main processor (CPU).</string>
   <string name="variant_info_standard_phones">It works on most devices. Choose it if you are not sure.</string>
+  <string name="variant_info_context_up_to">The context size can be up to %1$,d tokens. A larger context uses more memory.</string>
   <plurals name="variants_show_unsupported">
     <item quantity="one">Show unsupported variant (%1$d)</item>
     <item quantity="other">Show unsupported variants (%1$d)</item>

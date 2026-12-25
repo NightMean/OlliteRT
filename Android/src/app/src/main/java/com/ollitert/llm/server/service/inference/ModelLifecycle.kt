@@ -115,6 +115,10 @@ class ModelLifecycle(
   val keepAliveUnloadedModelPrefsKey: String?
     get() = keepAliveUnloadedRef.get().second
 
+  /** The idle-unloaded model, for what its file does not allow (used by REST config endpoints). */
+  val keepAliveUnloadedModel: Model?
+    get() = synchronized(keepAliveLock) { idleUnloadedModel }
+
   fun setKeepAliveUnloadedModel(name: String?, prefsKey: String?) {
     keepAliveUnloadedRef.set(name to prefsKey)
     synchronized(keepAliveLock) { idleUnloadedModel = null }

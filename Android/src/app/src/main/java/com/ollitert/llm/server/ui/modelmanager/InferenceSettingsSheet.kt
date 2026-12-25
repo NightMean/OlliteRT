@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.model.isNpu
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.llmSupportThinking
 import com.ollitert.llm.server.data.prefs.ConfigKeys
@@ -111,12 +112,13 @@ fun InferenceSettingsSheet(
   }
 
   val configValues = model.configValues
+  val fixedContextTokens = model.fixedContextTokens
 
   var temperature by remember {
     mutableFloatStateOf(configValues.configTemperature() ?: 1.0f)
   }
   var maxTokens by remember {
-    mutableIntStateOf(configValues.maxTokensInt() ?: 1024)
+    mutableIntStateOf(fixedContextTokens ?: configValues.maxTokensInt() ?: 1024)
   }
   var topK by remember {
     mutableIntStateOf(configValues.configTopK() ?: 40)
@@ -148,6 +150,8 @@ fun InferenceSettingsSheet(
     mutableStateOf(effective)
   }
   var showGpuInfoDialog by remember { mutableStateOf(false) }
+  val samplingDisabledReason =
+    if (selectedAccelerator.isNpu) stringResource(R.string.inference_settings_hint_not_used) else null
 
   val limits = remember(model) {
     fun range(key: com.ollitert.llm.server.data.prefs.ConfigKey): Pair<Float, Float>? {
@@ -255,12 +259,13 @@ fun InferenceSettingsSheet(
         }
       }
 
-      Spacer(modifier = Modifier.height(4.dp))
+      if (selectedAccelerator.isNpu) NpuSettingsNote(fixedContextTokens, usesSampling = false) else Spacer(modifier = Modifier.height(4.dp))
 
-      // Temperature & Max Tokens row
+      // Temperature & Max Tokens row. A label can wrap, so the fields align at the bottom.
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Bottom,
       ) {
         ParameterInputBox(
           label = stringResource(R.string.inference_settings_label_temperature),
@@ -273,6 +278,7 @@ fun InferenceSettingsSheet(
           modifier = Modifier.weight(1f),
           forceError = InferenceField.TEMPERATURE in forcedRangeErrors,
           onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.TEMPERATURE] = true else inputErrors.remove(InferenceField.TEMPERATURE) },
+          disabledReason = samplingDisabledReason,
         )
         ParameterInputBox(
           label = stringResource(R.string.inference_settings_label_max_tokens),
@@ -285,6 +291,7 @@ fun InferenceSettingsSheet(
           modifier = Modifier.weight(1f),
           forceError = InferenceField.MAX_TOKENS in forcedRangeErrors,
           onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.MAX_TOKENS] = true else inputErrors.remove(InferenceField.MAX_TOKENS) },
+          disabledReason = if (fixedContextTokens != null) stringResource(R.string.inference_settings_hint_set_by_model) else null,
         )
       }
 
@@ -292,6 +299,7 @@ fun InferenceSettingsSheet(
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Bottom,
       ) {
         ParameterInputBox(
           label = stringResource(R.string.inference_settings_label_top_k),
@@ -304,6 +312,7 @@ fun InferenceSettingsSheet(
           modifier = Modifier.weight(1f),
           forceError = InferenceField.TOP_K in forcedRangeErrors,
           onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.TOP_K] = true else inputErrors.remove(InferenceField.TOP_K) },
+          disabledReason = samplingDisabledReason,
         )
         ParameterInputBox(
           label = stringResource(R.string.inference_settings_label_top_p),
@@ -316,6 +325,7 @@ fun InferenceSettingsSheet(
           modifier = Modifier.weight(1f),
           forceError = InferenceField.TOP_P in forcedRangeErrors,
           onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.TOP_P] = true else inputErrors.remove(InferenceField.TOP_P) },
+          disabledReason = samplingDisabledReason,
         )
       }
 
@@ -411,13 +421,16 @@ fun InferenceSettingsSheet(
 
       Spacer(modifier = Modifier.height(4.dp))
 
-      Text(
-        text = stringResource(R.string.inference_settings_reload_warning),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth(),
-        textAlign = TextAlign.Center,
-      )
+      // An NPU model has neither another context size nor another accelerator to change to.
+      if (fixedContextTokens == null) {
+        Text(
+          text = stringResource(R.string.inference_settings_reload_warning),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.fillMaxWidth(),
+          textAlign = TextAlign.Center,
+        )
+      }
 
       // Apply button
       Button(

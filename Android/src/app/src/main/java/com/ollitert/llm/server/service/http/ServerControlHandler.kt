@@ -27,8 +27,10 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.ollitert.llm.server.data.prefs.ConfigKeys
+import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.isNpu
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.getDefaultSeed
@@ -203,6 +205,12 @@ class ServerControlHandler(
       val reqThinkingBudget = parseConfigInt(obj, "thinking_budget")
       synchronized(configLock) {
         val base = model?.configValues ?: ServerPrefs.getInferenceConfig(serviceContext, modelPrefsKey) ?: emptyMap()
+        // While the model is unloaded, the saved settings can be empty, so its own values fill the gaps.
+        val knownModel = model ?: modelLifecycle.keepAliveUnloadedModel
+        rejectSettingsOfNpuModel(
+          knownModel?.configValues.orEmpty() + base, knownModel?.fixedContextTokens,
+          reqTemperature, reqMaxTokens, reqTopK, reqTopP,
+        )
         val configUpdate = mergeInferenceConfig(
           base, model, reqTemperature, reqMaxTokens, reqTopK, reqTopP, reqThinking, reqThinkingBudget,
         )
@@ -263,7 +271,7 @@ class ServerControlHandler(
     }
     reqMaxTokens?.let { raw ->
       val old = currentConfig.maxTokensInt()
-      val v = clampMaxTokens(raw)
+      val v = model?.fixedContextTokens ?: clampMaxTokens(raw)
       updated[ConfigKeys.MAX_TOKENS.id] = v
       changes.add("Max Tokens: ${old ?: "unset"} → $v")
     }
@@ -432,6 +440,24 @@ class ConfigFieldException(
   expectedType: String,
   cause: Throwable? = null,
 ) : IllegalArgumentException("Invalid value for '$fieldName': expected $expectedType", cause)
+
+/** Throws for a value that the NPU would silently ignore, so that a client does not think it was applied. */
+internal fun rejectSettingsOfNpuModel(
+  currentConfig: Map<String, Any>,
+  fixedContextTokens: Int?,
+  temperature: Double?,
+  maxTokens: Int?,
+  topK: Int?,
+  topP: Double?,
+) {
+  if (fixedContextTokens != null && maxTokens != null && maxTokens != fixedContextTokens) {
+    throw ConfigFieldException("max_tokens", "$fixedContextTokens, the context size that is set by this NPU model")
+  }
+  if (Accelerator.entries.none { it.isNpu && it.label == currentConfig[ConfigKeys.ACCELERATOR.id] }) return
+  listOf("temperature" to temperature, "top_k" to topK, "top_p" to topP).firstOrNull { it.second != null }?.let {
+    throw ConfigFieldException(it.first, "no value, because the NPU does not use this setting")
+  }
+}
 
 fun parseConfigDouble(obj: JsonObject, field: String): Double? {
   if (!obj.containsKey(field)) return null

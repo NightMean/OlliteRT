@@ -16,6 +16,8 @@
 
 package com.ollitert.llm.server.data.allowlist
 
+import com.ollitert.llm.server.data.model.isThinkingEnabled
+import com.ollitert.llm.server.data.model.maxContextTokens
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
 import org.junit.Assert.assertEquals
@@ -89,6 +91,35 @@ class ModelFactoryTest {
     .addCompatibleAccelerators("CPU")
     .setDefaultMaxTokens(1_024)
     .build()
+
+  @Test
+  fun npuModelKeepsTheSavedThinkingSetting() {
+    val entry = allowedModel(name = "Gemma-NPU")
+      .copy(defaultConfig = DefaultConfig(accelerators = "npu"), llmSupportThinking = true)
+    for (saved in listOf(true, false)) {
+      val model = entry.toModel(soc = "chip-a").apply { preProcess() }
+      ModelFactory.applyInferenceConfig(model, mapOf("enable_thinking" to saved))
+      assertEquals(saved, model.isThinkingEnabled)
+    }
+  }
+
+  @Test
+  fun npuFileKeepsTheContextSizeItWasCompiledFor() {
+    val entry = allowedModel(name = "Gemma3-1B-IT").copy(
+      defaultConfig = DefaultConfig(accelerators = "npu", maxTokens = 1_000, maxContextLength = 1_280),
+      socToModelFiles = mapOf(
+        "chip-b" to SocModelFile("b.litertlm", url = null, commitHash = null, sizeInBytes = null, maxContextLength = 4_096),
+      ),
+    )
+    for ((soc, expected) in listOf("chip-a" to 1_280, "chip-b" to 4_096)) {
+      val model = entry.toModel(soc = soc).apply { preProcess() }
+      // A size that was saved earlier, for example through the API while the model was unloaded.
+      ModelFactory.applyInferenceConfig(model, mapOf("max_tokens" to 32_000))
+
+      assertEquals(expected, model.fixedContextTokens)
+      assertEquals(expected, model.maxContextTokens)
+    }
+  }
 
   @Test
   fun partialSocEntryFallsBackToBaseFileMetadata() {

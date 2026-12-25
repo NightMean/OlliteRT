@@ -16,6 +16,8 @@
 
 package com.ollitert.llm.server.service
 
+import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
@@ -50,6 +52,21 @@ class ServerConfigParsingTest {
         assertEquals(field, error.fieldName)
       }
     }
+  }
+
+  @Test
+  fun `NPU rejects settings that it would silently ignore`() {
+    fun rejected(accelerator: Accelerator, maxTokens: Int? = null, temperature: Double? = null, topK: Int? = null, topP: Double? = null) =
+      try {
+        rejectSettingsOfNpuModel(mapOf(ConfigKeys.ACCELERATOR.id to accelerator.label), 4096.takeIf { accelerator == Accelerator.NPU }, temperature, maxTokens, topK, topP)
+        null
+      } catch (e: ConfigFieldException) { e.fieldName }
+    assertEquals("temperature", rejected(Accelerator.NPU, temperature = 0.5))
+    assertEquals("top_k", rejected(Accelerator.NPU, topK = 10))
+    assertEquals("top_p", rejected(Accelerator.NPU, topP = 0.5))
+    assertEquals("max_tokens", rejected(Accelerator.NPU, maxTokens = 2048))
+    assertNull(rejected(Accelerator.NPU, maxTokens = 4096))
+    assertNull(rejected(Accelerator.GPU, maxTokens = 2048, temperature = 0.5, topK = 10, topP = 0.5))
   }
 
   @Test

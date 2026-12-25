@@ -284,9 +284,17 @@ data class Model(
     normalizedName = modelStorageDirectoryName(name)
   }
 
-  /** True when the model only runs on an NPU. Pixel phones name it TPU. */
+  /** True when the model only runs on an NPU. */
   val isNpuOnly: Boolean
-    get() = accelerators.singleOrNull().let { it == Accelerator.NPU || it == Accelerator.TPU }
+    get() = accelerators.isNpuOnly
+
+  /**
+   * The context size of a model whose file was compiled for one size, or null when the user can
+   * choose it. The runtime silently uses the size in the file when it is asked for more tokens, so
+   * another value would make the app send prompts that do not fit.
+   */
+  val fixedContextTokens: Int?
+    get() = llmMaxToken.takeIf { isNpuOnly && it > 0 }
 
   /** The actual filename used for storage and imported-model registry operations. */
   val storageFileName: String

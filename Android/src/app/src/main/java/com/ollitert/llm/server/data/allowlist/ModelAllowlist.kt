@@ -17,6 +17,7 @@
 
 package com.ollitert.llm.server.data.allowlist
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.model.isNpuOnly
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelBadge
 import com.ollitert.llm.server.data.model.ModelCapability
@@ -65,6 +66,8 @@ data class SocModelFile(
   @SerialName("url") val url: String? = null,
   @SerialName("commitHash") val commitHash: String? = null,
   @SerialName("sizeInBytes") val sizeInBytes: Long? = null,
+  /** Context size this file was compiled for, when it differs from the entry's default config. */
+  @SerialName("maxContextLength") val maxContextLength: Int? = null,
 )
 
 private fun parseAccelerator(value: String): Accelerator? = when (value) {
@@ -146,6 +149,7 @@ data class AllowedModel(
     var downloadedFileName = modelFile
     var downloadUrl = url ?: huggingFaceDownloadUrl(commitHash, modelFile)
     var sizeInBytes = sizeInBytes
+    var llmMaxContextLength = defaultConfig.maxContextLength
 
     // Handle per-soc model files.
     if (socToModelFiles?.isNotEmpty() == true) {
@@ -168,6 +172,7 @@ data class AllowedModel(
           downloadUrl
         }
         sizeInBytes = info.sizeInBytes ?: sizeInBytes
+        llmMaxContextLength = info.maxContextLength ?: llmMaxContextLength
       }
     }
 
@@ -175,8 +180,6 @@ data class AllowedModel(
     val defaultTopK: Int = defaultConfig.topK ?: DEFAULT_TOPK
     val defaultTopP: Float = defaultConfig.topP ?: DEFAULT_TOPP
     val defaultTemperature: Float = defaultConfig.temperature ?: DEFAULT_TEMPERATURE
-    val llmMaxToken = defaultConfig.maxTokens ?: DEFAULT_MAX_TOKEN
-    val llmMaxContextLength = defaultConfig.maxContextLength
     var accelerators: List<Accelerator> = DEFAULT_ACCELERATORS
     var visionAccelerator: Accelerator = DEFAULT_VISION_ACCELERATOR
 
@@ -201,15 +204,16 @@ data class AllowedModel(
       }
       parseAccelerator(visionAccStr)?.let { visionAccelerator = it }
     }
-    val npuOnly =
-      accelerators.size == 1 &&
-        (accelerators[0] == Accelerator.NPU || accelerators[0] == Accelerator.TPU)
+    val npuOnly = accelerators.isNpuOnly
+    // An NPU file always uses its full context size, so a smaller default does not apply to it.
+    val llmMaxToken = llmMaxContextLength?.takeIf { npuOnly && it > 0 } ?: defaultConfig.maxTokens ?: DEFAULT_MAX_TOKEN
     val configs =
       (
         if (npuOnly) {
           createLlmChatConfigsForNpuModel(
             defaultMaxToken = llmMaxToken,
             accelerators = accelerators,
+            supportThinking = llmSupportThinking == true,
           )
         } else {
           createLlmChatConfigs(

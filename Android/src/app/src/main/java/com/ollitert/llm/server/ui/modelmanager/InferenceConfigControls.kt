@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +80,8 @@ import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import com.ollitert.llm.server.ui.theme.SpaceGroteskFontFamily
 import java.util.Locale
 
+private const val DISABLED_ALPHA = 0.38f
+
 @Composable
 internal fun ParameterInputBox(
   label: String,
@@ -97,7 +100,11 @@ internal fun ParameterInputBox(
   // Draws a subtle outline so the field reads as an input inside a same-colored
   // card. Off by default: standalone boxes on the sheet already stand out.
   showBorder: Boolean = false,
+  // Says why the user cannot change the setting. The box is then disabled, but still shows its value.
+  disabledReason: String? = null,
 ) {
+  val enabled = disabledReason == null
+  val contentAlpha = if (enabled) 1f else DISABLED_ALPHA
   val focusRequester = remember { FocusRequester() }
   val focusManager = LocalFocusManager.current
   var textValue by remember { mutableStateOf(value) }
@@ -146,7 +153,9 @@ internal fun ParameterInputBox(
     }
   }
 
-  val hint = if (isFloat) {
+  val hint = if (disabledReason != null) {
+    disabledReason
+  } else if (isFloat) {
     "${if (min == min.toInt().toFloat()) min.toInt() else min}–${if (max == max.toInt().toFloat()) max.toInt() else max}"
   } else {
     "${min.toInt()}–${max.toInt()}"
@@ -165,7 +174,7 @@ internal fun ParameterInputBox(
         text = label,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,
-        color = if (showError) errorColor else OlliteRTPrimary,
+        color = if (showError) errorColor else OlliteRTPrimary.copy(alpha = contentAlpha),
         letterSpacing = 1.sp,
       )
       Text(
@@ -183,13 +192,14 @@ internal fun ParameterInputBox(
           else if (showBorder) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
           else Modifier
         )
-        .background(containerColor)
-        .clickable { focusRequester.requestFocus() }
+        .background(containerColor.copy(alpha = containerColor.alpha * contentAlpha))
+        .clickable(enabled = enabled) { focusRequester.requestFocus() }
         .padding(horizontal = 14.dp, vertical = 14.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       BasicTextField(
         value = textValue,
+        enabled = enabled,
         onValueChange = { raw ->
           val allowed = if (isFloat) {
             val normalized = raw.replace(',', '.')
@@ -215,7 +225,7 @@ internal fun ParameterInputBox(
         },
         singleLine = true,
         textStyle = TextStyle(
-          color = if (showError) errorColor else MaterialTheme.colorScheme.onSurface,
+          color = if (showError) errorColor else MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
           fontSize = 14.sp,
           fontWeight = FontWeight.SemiBold,
           fontFamily = SpaceGroteskFontFamily,
@@ -240,9 +250,11 @@ internal fun ParameterInputBox(
           },
       )
       Icon(
-        Icons.Outlined.Edit,
-        contentDescription = stringResource(R.string.cd_edit_field, label),
-        tint = if (showError) errorColor else OlliteRTPrimary,
+        if (enabled) Icons.Outlined.Edit else Icons.Outlined.Lock,
+        contentDescription = if (enabled) stringResource(R.string.cd_edit_field, label) else null,
+        tint = if (showError) errorColor
+          else if (enabled) OlliteRTPrimary
+          else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
         modifier = Modifier.size(18.dp),
       )
     }
@@ -256,7 +268,8 @@ internal fun AcceleratorToggle(
   onSelect: (Accelerator) -> Unit,
   disabledOptions: Set<Accelerator> = emptySet(),
 ) {
-  val segmentWidth = 70.dp
+  // Three options need narrow segments, or the title next to them breaks on a small phone.
+  val segmentWidth = if (options.size > 2) 58.dp else 70.dp
   val toggleWidth = segmentWidth * options.size
   val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
   val singleOption = options.size == 1

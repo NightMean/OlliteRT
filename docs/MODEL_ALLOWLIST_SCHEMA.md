@@ -91,6 +91,7 @@ Use `parentModelName` to list another version of a model, such as one compiled f
 - Give the variant its own `modelFile` name. The app stores the settings of a model by its file name.
 - Use the same `modelId` for the parent and the variant. App versions without variant support keep only the first entry of a `modelId`, so put the parent first.
 - Set `accelerators` to `npu` and list one file per chip in `socToModelFiles` for an NPU variant. The app offers the file for the device's chip. The other chips are listed under **Show unsupported variants**, but only when the device has more than one version to choose from.
+- Set `maxContextLength` to the context size that the NPU file was compiled for. The app shows it as set by the model, and users cannot change it. If the files for some chips have another size, set `maxContextLength` for those chips in `socToModelFiles`.
 - The app ignores a variant if another source already provides its parent. A variant whose parent is not in the list is shown as a separate model.
 
 ### Badge Values
@@ -115,7 +116,7 @@ The `badge` field drives a data-driven chip displayed on model cards (icon + lab
 | `temperature` | `float` | `1.0` | Sampling temperature |
 | `accelerators` | `string` | `"gpu"` | Comma-separated list of accelerators: `cpu`, `gpu`, `npu` |
 | `visionAccelerator` | `string` | `"gpu"` | Accelerator for vision encoder: `cpu`, `gpu`, `npu` |
-| `maxContextLength` | `int` | `null` | Maximum context window size in tokens |
+| `maxContextLength` | `int` | `null` | Maximum context window size in tokens. For an `npu` entry, the size that the file was compiled for |
 | `maxTokens` | `int` | `1024` | Maximum output tokens per response |
 
 ---
@@ -130,6 +131,7 @@ Per-SoC overrides inside `socToModelFiles`. The key is the SoC identifier string
 | `url` | `string` | SoC-specific download URL |
 | `commitHash` | `string` | SoC-specific commit hash |
 | `sizeInBytes` | `long` | SoC-specific file size |
+| `maxContextLength` | `int` | SoC-specific context size, for an NPU file that was compiled for another size than the one in `defaultConfig` |
 
 ---
 

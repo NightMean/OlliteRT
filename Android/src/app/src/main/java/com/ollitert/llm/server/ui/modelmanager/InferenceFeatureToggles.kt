@@ -55,6 +55,7 @@ import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.llmSupportSpeculativeDecoding
 import com.ollitert.llm.server.data.model.llmSupportThinking
+import com.ollitert.llm.server.ui.common.acceleratorDisplayLabel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
 @Composable
@@ -272,13 +273,22 @@ internal fun AcceleratorSelectionCard(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(
-        text = stringResource(R.string.inference_settings_accelerator),
-        style = MaterialTheme.typography.bodyLarge,
-        fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.weight(1f),
-      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.inference_settings_accelerator),
+          style = MaterialTheme.typography.bodyLarge,
+          fontWeight = FontWeight.Medium,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        availableAccelerators.singleOrNull()?.let {
+          Text(
+            text = stringResource(R.string.inference_settings_accelerator_only, acceleratorDisplayLabel(it.label)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp),
+          )
+        }
+      }
       AcceleratorToggle(
         options = availableAccelerators,
         selected = selectedAccelerator,
@@ -287,17 +297,6 @@ internal fun AcceleratorSelectionCard(
           onSelect(accelerator)
         },
         disabledOptions = if (!gpuAccessible) setOf(Accelerator.GPU) else emptySet(),
-      )
-    }
-    if (availableAccelerators.size == 1) {
-      Spacer(modifier = Modifier.height(6.dp))
-      Text(
-        text = stringResource(
-          R.string.inference_settings_accelerator_only,
-          availableAccelerators.first().label,
-        ),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
     if (!gpuAccessible && availableAccelerators.contains(Accelerator.GPU)) {

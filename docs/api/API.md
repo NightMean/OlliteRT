@@ -76,7 +76,7 @@ In every example below the literal string `your-token` is purely a placeholder â
 See the [Security Guide](../SECURITY.md) for details on network exposure and credential storage.
 
 > [!TIP]
-> All inference endpoints accept the same core parameters (`temperature`, `top_p`, `top_k`, `max_tokens`, `stream`). The parameter tables below document each endpoint's full set.
+> All inference endpoints accept the same core parameters (`temperature`, `top_p`, `top_k`, `max_tokens`, `stream`). The parameter tables below document each endpoint's full set. NPU models ignore `temperature`, `top_p`, and `top_k`.
 
 ## Chat Completions â€” `POST /v1/chat/completions`
 
@@ -555,10 +555,10 @@ following fields in a non-empty `POST` body to update them:
 
 | Field | Type | Access | Description |
 |:------|:-----|:------:|:------------|
-| `temperature` | number | Read/write | Sampling temperature |
-| `max_tokens` | integer | Read/write | Context size of the model (prompt and answer together). A new value applies after a reload, for example with `POST /v1/server/reload` |
-| `top_k` | integer | Read/write | Top-k sampling |
-| `top_p` | number | Read/write | Nucleus sampling threshold |
+| `temperature` | number | Read/write | Sampling temperature. Not used on the NPU: a new value returns `400` |
+| `max_tokens` | integer | Read/write | Context size of the model (prompt and answer together). A new value applies after a reload, for example with `POST /v1/server/reload`. Set by the model file for NPU models: another value returns `400` |
+| `top_k` | integer | Read/write | Top-k sampling. Not used on the NPU: a new value returns `400` |
+| `top_p` | number | Read/write | Nucleus sampling threshold. Not used on the NPU: a new value returns `400` |
 | `default_seed` | integer or `null` | Read/write | Server-wide non-negative seed override; `null` restores random seeding |
 | `accelerator` | string | Read-only | Active model accelerator (`cpu`, `gpu`, or `npu`) |
 | `thinking_enabled` | boolean | Read/write | Chain-of-thought mode when the model supports it |

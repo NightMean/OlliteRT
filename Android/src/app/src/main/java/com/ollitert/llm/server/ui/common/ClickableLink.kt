@@ -59,7 +59,7 @@ fun buildTrackableUrlAnnotatedString(
             TextLinkStyles(
               style =
                 SpanStyle(
-                  color = MaterialTheme.customColors.linkColor,
+                  color = color,
                   textDecoration = TextDecoration.Underline,
                 )
             ),

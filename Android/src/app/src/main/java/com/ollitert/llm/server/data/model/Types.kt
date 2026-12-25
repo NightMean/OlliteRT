@@ -24,5 +24,12 @@ enum class Accelerator(val label: String) {
   TPU(label = "TPU"),
 }
 
+/** Pixel phones name the NPU TPU. */
+internal val Accelerator.isNpu: Boolean
+  get() = this == Accelerator.NPU || this == Accelerator.TPU
+
+internal val List<Accelerator>.isNpuOnly: Boolean
+  get() = singleOrNull()?.isNpu == true
+
 /** A variant of a model that needs another [chip], given as an SoC ID such as "tensor g6". */
 data class UnsupportedModelVariant(val chip: String, val sizeInBytes: Long)

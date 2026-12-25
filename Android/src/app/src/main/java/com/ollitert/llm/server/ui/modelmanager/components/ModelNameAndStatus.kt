@@ -252,4 +252,6 @@ internal fun ModelStatusLine(model: Model, downloadStatus: ModelDownloadStatus?)
         }
       }
     }
+  // The user cannot use an unsupported model, so its context size does not matter.
+  if (model.incompatibilityReason == null) model.fixedContextTokens?.let { FixedContextNote(it) }
 }

@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.ui.theme.OlliteRTWarningContainer
@@ -44,6 +45,16 @@ import com.ollitert.llm.server.ui.theme.OlliteRTWarningText
 @Composable
 internal fun WarningBanner(
   message: String,
+  modifier: Modifier = Modifier,
+  compact: Boolean = true,
+  title: String? = null,
+  onClick: (() -> Unit)? = null,
+) = WarningBanner(AnnotatedString(message), modifier, compact, title, onClick)
+
+/** For a message with a link or bold text. */
+@Composable
+internal fun WarningBanner(
+  message: AnnotatedString,
   modifier: Modifier = Modifier,
   compact: Boolean = true,
   title: String? = null,
