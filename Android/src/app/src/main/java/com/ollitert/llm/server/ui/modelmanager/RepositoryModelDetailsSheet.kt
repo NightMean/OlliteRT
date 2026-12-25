@@ -16,27 +16,20 @@
 package com.ollitert.llm.server.ui.modelmanager
 
 import android.app.ActivityManager
-import androidx.compose.foundation.background
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -50,15 +43,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -67,22 +58,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.SOC
 import com.ollitert.llm.server.common.copyToClipboard
 import com.ollitert.llm.server.common.humanReadableSize
 import com.ollitert.llm.server.common.repositoryDeviceHint
 import com.ollitert.llm.server.ui.common.PlainTooltipIconButton
 import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
-import com.ollitert.llm.server.ui.modelmanager.components.ModelFeatureChip
 import com.ollitert.llm.server.ui.common.TooltipIconButton
+import com.ollitert.llm.server.ui.modelmanager.components.UnsupportedVariantsToggle
+import com.ollitert.llm.server.ui.modelmanager.components.VariantRow
 import com.ollitert.llm.server.ui.common.buildTrackableUrlAnnotatedString
+import com.ollitert.llm.server.data.allowlist.ModelFileTarget
+import com.ollitert.llm.server.data.allowlist.displayName
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.data.storage.canInspectDiscoveredRemoval
-import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import com.ollitert.llm.server.ui.theme.OlliteRTDeleteRed
-import com.ollitert.llm.server.ui.theme.OlliteRTWarningText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,13 +82,15 @@ internal fun RepositoryModelDetailsSheet(
   model: RepositoryModelSummary,
   files: List<RepositoryFileVariant>,
   managementOnly: Boolean,
-  selectedPath: String?,
+  chosenPath: String?,
   loading: Boolean,
   error: Boolean,
   alreadyAdded: Boolean,
-  onSelect: (String?) -> Unit,
+  onSelect: (String) -> Unit,
   onDismiss: () -> Unit,
-  onContinue: () -> Unit,
+  onContinue: (String) -> Unit,
+  unsupportedToggle: Boolean?,
+  onShowUnsupportedChange: (Boolean) -> Unit,
   imports: List<RepositoryImport> = emptyList(),
   importsReady: Boolean = true,
   importsError: Boolean = false,
@@ -105,7 +99,7 @@ internal fun RepositoryModelDetailsSheet(
   repositoryUrl: String,
   fileUrl: (String) -> String?,
 ) {
-  var compatibilityInfo by remember { mutableStateOf<Boolean?>(null) }
+  var showCompatibilityInfo by remember { mutableStateOf(false) }
   val currentLoading by rememberUpdatedState(loading)
   val sheetState = rememberModalBottomSheetState(
     skipPartiallyExpanded = true,
@@ -118,15 +112,19 @@ internal fun RepositoryModelDetailsSheet(
     }
   }
   val device = repositoryDeviceHint
-  val (possibleFiles, otherFiles) = remember(files, totalMemory, device) {
-    files.partition { mayWorkOnDevice(it.path, it.sizeBytes, totalMemory, device) }
+  val reasons = remember(files, totalMemory, device) {
+    files.associate { it.path to unsupportedReason(it, totalMemory, device, SOC) }
   }
-  LaunchedEffect(model.id, selectedPath, possibleFiles, otherFiles, imports, importsReady) {
-    if (importsReady && !managementOnly && selectedPath == null) {
-      val next = selectRepositoryPath(selectedPath, (possibleFiles + otherFiles).map { it.path }, imports)
-      if (selectedPath != next) onSelect(next)
-    }
+  // An imported file stays in the main list, so that it can always be found and deleted.
+  val (listedFiles, unsupportedFiles) = files.partition { file ->
+    reasons[file.path] == null || imports.any { it.record.path == file.path }
   }
+  // Recalculated until the user makes a choice, because a file check can rule out the first pick.
+  val selectedPath = chosenPath ?: if (managementOnly || !importsReady) null else {
+    val supported = listedFiles.filter { reasons[it.path] == null }
+    selectRepositoryPath(null, supported.sortedBy { it.needsNpu }.map { it.path }, imports)
+  }
+  val showUnsupported = unsupportedToggle ?: (listedFiles.isEmpty() || unsupportedFiles.any { it.path == selectedPath })
   val selected = files.firstOrNull { it.path == selectedPath }
   val validRevision = selected?.path?.let(fileUrl) != null
   ModalBottomSheet(
@@ -157,30 +155,42 @@ internal fun RepositoryModelDetailsSheet(
           Text(stringResource(R.string.repository_imports_error), color = MaterialTheme.colorScheme.error)
           TextButton(onClick = onRetryImports) { Text(stringResource(R.string.retry)) }
         }
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          if (possibleFiles.isNotEmpty()) {
-            RepositoryFileSection(
-              title = stringResource(R.string.hf_files_possible),
-              description = stringResource(R.string.hf_files_estimate),
-              warning = false,
-              onShowInfo = { compatibilityInfo = false },
-            ) {
-              possibleFiles.forEach { file ->
-                RepositoryFileRow(file, selectedPath == file.path, loading || !importsReady, managementOnly, fileUrl(file.path), imports.firstOrNull { it.record.path == file.path }, onDelete) { onSelect(file.path) }
-              }
-            }
+        if (files.isNotEmpty()) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.hf_files_title), style = MaterialTheme.typography.titleMedium)
+            PlainTooltipIconButton(
+              icon = Icons.Outlined.Info,
+              tooltip = stringResource(R.string.hf_compatibility_info_tooltip),
+              onClick = { showCompatibilityInfo = true },
+              modifier = Modifier.size(32.dp),
+              iconSize = 20.dp,
+            )
           }
-          if (otherFiles.isNotEmpty()) {
-            RepositoryFileSection(
-              title = stringResource(R.string.hf_files_other),
-              description = stringResource(R.string.hf_files_other_hint),
-              warning = true,
-              onShowInfo = { compatibilityInfo = true },
-            ) {
-              otherFiles.forEach { file ->
-                RepositoryFileRow(file, selectedPath == file.path, loading || !importsReady, managementOnly, fileUrl(file.path), imports.firstOrNull { it.record.path == file.path }, onDelete) { onSelect(file.path) }
-              }
-            }
+        }
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          @Composable
+          fun FileRow(file: RepositoryFileVariant) = RepositoryFileRow(
+            file = file,
+            reason = reasons[file.path],
+            selected = selectedPath == file.path,
+            loading = loading || !importsReady,
+            managementOnly = managementOnly,
+            url = fileUrl(file.path),
+            imported = imports.firstOrNull { it.record.path == file.path },
+            onDelete = onDelete,
+            onSelect = {
+              // Keep an automatically opened list open when the selection moves out of it.
+              if (showUnsupported) onShowUnsupportedChange(true)
+              onSelect(file.path)
+            },
+          )
+          listedFiles.forEach { file -> key(file.path) { FileRow(file) } }
+          // The selected file stays visible, because Import acts on it.
+          unsupportedFiles.filter { showUnsupported || it.path == selectedPath }
+            .forEach { file -> key(file.path) { FileRow(file) } }
+          val hideableCount = unsupportedFiles.count { it.path != selectedPath }
+          if (hideableCount > 0) {
+            UnsupportedVariantsToggle(hideableCount, showUnsupported, onToggle = { onShowUnsupportedChange(!showUnsupported) })
           }
         }
         if (files.isEmpty() && importsReady && !managementOnly) {
@@ -195,60 +205,26 @@ internal fun RepositoryModelDetailsSheet(
         HorizontalDivider(Modifier.padding(top = 12.dp))
         Button(
           enabled = !loading && importsReady && selected?.sizeBytes != null && validRevision && imports.none { it.record.path == selected.path },
-          onClick = onContinue,
+          onClick = { selected?.let { onContinue(it.path) } },
           modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp),
         ) { Text(stringResource(R.string.hf_sheet_import)) }
       }
     }
   }
-  compatibilityInfo?.let { warning ->
+  if (showCompatibilityInfo) {
     AlertDialog(
-      onDismissRequest = { compatibilityInfo = null },
+      onDismissRequest = { showCompatibilityInfo = false },
       title = { Text(stringResource(R.string.hf_compatibility_info_title)) },
-      text = { Text(stringResource(if (warning) R.string.hf_compatibility_info_body else R.string.hf_compatible_info_body)) },
-      confirmButton = { TextButton(onClick = { compatibilityInfo = null }) { Text(stringResource(R.string.ok)) } },
+      text = { Text(stringResource(R.string.hf_compatibility_info_body)) },
+      confirmButton = { TextButton(onClick = { showCompatibilityInfo = false }) { Text(stringResource(R.string.ok)) } },
     )
-  }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RepositoryFileSection(
-  title: String,
-  description: String,
-  warning: Boolean,
-  onShowInfo: (() -> Unit)? = null,
-  content: @Composable ColumnScope.() -> Unit,
-) {
-  val accent = if (warning) OlliteRTWarningText else OlliteRTPrimary
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      Box(Modifier.width(3.dp).height(24.dp).background(accent, RoundedCornerShape(2.dp)))
-      ModelFeatureChip(
-        label = title,
-        modifier = Modifier.weight(1f, fill = false),
-        textColor = accent,
-        textStyle = MaterialTheme.typography.titleMedium,
-        maxLines = 2,
-      )
-      if (onShowInfo != null) {
-        PlainTooltipIconButton(
-          icon = Icons.Outlined.Info,
-          tooltip = stringResource(R.string.hf_compatibility_info_tooltip),
-          onClick = onShowInfo,
-          modifier = Modifier.size(32.dp),
-          iconSize = 20.dp,
-        )
-      }
-    }
-    Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    content()
   }
 }
 
 @Composable
 private fun RepositoryFileRow(
   file: RepositoryFileVariant,
+  reason: UnsupportedReason?,
   selected: Boolean,
   loading: Boolean,
   managementOnly: Boolean,
@@ -258,34 +234,44 @@ private fun RepositoryFileRow(
   onSelect: () -> Unit,
 ) {
   val context = LocalContext.current
-  val copyLabel = stringResource(R.string.hf_sheet_copy_link)
-  Surface(
-    shape = RoundedCornerShape(24.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (imported != null) 0.4f else 1f),
-    modifier = Modifier.fillMaxWidth().selectable(selected = selected, enabled = !loading && !managementOnly && imported == null, role = Role.RadioButton, onClick = onSelect),
+  val target = file.target
+  val compatibility = when {
+    reason is UnsupportedReason.OtherChip ->
+      stringResource(R.string.hf_file_needs_chip, reason.target.displayName, stringResource(R.string.capability_npu))
+    reason == UnsupportedReason.TooLarge -> stringResource(R.string.hf_file_too_large)
+    reason == UnsupportedReason.OtherHardware -> stringResource(R.string.hf_file_other_hardware)
+    target is ModelFileTarget.Compiled -> stringResource(R.string.capability_npu)
+    target == ModelFileTarget.Portable -> stringResource(R.string.variant_gpu_cpu)
+    target == ModelFileTarget.Unknown -> stringResource(R.string.hf_file_unknown)
+    managementOnly || imported != null -> null
+    else -> stringResource(R.string.hf_file_checking)
+  }
+  VariantRow(
+    title = file.path,
+    details = listOfNotNull(
+      compatibility,
+      file.sizeBytes?.humanReadableSize() ?: stringResource(R.string.hf_explore_unknown_size),
+    ),
+    note = imported?.let {
+      stringResource(if (it.status == ModelDownloadStatusType.SUCCEEDED) R.string.repository_already_downloaded else R.string.repository_already_imported)
+    },
+    selected = selected,
+    enabled = !loading && !managementOnly && imported == null,
+    onSelect = onSelect,
+    dimmed = imported != null,
   ) {
-    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-      RadioButton(selected = selected, onClick = null, enabled = !loading && !managementOnly && imported == null)
-      Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-        val alpha = if (imported != null) 0.4f else 1f
-        Text(file.path, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
-        Text(file.sizeBytes?.humanReadableSize() ?: stringResource(R.string.hf_explore_unknown_size),
-          style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
-        if (imported != null) Text(stringResource(if (imported.status == ModelDownloadStatusType.SUCCEEDED) R.string.repository_already_downloaded else R.string.repository_already_imported), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      }
-      if (imported != null) {
-        TooltipIconButton(icon = Icons.Outlined.Delete, tooltip = stringResource(R.string.model_tooltip_delete),
-          modifier = Modifier.padding(end = 8.dp),
-          tint = OlliteRTDeleteRed, backgroundColor = OlliteRTDeleteRed.copy(alpha = 0.12f),
-          enabled = !loading && imported.model != null && canInspectDiscoveredRemoval(imported.status),
-          onClick = { onDelete(imported) })
-      }
-      TooltipIconButton(
-        icon = Icons.Outlined.ContentCopy,
-        tooltip = copyLabel,
-        enabled = !loading && url != null,
-        onClick = { if (url != null) copyToClipboard(context, "OlliteRT Model URL", url) },
-      )
+    if (imported != null) {
+      TooltipIconButton(icon = Icons.Outlined.Delete, tooltip = stringResource(R.string.model_tooltip_delete),
+        modifier = Modifier.padding(end = 8.dp),
+        tint = OlliteRTDeleteRed, backgroundColor = OlliteRTDeleteRed.copy(alpha = 0.12f),
+        enabled = !loading && imported.model != null && canInspectDiscoveredRemoval(imported.status),
+        onClick = { onDelete(imported) })
     }
+    TooltipIconButton(
+      icon = Icons.Outlined.ContentCopy,
+      tooltip = stringResource(R.string.hf_sheet_copy_link),
+      enabled = !loading && url != null,
+      onClick = { if (url != null) copyToClipboard(context, "OlliteRT Model URL", url) },
+    )
   }
 }

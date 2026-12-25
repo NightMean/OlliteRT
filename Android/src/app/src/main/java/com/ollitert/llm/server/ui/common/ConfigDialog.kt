@@ -326,12 +326,8 @@ fun BooleanSwitchRow(config: BooleanSwitchConfig, values: SnapshotStateMap<Strin
  */
 @Composable
 fun SegmentedButtonRow(config: SegmentedButtonConfig, values: SnapshotStateMap<String, Any>) {
-  val selectedOptions: List<String> = remember { (values[config.key.id] as? String ?: "").split(",") }
-  var selectionStates: List<Boolean> by remember {
-    mutableStateOf(
-      List(config.options.size) { index -> selectedOptions.contains(config.options[index]) }
-    )
-  }
+  val selectedOptions = (values[config.key.id] as? String ?: "").split(",")
+  val selectionStates = config.options.map { it in selectedOptions }
 
   Column(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
     Text(stringResource(config.key.labelResId), style = MaterialTheme.typography.titleSmall)
@@ -362,11 +358,10 @@ fun SegmentedButtonRow(config: SegmentedButtonConfig, values: SnapshotStateMap<S
                 newSelectionStates[index] = !newSelectionStates[index]
               }
             }
-            selectionStates = newSelectionStates
 
             values[config.key.id] =
               config.options
-                .filterIndexed { index, _ -> selectionStates[index] }
+                .filterIndexed { index, _ -> newSelectionStates[index] }
                 .joinToString(",")
           },
           checked = selectionStates[index],

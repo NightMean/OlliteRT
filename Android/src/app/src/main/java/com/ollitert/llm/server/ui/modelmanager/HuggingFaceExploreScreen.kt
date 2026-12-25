@@ -155,7 +155,7 @@ internal fun HuggingFaceExploreScreen(onBack: () -> Unit, modelManagerViewModel:
     val revision = model.sha?.takeIf { it.matches(Regex("[a-fA-F0-9]{40}")) }
     RepositoryModelDialog(
       model = model.toRepositorySummary(),
-      remoteFiles = files.map { RepositoryFileVariant(it.path, it.sizeBytes) },
+      remoteFiles = files.map { RepositoryFileVariant(it.path, it.sizeBytes, state.fileTargets[it.path]) },
       managementOnly = state.detailsOffline,
       initialPath = state.selectedPath,
       loading = state.saving,

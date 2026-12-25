@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -154,6 +155,17 @@ internal fun ModelImportSettingsDialog(
   }
   val values: SnapshotStateMap<String, Any> = remember {
     mutableStateMapOf<String, Any>().apply { putAll(initialValues) }
+  }
+  // A file check can finish while this dialog is open. Its result must not replace a user's choice.
+  var appliedDefaults by remember { mutableStateOf(defaultValues) }
+  LaunchedEffect(defaultValues) {
+    fun valueFrom(defaults: Map<ConfigKey, Any>, key: ConfigKey) =
+      defaults[key] ?: importConfigs.firstOrNull { it.key == key }?.defaultValue
+    for (key in appliedDefaults.keys + defaultValues.keys) {
+      val value = valueFrom(defaultValues, key) ?: continue
+      if (values[key.id] == valueFrom(appliedDefaults, key)) values[key.id] = value
+    }
+    appliedDefaults = defaultValues
   }
   val interactionSource = remember { MutableInteractionSource() }
 

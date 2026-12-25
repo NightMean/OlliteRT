@@ -30,10 +30,15 @@ import com.ollitert.llm.server.data.allowlist.HuggingFaceSort
 import com.ollitert.llm.server.data.allowlist.HuggingFaceSearchProgress
 import com.ollitert.llm.server.data.allowlist.HuggingFaceSearchLimitException
 import com.ollitert.llm.server.data.allowlist.HuggingFacePaginationException
+import com.ollitert.llm.server.data.allowlist.ModelFileTarget
+import com.ollitert.llm.server.data.allowlist.configuredHfTokenOrNull
+import com.ollitert.llm.server.data.allowlist.huggingFaceFileUrl
 import com.ollitert.llm.server.data.allowlist.isValidHuggingFaceModelId
 import com.ollitert.llm.server.data.allowlist.parseHuggingFaceLink
 import com.ollitert.llm.server.data.repository.PreferencesRepository
 import com.ollitert.llm.server.proto.ImportedModel
+import com.ollitert.llm.server.worker.readHuggingFaceFileTarget
+import java.net.URL
 import java.security.MessageDigest
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -76,6 +81,8 @@ internal data class HuggingFaceExploreState(
   val linkLoading: Boolean = false,
   val linkError: Boolean = false,
   val selectedPath: String? = null,
+  /** Results of the file checks by path. A missing path is still being checked. */
+  val fileTargets: Map<String, ModelFileTarget> = emptyMap(),
 )
 
 @HiltViewModel
@@ -86,16 +93,19 @@ internal class HuggingFaceExploreViewModel internal constructor(
   private val ioDispatcher: CoroutineDispatcher,
   private val discoveredModelsRepository: DiscoveredModelsRepository =
     DefaultDiscoveredModelsRepository { context.getExternalFilesDir(null) },
+  private val readFileTarget: (url: String) -> ModelFileTarget = { ModelFileTarget.Unknown },
 ) : ViewModel() {
   @Inject constructor(
     @ApplicationContext context: Context,
     preferences: PreferencesRepository,
     discoveredModelsRepository: DiscoveredModelsRepository,
-  ) : this(context, preferences, HuggingFaceCatalog(), Dispatchers.IO, discoveredModelsRepository)
+  ) : this(context, preferences, HuggingFaceCatalog(), Dispatchers.IO, discoveredModelsRepository,
+    { url -> readHuggingFaceFileTarget(URL(url), getToken = { configuredHfTokenOrNull(preferences.getHfToken()) }) })
   private val _state = MutableStateFlow(HuggingFaceExploreState())
   val state = _state.asStateFlow()
   private var job: Job? = null
   private var linkJob: Job? = null
+  private var fileCheckJob: Job? = null
   private var searchJob: Job? = null
   private val searchLock = Any()
   private var searchGeneration = 0L
@@ -210,6 +220,7 @@ internal class HuggingFaceExploreViewModel internal constructor(
         val details = withContext(ioDispatcher) { client.details(model.id, preferences.getHfToken()) }
         require(details.id.equals(model.id, ignoreCase = true) && isValidHuggingFaceModelId(details.id)) { "Invalid repository details" }
         _state.update { it.copy(details = details, detailsOffline = false, selectedPath = null, openingModelId = null) }
+        checkFiles(details)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -217,6 +228,19 @@ internal class HuggingFaceExploreViewModel internal constructor(
         _state.update { if (localFallback != null) it.copy(openingModelId = null, details = localFallback, detailsOffline = true, selectedPath = null)
           else it.copy(openingModelId = null, error = true, failedModel = model) }
       }
+    }
+  }
+
+  private fun checkFiles(details: HuggingFaceModel) {
+    fileCheckJob?.cancel()
+    _state.update { it.copy(fileTargets = emptyMap()) }
+    fileCheckJob = viewModelScope.launch {
+      checkModelFiles(
+        files = details.modelFiles.map { it.path },
+        dispatcher = ioDispatcher,
+        readTarget = { path -> readFileTarget(huggingFaceFileUrl(details.id, details.sha.orEmpty(), path)) },
+        onResult = { path, target -> _state.update { it.copy(fileTargets = it.fileTargets + (path to target)) } },
+      )
     }
   }
 
@@ -242,6 +266,7 @@ internal class HuggingFaceExploreViewModel internal constructor(
         require(details.id.equals(link.repository, ignoreCase = true) && isValidHuggingFaceModelId(details.id))
         require(link.path == null || details.modelFiles.any { it.path == link.path })
         _state.update { it.copy(details = details, detailsOffline = false, selectedPath = link.path, linkLoading = false) }
+        checkFiles(details)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -260,7 +285,8 @@ internal class HuggingFaceExploreViewModel internal constructor(
 
   fun closeDetails() {
     if (_state.value.saving) return
-    _state.update { it.copy(details = null, detailsOffline = false, error = false, alreadyAdded = false) }
+    fileCheckJob?.cancel()
+    _state.update { it.copy(fileTargets = emptyMap(), details = null, detailsOffline = false, error = false, alreadyAdded = false) }
   }
 
   fun add(file: HuggingFaceFile, info: ImportedModel) {

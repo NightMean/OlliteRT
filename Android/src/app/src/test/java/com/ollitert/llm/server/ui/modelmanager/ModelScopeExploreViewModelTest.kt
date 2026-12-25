@@ -20,6 +20,7 @@ import android.content.Context
 import android.util.Log
 import com.ollitert.llm.server.data.allowlist.DiscoveredModels
 import com.ollitert.llm.server.data.allowlist.DiscoveredProvider
+import com.ollitert.llm.server.data.allowlist.ModelFileTarget
 import com.ollitert.llm.server.data.allowlist.ModelScopeAccessException
 import com.ollitert.llm.server.data.allowlist.ModelScopeCatalog
 import com.ollitert.llm.server.data.allowlist.ModelScopeFile
@@ -28,6 +29,7 @@ import com.ollitert.llm.server.data.allowlist.ModelScopePage
 import com.ollitert.llm.server.data.allowlist.ModelScopeRateLimitException
 import com.ollitert.llm.server.data.allowlist.ModelScopeSort
 import com.ollitert.llm.server.data.allowlist.ModelScopeSite
+import com.ollitert.llm.server.data.allowlist.modelScopeFileUrl
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
 import io.mockk.every
@@ -82,6 +84,7 @@ class ModelScopeExploreViewModelTest {
     val file = ModelScopeFile("model.litertlm", 123, "a".repeat(40), null)
     var metadataAttempts = 0
     var fileAttempts = 0
+    val checked = mutableListOf<Pair<String, ModelScopeSite>>()
     val aiCatalog = mockk<ModelScopeCatalog> {
       every { search(any(), any(), any()) } returns ModelScopePage(emptyList(), false, false)
     }
@@ -90,12 +93,14 @@ class ModelScopeExploreViewModelTest {
       every { files(model.id, "master") } answers { if (++fileAttempts == 1) throw ModelScopeRateLimitException() else listOf(file) }
     }
     val vm = ModelScopeExploreViewModel(mockk(relaxed = true), aiCatalog, dispatcher,
-      catalogForSite = { if (it == ModelScopeSite.CHINA) cnCatalog else aiCatalog })
+      catalogForSite = { if (it == ModelScopeSite.CHINA) cnCatalog else aiCatalog },
+      readFileTarget = { url, site -> checked += url to site; ModelFileTarget.Portable })
     advanceUntilIdle()
     vm.openLink("https://modelscope.cn/models/author/model")
     advanceUntilIdle()
     assertEquals(2, metadataAttempts)
     assertEquals(2, fileAttempts)
+    assertEquals(listOf(modelScopeFileUrl(model.id, file.revision, file.path, ModelScopeSite.CHINA) to ModelScopeSite.CHINA), checked)
     assertEquals(ModelScopeSite.CHINA, vm.state.value.detailsSite)
     assertEquals(listOf(file), vm.state.value.files)
   }

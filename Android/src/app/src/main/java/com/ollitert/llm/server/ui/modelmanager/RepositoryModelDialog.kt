@@ -21,11 +21,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.ui.modelmanager.components.DiscoveredModelRemovalDialog
 
@@ -55,20 +58,24 @@ internal fun RepositoryModelDialog(
     .map { RepositoryFileVariant(it.record.path, it.record.size) }
   var selectedPath by remember(repositoryUrl, initialPath, managementOnly) { mutableStateOf(initialPath) }
   var configuringPath by remember(repositoryUrl, managementOnly) { mutableStateOf<String?>(null) }
-  val selected = files.firstOrNull { it.path == selectedPath }
+  var showUnsupported by rememberSaveable(repositoryUrl) { mutableStateOf<Boolean?>(null) }
   val configuringFile = remoteFiles.firstOrNull { it.path == configuringPath && it.sizeBytes != null }
     ?.takeUnless { file -> managementOnly || imports.any { it.record.path == file.path } }
   if (configuringFile == null) {
     RepositoryModelDetailsSheet(
-      model = model, files = files, managementOnly = managementOnly, selectedPath = selectedPath, loading = loading, error = error,
+      model = model, files = files, managementOnly = managementOnly, chosenPath = selectedPath, loading = loading, error = error,
       alreadyAdded = alreadyAdded, onSelect = { selectedPath = it }, onDismiss = onDismiss,
-      onContinue = { configuringPath = selected?.path },
+      onContinue = { path ->
+        selectedPath = path
+        configuringPath = path
+      },
       imports = imports, importsReady = importsReady, importsError = importsError, onRetryImports = onRetryImports, onDelete = { item ->
         val importedModel = item.model
         if (importedModel == null) Toast.makeText(context, unavailable, Toast.LENGTH_LONG).show()
         else pendingRemoval = importedModel
       },
       repositoryUrl = repositoryUrl, fileUrl = fileUrl,
+      unsupportedToggle = showUnsupported, onShowUnsupportedChange = { showUnsupported = it },
     )
   }
   pendingRemoval?.let {
@@ -84,6 +91,10 @@ internal fun RepositoryModelDialog(
         configuringPath = null
         onAdd(file.path, info)
       },
+      // Compiled NPU code cannot run on another accelerator.
+      defaultValues = if (file.needsNpu) {
+        mapOf(ConfigKeys.COMPATIBLE_ACCELERATORS to Accelerator.NPU.label)
+      } else emptyMap(),
       remote = true,
     )
   }

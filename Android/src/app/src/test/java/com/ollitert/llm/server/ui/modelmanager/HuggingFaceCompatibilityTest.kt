@@ -28,17 +28,17 @@ class HuggingFaceCompatibilityTest {
     assertTrue(mayWorkOnDevice("model.litertlm", 51, 0, ""))
   }
 
-  @Test fun comparesCompleteChipIdsOnlyWhenBothAreKnown() {
-    assertTrue(mayWorkOnDevice("MODEL_SM8550.litertlm", 1, 100, "Qualcomm SM8550"))
-    assertFalse(mayWorkOnDevice("model_sm8550.litertlm", 1, 100, "Qualcomm SM8650"))
-    assertTrue(mayWorkOnDevice("model_sm8550.litertlm", 1, 100, "unknown"))
-    assertTrue(mayWorkOnDevice("model_sm85501.litertlm", 1, 100, "unknown"))
+  @Test fun onlyTensorChipNamesCanMatchThePhone() {
+    assertFalse(mayWorkOnDevice("MODEL_SM8550.litertlm", 1, 100, "Qualcomm SM8550"))
+    assertFalse(mayWorkOnDevice("model_Google_Tensor_G5.litertlm", 1, 100, "Google tensor"))
+    assertFalse(mayWorkOnDevice("model_Google_Tensor_G5.litertlm", 1, 100, "unknown"))
+    assertTrue(mayWorkOnDevice("model_Google_Tensor_G5.litertlm", 1, 100, "Google tensor g5"))
+    assertFalse(mayWorkOnDevice("model_Google_Tensor_G5.litertlm", 1, 100, "Google tensor g6"))
   }
 
   @Test fun recognizesVendorCluesWithoutReadingDirectories() {
     assertFalse(mayWorkOnDevice("model_nvidia.litertlm", 1, 100, "MediaTek"))
     assertFalse(mayWorkOnDevice("model_snapdragon.litertlm", 1, 100, "MediaTek"))
     assertTrue(mayWorkOnDevice("nvidia/model.litertlm", 1, 100, "MediaTek"))
-    assertTrue(mayWorkOnDevice("model_snapdragon.litertlm", 1, 100, "unknown"))
   }
 }

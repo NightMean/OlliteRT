@@ -160,7 +160,7 @@ internal fun ModelScopeExploreScreen(onBack: () -> Unit, onNavigateToProviderTok
   state.details?.takeIf { state.addedModelName == null }?.let { details ->
     RepositoryModelDialog(
       model = details.toRepositorySummary(state.files.size.takeUnless { state.detailsOffline }),
-      remoteFiles = state.files.map { RepositoryFileVariant(it.path, it.size) },
+      remoteFiles = state.files.map { RepositoryFileVariant(it.path, it.size, state.fileTargets[it.path]) },
       managementOnly = state.detailsOffline,
       initialPath = state.selectedPath,
       loading = state.saving,

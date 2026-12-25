@@ -36,11 +36,11 @@ internal fun huggingFaceDownloadAccess(input: Data): HuggingFaceDownloadAccess {
        else HuggingFaceDownloadAccess.ANONYMOUS
 }
 
-internal fun HttpURLConnection.configureDownloadRequest(offset: Long) {
+internal fun HttpURLConnection.configureDownloadRequest(offset: Long, length: Int? = null) {
   connectTimeout = DOWNLOAD_CONNECT_TIMEOUT_MS
   readTimeout = DOWNLOAD_READ_TIMEOUT_MS
-  if (offset > 0) {
-    setRequestProperty("Range", "bytes=$offset-")
+  if (offset > 0 || length != null) {
+    setRequestProperty("Range", "bytes=$offset-" + if (length != null) "${offset + length - 1}" else "")
     setRequestProperty("Accept-Encoding", "identity")
   }
 }
@@ -51,6 +51,7 @@ internal fun openHuggingFaceDownloadConnection(
   offset: Long,
   access: HuggingFaceDownloadAccess,
   getToken: () -> String?,
+  length: Int? = null,
   open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ): HttpURLConnection {
   require(isHuggingFaceUrl(url.toString()))
@@ -61,7 +62,7 @@ internal fun openHuggingFaceDownloadConnection(
   while (true) {
     val connection = open(current)
     try {
-      connection.configureDownloadRequest(offset)
+      connection.configureDownloadRequest(offset, length)
       connection.instanceFollowRedirects = false
       if (authenticatedOrigin && token != null) connection.setRequestProperty("Authorization", "Bearer $token")
       val status = connection.responseCode

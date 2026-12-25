@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.data.allowlist.ModelFileTarget
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.time.Instant
@@ -64,7 +65,12 @@ internal data class RepositoryModelSummary(
   val variantCount: Int? = null,
 )
 
-internal data class RepositoryFileVariant(val path: String, val sizeBytes: Long?)
+internal data class RepositoryFileVariant(
+  val path: String,
+  val sizeBytes: Long?,
+  /** Null when the file has not been checked yet. */
+  val target: ModelFileTarget? = null,
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

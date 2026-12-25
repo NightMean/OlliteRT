@@ -22,7 +22,12 @@ import io.mockk.verify
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import com.ollitert.llm.server.data.allowlist.ModelFileSection
+import com.ollitert.llm.server.data.allowlist.ModelFileTarget
 import com.ollitert.llm.server.data.allowlist.ModelScopeRateLimitException
+import com.ollitert.llm.server.data.allowlist.TFLITE_SECTION
+import com.ollitert.llm.server.data.allowlist.modelFile
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -46,6 +51,46 @@ class ModelScopeDownloadConnectionTest {
     verify(exactly = 0) { storage.setRequestProperty("Authorization", any()) }
     verify { storage.setRequestProperty("Range", "bytes=123-") }
     verify { origin.disconnect() }
+  }
+
+  @Test fun fileCheckReusesStorageLinkWithoutCredentialsAndRenewsItWhenExpired() {
+    val requests = mutableListOf<String>()
+    val storageUrl = URL("https://storage.example.test/file")
+    val storageStatuses = ArrayDeque(listOf(206, 206, 403, 206))
+    val token = "ms-example"
+    val file = modelFile(
+      ModelFileSection(16_384, 20_000, TFLITE_SECTION),
+      ModelFileSection(70_000, 71_000, TFLITE_SECTION),
+      ModelFileSection(80_000, 81_000, TFLITE_SECTION),
+    )
+    val target = readModelScopeFileTarget(URL("https://modelscope.cn/file"), token) { url ->
+      val headers = mutableMapOf<String, String>()
+      val storage = url.host == storageUrl.host
+      connection(if (storage) storageStatuses.removeFirst() else 302, storageUrl.toString().takeUnless { storage }).also { connection ->
+        every { connection.url } returns url
+        every { connection.setRequestProperty(any(), any()) } answers { headers[firstArg()] = secondArg() }
+        every { connection.inputStream } answers {
+          val (start, end) = headers.getValue("Range").removePrefix("bytes=").split("-").map { it.toInt() }
+          file.copyOfRange(start, end + 1).inputStream()
+        }
+        every { connection.disconnect() } answers {
+          requests += "${url.host} ${headers["Range"]} ${listOf("Authorization", "Cookie").count { it in headers }}"
+        }
+      }
+    }
+    assertEquals(ModelFileTarget.Portable, target)
+    assertEquals(
+      listOf(
+        "modelscope.cn bytes=0-65535 2",
+        "storage.example.test bytes=0-65535 0",
+        "storage.example.test bytes=70000-70999 0",
+        // The stored link has expired, so the provider is asked again.
+        "storage.example.test bytes=80000-80999 0",
+        "modelscope.cn bytes=80000-80999 2",
+        "storage.example.test bytes=80000-80999 0",
+      ),
+      requests,
+    )
   }
 
   @Test fun downgradeRedirectIsRejected() {

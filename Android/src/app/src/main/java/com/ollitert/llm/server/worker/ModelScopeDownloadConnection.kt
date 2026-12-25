@@ -29,7 +29,7 @@ internal class ModelScopeDownloadAccessException(val site: ModelScopeSite) : IOE
 
 /** Follows HTTPS redirects without forwarding a site's token to another site or storage host. */
 internal fun openModelScopeDownloadConnection(
-  url: URL, token: String?, offset: Long,
+  url: URL, token: String?, offset: Long, length: Int? = null,
   open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ): HttpURLConnection {
   val site = requireNotNull(modelScopeSiteForUrl(url.toString()))
@@ -40,7 +40,7 @@ internal fun openModelScopeDownloadConnection(
   while (true) {
     val connection = open(current)
     try {
-      connection.configureDownloadRequest(offset)
+      connection.configureDownloadRequest(offset, length)
       connection.instanceFollowRedirects = false
       val onOriginalSite = modelScopeSiteForUrl(current.toString()) == site
       if (useCredentials && onOriginalSite) setModelScopeCredentials(connection, token)

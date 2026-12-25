@@ -1270,14 +1270,25 @@
   <string name="hf_explore_download_count">%1$s downloads</string>
   <string name="hf_explore_like_count">%1$s likes</string>
   <string name="hf_explore_updated_date">Updated: %1$s</string>
-  <string name="hf_files_possible">Compatible files</string>
-  <string name="hf_files_other">May not be compatible</string>
+  <string name="hf_files_title">Model files</string>
+  <string name="hf_file_checking">Checking compatibility</string>
+  <string name="hf_file_unknown">Compatibility unknown</string>
+  <string name="hf_file_too_large">Too large for this device\'s memory</string>
+  <string name="hf_file_other_hardware">Made for different hardware</string>
+  <string name="variant_gpu_cpu">GPU / CPU</string>
+  <!-- %1$s is a chip name, such as Tensor G5, %2$s is NPU or TPU -->
+  <string name="hf_file_needs_chip">Needs %1$s %2$s</string>
+  <plurals name="variants_show_unsupported">
+    <item quantity="one">Show unsupported variant (%1$d)</item>
+    <item quantity="other">Show unsupported variants (%1$d)</item>
+  </plurals>
+  <plurals name="variants_hide_unsupported">
+    <item quantity="one">Hide unsupported variant (%1$d)</item>
+    <item quantity="other">Hide unsupported variants (%1$d)</item>
+  </plurals>
   <string name="hf_compatibility_info_tooltip">About compatibility checks</string>
   <string name="hf_compatibility_info_title">Compatibility checks</string>
-  <string name="hf_compatible_info_body">OlliteRT compares the model file\'s size with half of your device\'s total memory and looks for hardware names in the filename. These are estimates only. OlliteRT does not run the model on your device to verify that it works with your phone\'s hardware.\n\nCheck the model page for requirements.</string>
-  <string name="hf_compatibility_info_body">A model file may appear here if it is larger than half of your device\'s total memory or its name suggests different hardware. These are estimates only. OlliteRT does not run the model on your device to verify that it works with your phone\'s hardware. Files in either section may still work or fail.\n\nCheck the model page for requirements.</string>
-  <string name="hf_files_other_hint">These files may not work on this device.</string>
-  <string name="hf_files_estimate">Based on the file name and your device, these files should be compatible, but compatibility cannot be guaranteed. Check the model page for details.</string>
+  <string name="hf_compatibility_info_body">OlliteRT reads a small part of each file to find the chip it was made for. It also compares the file size with half of your device\'s total memory. If a file cannot be read, OlliteRT uses the file name instead.\n\nThese are estimates only. OlliteRT does not run the model to verify that it works. You can still import an unsupported file.\n\nCheck the model page for requirements.</string>
   <string name="hf_sheet_import">Import Model</string>
   <string name="hf_sheet_copy_link">Copy model link</string>
   <string name="hf_sheet_no_files">This repository has no supported model files.</string>

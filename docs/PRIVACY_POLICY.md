@@ -29,7 +29,7 @@ OlliteRT uses the following outbound connections.
 
 | Connection | When | What's Sent | Can Be Disabled |
 |:-----------|:-----|:------------|:----------------|
-| **Hugging Face and ModelScope browsing** | When you search or open a repository in Models | Search text, sort and page information, or the repository ID and revision, as needed. If configured, the provider token is sent to the matching service. | Import models from local storage |
+| **Hugging Face and ModelScope browsing** | When you search or open a repository in Models | Search text, sort and page information, or the repository ID, revision, and file names, as needed. When you open a repository, the app reads a small part of each model file to check compatibility. The provider can redirect these reads to its storage service. If configured, the provider token is sent to the matching service. | Import models from local storage |
 | **Model downloads** | When you check access or download a file | Repository, revision, file path and, for resumed downloads, a byte range. The provider can redirect the file request to its storage service. A configured token is sent when the request uses the matching provider. | Import models from local storage |
 | **Provider token checks** | When you tap **Test** in Settings → Provider Tokens. OlliteRT also checks a saved Hugging Face token when an authenticated download access check returns HTTP 401. | The provider token, sent to that service's account endpoint | Skip the manual test. Remove the saved Hugging Face token to prevent automatic token checks. |
 | **GitHub update check** | Periodically (configurable) | HTTP request to GitHub Releases API | Disable in Settings → App Updates |
@@ -37,7 +37,7 @@ OlliteRT uses the following outbound connections.
 
 Custom model sources are fetched from URLs you configure. The built-in Official source points to a JSON file hosted on GitHub. If you add a custom model source, OlliteRT will periodically fetch its URL — only the HTTP request itself is sent; no device data, usage metrics, or personal information is included.
 
-ModelScope International and China use separate tokens. ModelScope's catalog and download requests can send the matching token in an authorization header and a session cookie. The token check uses an authorization header. The app sends each ModelScope token only to its matching site.
+ModelScope International and China use separate tokens. ModelScope's catalog, file check, and download requests can send the matching token in an authorization header and a session cookie. The token check uses an authorization header. The app sends each ModelScope token only to its matching site.
 
 OlliteRT has no analytics endpoints, crash reporters, or telemetry services.
 

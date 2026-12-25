@@ -91,7 +91,9 @@ Tap the **+** button on the Models screen to explore Hugging Face or ModelScope,
 - Search and sort LiteRT-LM repositories, then select a repository and a `.litertlm` file. The link button also accepts a repository ID, model page, or direct file URL.
 - A direct file link selects that file. If it is already imported, choose another file manually. When a provider is offline, you can manage saved files. Connect to the provider to import a variant.
 - Check the model card for device compatibility. Select the accelerators and capabilities that the file supports, then tap **Import Model**. The model appears on Models, where you can start its download when ready.
-- Files are grouped using filename hints and a device-memory estimate. This does not test whether a file will run; all files remain selectable.
+- OlliteRT reads a small part of each file to find the chip it was made for, and compares the file size with your device's memory. If a file cannot be read, for example because its repository is gated, OlliteRT uses the filename instead. When the filename and size show no problem, the file is marked **Compatibility unknown**.
+- NPU files that match your device's chip are marked **Experimental**. OlliteRT supports the NPU of Google Tensor chips only.
+- Tap **Show unsupported variants** to see the files that need other hardware or more memory. You can still import them. These checks do not test whether a file will run.
 - LiteRT Community repositories appear first within the results returned by Hugging Face. Check each model card for device compatibility.
 - Results load page by page and remain incomplete until loading finishes. For a failed page request, Retry continues from the last completed page. Invalid pagination requires a refresh; exceptionally large searches must be narrowed to protect device memory.
 - Some repositories require a Hugging Face token and acceptance of their terms before download. Configure the token in Settings and accept the terms on the model card if required.
@@ -104,7 +106,7 @@ Tap the **+** button on the Models screen to explore Hugging Face or ModelScope,
 - Choose International (`modelscope.ai`, the default) or China (`modelscope.cn`) in the browser. The sites have separate catalogs, so results can differ. Imported models keep their original site when you change the choice.
 - Select a `.litertlm` file and configure its capabilities and accelerators. The model is added to Models; start its download there when ready.
 - ModelScope lists downloads, likes, and update dates. File variants appear after opening a repository because search results do not include its files.
-- Each selection is pinned to the file's revision. Compatibility estimates do not guarantee that a model will run. Check the model card and its license before downloading.
+- Each selection is pinned to the file's revision. Files are checked in the same way as on Hugging Face, which does not guarantee that a model will run. Check the model card and its license before downloading.
 - Public repositories can be opened without a token. For private or gated repositories, add a read token in **Settings → Provider Tokens** for the matching site and complete any access approval on ModelScope. The two sites use separate tokens. ModelScope can rate-limit requests even with a token; retry later if needed.
 
 **From a local `.litertlm` file:**

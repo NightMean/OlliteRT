@@ -17,23 +17,38 @@ package com.ollitert.llm.server.ui.modelmanager
 
 import java.util.Locale
 
+internal fun isTooLargeForMemory(size: Long?, totalMemory: Long?): Boolean =
+  size != null && size > 0 && totalMemory != null && totalMemory > 0 && size > totalMemory / 2
+
 /** Filename and memory clues only; the result does not establish runtime support. */
 internal fun mayWorkOnDevice(path: String, size: Long?, totalMemory: Long?, device: String): Boolean {
-  if (size != null && size > 0 && totalMemory != null && totalMemory > 0 && size > totalMemory / 2) return false
+  if (isTooLargeForMemory(size, totalMemory)) return false
   val tokens = path.substringAfterLast('/').lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+"))
-  if (tokens.any { it in setOf("apple", "metal", "ios", "intel", "amd", "nvidia") }) return false
+  // OlliteRT can only use the NPU of Google Tensor chips, so a file named after another chip does not
+  // run even on a phone that has that chip.
+  if (tokens.any { it in OTHER_HARDWARE || OTHER_CHIP.matches(it) }) return false
+  // An uncompiled NPU file needs a compiler that OlliteRT does not include.
+  if ("uncompiled" in tokens) return false
+  if (tokens.none { it in TENSOR_NAMES }) return true
   val deviceTokens = device.lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+"))
-  val chip = Regex("(?:sm|mt)[0-9]{4,5}")
-  val fileChips = tokens.filter { chip.matches(it) }.toSet()
-  val deviceChips = deviceTokens.filter { chip.matches(it) }.toSet()
-  if (fileChips.isNotEmpty() && deviceChips.isNotEmpty() && fileChips.intersect(deviceChips).isEmpty()) return false
-  val vendors = listOf(
-    setOf("tensor", "zuma", "gs101", "gs201", "laguna"),
-    setOf("snapdragon", "qualcomm", "qcom"),
-    setOf("dimensity", "mediatek", "mtk"),
-    setOf("exynos", "samsung"),
-  )
-  val fileVendors = vendors.indices.filter { index -> tokens.any { it in vendors[index] } }.toSet()
-  val deviceVendors = vendors.indices.filter { index -> deviceTokens.any { it in vendors[index] } }.toSet()
-  return fileVendors.isEmpty() || deviceVendors.isEmpty() || fileVendors.intersect(deviceVendors).isNotEmpty()
+  val fileGeneration = tensorGeneration(tokens)
+  return deviceTokens.any { it in TENSOR_NAMES } &&
+    (fileGeneration == null || fileGeneration == tensorGeneration(deviceTokens))
 }
+
+/** True when the filename says that the file holds compiled NPU code. */
+internal fun isNamedForNpu(path: String): Boolean =
+  path.substringAfterLast('/').lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+"))
+    .any { it == "npu" || it in TENSOR_NAMES || OTHER_CHIP.matches(it) }
+
+private val TENSOR_NAMES = setOf("tensor", "zuma", "gs101", "gs201", "laguna")
+private val OTHER_HARDWARE = setOf(
+  "apple", "metal", "ios", "coreai", "intel", "amd", "nvidia",
+  "snapdragon", "qualcomm", "qcom", "dimensity", "mediatek", "mtk", "exynos", "samsung",
+)
+private val OTHER_CHIP = Regex("(?:sm|mt|qcs)[0-9]{4,5}")
+private val TENSOR_GENERATION = Regex("g[0-9]")
+
+/** Reads "g5" from "Tensor G5" or "Tensor_G5". The first Tensor chip has no number. */
+private fun tensorGeneration(tokens: List<String>): String? =
+  tokens.zipWithNext().firstOrNull { (first, second) -> first == "tensor" && TENSOR_GENERATION.matches(second) }?.second

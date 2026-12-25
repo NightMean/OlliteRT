@@ -23,6 +23,7 @@ import androidx.lifecycle.viewModelScope
 import com.ollitert.llm.server.data.allowlist.DiscoveredProvider
 import com.ollitert.llm.server.data.repository.DefaultDiscoveredModelsRepository
 import com.ollitert.llm.server.data.repository.DiscoveredModelsRepository
+import com.ollitert.llm.server.data.allowlist.ModelFileTarget
 import com.ollitert.llm.server.data.allowlist.ModelScopeCatalog
 import com.ollitert.llm.server.data.allowlist.ModelScopeAccessException
 import com.ollitert.llm.server.data.allowlist.ModelScopeFile
@@ -30,10 +31,13 @@ import com.ollitert.llm.server.data.allowlist.ModelScopeModel
 import com.ollitert.llm.server.data.allowlist.ModelScopeRateLimitException
 import com.ollitert.llm.server.data.allowlist.ModelScopeSort
 import com.ollitert.llm.server.data.allowlist.ModelScopeSite
+import com.ollitert.llm.server.data.allowlist.modelScopeFileUrl
 import com.ollitert.llm.server.data.allowlist.parseModelScopeLink
 import com.ollitert.llm.server.data.allowlist.retryModelScopeRateLimit
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.proto.ImportedModel
+import com.ollitert.llm.server.worker.readModelScopeFileTarget
+import java.net.URL
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -78,6 +82,8 @@ internal data class ModelScopeExploreState(
   val linkError: Boolean = false,
   val selectedPath: String? = null,
   val failedModel: ModelScopeModel? = null,
+  /** Results of the file checks by path. A missing path is still being checked. */
+  val fileTargets: Map<String, ModelFileTarget> = emptyMap(),
 ) {
   val showAccessDialog get() = accessDenied && accessDeniedSequence > acknowledgedAccessSequence
   val showModelError get() = error && !showAccessDialog && details == null && failedModel != null
@@ -93,6 +99,7 @@ internal class ModelScopeExploreViewModel internal constructor(
   private val saveSite: (ModelScopeSite) -> Unit = {},
   private val discoveredModelsRepository: DiscoveredModelsRepository =
     DefaultDiscoveredModelsRepository { context.getExternalFilesDir(null) },
+  private val readFileTarget: (url: String, site: ModelScopeSite) -> ModelFileTarget = { _, _ -> ModelFileTarget.Unknown },
 ) : ViewModel() {
   @Inject constructor(
     @ApplicationContext context: Context,
@@ -104,11 +111,15 @@ internal class ModelScopeExploreViewModel internal constructor(
       token = ServerPrefs.getModelScopeToken(context, site == ModelScopeSite.INTERNATIONAL)) },
     { site -> ServerPrefs.setModelScopeSite(context, site.name) },
     discoveredModelsRepository,
+    { url, site ->
+      readModelScopeFileTarget(URL(url), ServerPrefs.getModelScopeToken(context, site == ModelScopeSite.INTERNATIONAL))
+    },
   )
 
   private val _state = MutableStateFlow(ModelScopeExploreState(site = initialSite, detailsSite = initialSite))
   val state = _state.asStateFlow()
   private var job: Job? = null
+  private var fileCheckJob: Job? = null
 
   init { refresh() }
 
@@ -199,6 +210,7 @@ internal class ModelScopeExploreViewModel internal constructor(
       try {
         val files = withContext(io) { retryModelScopeRateLimit { catalogForSite(site).files(model.id) } }
         _state.update { it.copy(details = model, detailsOffline = false, files = files, selectedPath = null, openingModelId = null) }
+        checkFiles(model, files, site)
       } catch (e: CancellationException) { throw e }
       catch (e: Exception) {
         Log.w("OlliteRT.ModelScope", "Model file listing failed", e)
@@ -207,6 +219,20 @@ internal class ModelScopeExploreViewModel internal constructor(
           accessDeniedSequence = it.accessDeniedSequence + if (e is ModelScopeAccessException) 1 else 0)
           else it.copy(openingModelId = null, error = true, failedModel = model, rateLimited = e is ModelScopeRateLimitException, accessDenied = e is ModelScopeAccessException, accessDeniedSite = site, accessDeniedSequence = it.accessDeniedSequence + if (e is ModelScopeAccessException) 1 else 0) }
       }
+    }
+  }
+
+  private fun checkFiles(model: ModelScopeModel, files: List<ModelScopeFile>, site: ModelScopeSite) {
+    fileCheckJob?.cancel()
+    _state.update { it.copy(fileTargets = emptyMap()) }
+    val revisions = files.associate { it.path to it.revision }
+    fileCheckJob = viewModelScope.launch {
+      checkModelFiles(
+        files = revisions.keys.toList(),
+        dispatcher = io,
+        readTarget = { path -> readFileTarget(modelScopeFileUrl(model.id, revisions.getValue(path), path, site), site) },
+        onResult = { path, target -> _state.update { it.copy(fileTargets = it.fileTargets + (path to target)) } },
+      )
     }
   }
 
@@ -234,6 +260,7 @@ internal class ModelScopeExploreViewModel internal constructor(
         }
         require(link.path == null || files.any { it.path == link.path })
         _state.update { it.copy(details = model, detailsSite = site, detailsOffline = false, files = files, selectedPath = link.path, linkLoading = false) }
+        checkFiles(model, files, site)
       } catch (e: CancellationException) { throw e }
       catch (e: Exception) {
         Log.w("OlliteRT.ModelScope", "Could not open repository link", e)
@@ -250,7 +277,8 @@ internal class ModelScopeExploreViewModel internal constructor(
 
   fun closeDetails() {
     if (_state.value.saving) return
-    _state.update { it.copy(details = null, detailsOffline = false, alreadyAdded = false, error = false) }
+    fileCheckJob?.cancel()
+    _state.update { it.copy(fileTargets = emptyMap(), details = null, detailsOffline = false, alreadyAdded = false, error = false) }
     if (_state.value.page == 0) refresh()
   }
   fun consumeImportedModel() { _state.update { it.copy(addedModelName = null) } }
