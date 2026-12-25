@@ -188,7 +188,7 @@ constructor(
       for (i in 0 until runCount) {
         Log.d(TAG, "Start running #$i...")
         val benchmarkInfo =
-          LiteRtEngineFactory.withNativeFlagScope {
+          LiteRtEngineFactory.withNativeFlagScope(backend) {
             benchmark(
               modelPath = modelPath,
               backend = backend,

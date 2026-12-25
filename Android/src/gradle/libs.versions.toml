@@ -17,6 +17,9 @@ dataStore = "1.2.1"
 protobuf = "0.10.0"
 protobufJavaLite = "4.34.1"
 litertlm = "0.20.1"
+# NPU dispatch ABI must match the LiteRT core inside litertlm. Use the com.google.ai.edge.litert
+# version from the litertlm-android POM; a mismatch can fail as "Failed to allocate tensors".
+litertNpuRuntime = "2.4.1"
 markdownRenderer = "0.40.2"
 splashscreen = "1.2.0"
 hilt = "2.60.1"
@@ -53,6 +56,7 @@ material-icon-extended = { group = "androidx.compose.material", name = "material
 androidx-work-runtime = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntime" }
 androidx-datastore = { group = "androidx.datastore", name = "datastore", version.ref = "dataStore" }
 litertlm = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }
+litert-npu-runtime-google-tensor = { group = "com.google.ai.edge.litert", name = "litert-npu-runtime-google-tensor", version.ref = "litertNpuRuntime" }
 markdown-renderer-m3 = { group = "com.mikepenz", name = "multiplatform-markdown-renderer-m3-android", version.ref = "markdownRenderer" }
 androidx-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "splashscreen" }
 protobuf-javalite = { group = "com.google.protobuf", name = "protobuf-javalite", version.ref = "protobufJavaLite" }
