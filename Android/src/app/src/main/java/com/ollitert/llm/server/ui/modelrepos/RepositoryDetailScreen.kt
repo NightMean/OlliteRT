@@ -55,7 +55,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -63,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.ui.common.openLink
 import com.ollitert.llm.server.ui.theme.destructiveButtonColors
 import com.ollitert.llm.server.common.humanReadableSize
 import com.ollitert.llm.server.ui.common.MarkdownText
@@ -126,7 +126,7 @@ fun RepositoryDetailScreen(
             )
           }
 
-          val uriHandler = LocalUriHandler.current
+          val context = LocalContext.current
           Column {
             Text(
               text = stringResource(R.string.repo_detail_url),
@@ -138,7 +138,7 @@ fun RepositoryDetailScreen(
                 text = repo.url,
                 style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.Underline),
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable { uriHandler.openUri(repo.url) },
+                modifier = Modifier.clickable { context.openLink(repo.url) },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
               )

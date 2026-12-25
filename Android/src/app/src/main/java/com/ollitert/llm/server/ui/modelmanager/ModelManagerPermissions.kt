@@ -38,6 +38,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.ui.common.WarningBanner
+import com.ollitert.llm.server.ui.common.openOrExplain
 
 /**
  * Notification and battery settings that warrant a warning on the Models screen.
@@ -105,7 +106,7 @@ fun PermissionWarningBanner(
       val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
         data = "package:${context.packageName}".toUri()
       }
-      context.startActivity(intent)
+      context.openOrExplain { context.startActivity(intent) }
     },
   )
 }

@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.ollitert.llm.server.OlliteRTApplication
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.floatingmonitor.FloatingMonitorPermissionCoordinator
+import com.ollitert.llm.server.ui.common.openOrExplain
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
 
 @Composable
@@ -81,8 +82,7 @@ internal fun GeneralCard(vm: SettingsViewModel) {
           !FloatingMonitorPermissionCoordinator.hasOverlayPermission(context)
         ) {
           showAndroid10OverlayHelp = false
-          isAwaitingOverlayPermission = true
-          FloatingMonitorPermissionCoordinator.requestOverlayPermission(context)
+          isAwaitingOverlayPermission = context.openOrExplain { FloatingMonitorPermissionCoordinator.requestOverlayPermission(context) }
           false
         } else {
           true

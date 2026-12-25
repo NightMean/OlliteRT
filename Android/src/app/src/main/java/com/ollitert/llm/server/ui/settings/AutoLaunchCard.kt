@@ -37,17 +37,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.ui.common.highlightSearchMatches
+import com.ollitert.llm.server.ui.common.openLink
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
 @Composable
 internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModelNames: List<String>) {
-  val uriHandler = LocalUriHandler.current
+  val context = LocalContext.current
 
   SettingsCard(
     icon = Icons.Outlined.PlayArrow,
@@ -154,7 +155,7 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModelNames: List<St
         modifier = Modifier
           .fillMaxWidth()
           .clip(RoundedCornerShape(12.dp))
-          .clickable { uriHandler.openUri("https://dontkillmyapp.com") }
+          .clickable { context.openLink("https://dontkillmyapp.com") }
           .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {

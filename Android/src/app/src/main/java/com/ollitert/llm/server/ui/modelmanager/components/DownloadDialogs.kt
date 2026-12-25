@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -52,6 +53,7 @@ import com.ollitert.llm.server.data.allowlist.ModelScopeSite
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.prefs.bytesToGb
 import com.ollitert.llm.server.data.repository.RequestLogStore
+import com.ollitert.llm.server.ui.common.openOrExplain
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
 private val SHEET_MAX_WIDTH = 480.dp
@@ -67,6 +69,7 @@ internal fun GatedAgreementSheet(
   agreementAckLauncher: ActivityResultLauncher<Intent>,
   onDismiss: () -> Unit,
 ) {
+  val context = LocalContext.current
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
@@ -90,7 +93,7 @@ internal fun GatedAgreementSheet(
             val agreementUrl = model.url.substring(0, index)
             val customTabsIntent = CustomTabsIntent.Builder().build()
             customTabsIntent.intent.setData(agreementUrl.toUri())
-            agreementAckLauncher.launch(customTabsIntent.intent)
+            context.openOrExplain(R.string.error_no_app_for_link) { agreementAckLauncher.launch(customTabsIntent.intent) }
           }
           onDismiss()
         }

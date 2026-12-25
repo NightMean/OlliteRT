@@ -39,7 +39,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -58,6 +57,7 @@ import com.ollitert.llm.server.ui.common.DonateDialog
 import com.ollitert.llm.server.ui.common.EngagementPromptDialog
 import com.ollitert.llm.server.ui.common.GpuUnavailableDialog
 import com.ollitert.llm.server.runtime.GpuAvailability
+import com.ollitert.llm.server.ui.common.openLink
 import com.ollitert.llm.server.ui.gettingstarted.GettingStartedScreen
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerScreen
 import com.ollitert.llm.server.ui.modelmanager.HuggingFaceExploreScreen
@@ -122,7 +122,6 @@ fun OlliteRTNavHost(
 ) {
   val lifecycleOwner = LocalLifecycleOwner.current
   val context = LocalContext.current
-  val uriHandler = LocalUriHandler.current
 
   // Track app foreground state
   DisposableEffect(lifecycleOwner) {
@@ -170,7 +169,7 @@ fun OlliteRTNavHost(
       onStarOnGitHub = {
         showEngagementPrompt = false
         serverViewModel.setEngagementPromptPermanentlyDismissed()
-        uriHandler.openUri(GitHubConfig.REPO_URL)
+        context.openLink(GitHubConfig.REPO_URL)
       },
       onDismiss = { permanentlyDismiss ->
         showEngagementPrompt = false

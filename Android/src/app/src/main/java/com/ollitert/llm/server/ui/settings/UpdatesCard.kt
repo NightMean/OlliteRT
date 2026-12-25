@@ -47,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,6 +55,8 @@ import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.ui.common.TooltipIconButton
 import com.ollitert.llm.server.ui.common.highlightSearchMatches
+import com.ollitert.llm.server.ui.common.openLink
+import com.ollitert.llm.server.ui.common.openOrExplain
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import com.ollitert.llm.server.worker.UpdateCheckWorker
@@ -102,7 +103,7 @@ internal fun UpdatesCard(vm: SettingsViewModel, context: Context) {
               putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
               putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, UpdateCheckWorker.UPDATE_CHANNEL_ID)
             }
-            context.startActivity(intent)
+            context.openOrExplain { context.startActivity(intent) }
           },
         )
       }
@@ -165,7 +166,7 @@ internal fun UpdatesCard(vm: SettingsViewModel, context: Context) {
             val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
               putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
             }
-            context.startActivity(intent)
+            context.openOrExplain { context.startActivity(intent) }
           },
         )
       }
@@ -230,14 +231,13 @@ internal fun UpdatesCard(vm: SettingsViewModel, context: Context) {
           }
         }
         if (hasUpdate && !availableUrl.isNullOrBlank()) {
-          val uriHandler = LocalUriHandler.current
           val url = availableUrl ?: ""
           TooltipIconButton(
             icon = Icons.Outlined.FileDownload,
             tooltip = stringResource(R.string.settings_download_version, availableVersion ?: ""),
             onClick = {
               val intent = UpdateCheckWorker.buildUpdateIntent(context, url)
-              intent.data?.let { uri -> uriHandler.openUri(uri.toString()) }
+              intent.data?.let { uri -> context.openLink(uri.toString()) }
             },
           )
         } else {
@@ -267,7 +267,7 @@ internal fun UpdatesCard(vm: SettingsViewModel, context: Context) {
             val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
               putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
             }
-            context.startActivity(intent)
+            context.openOrExplain { context.startActivity(intent) }
           }
           .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

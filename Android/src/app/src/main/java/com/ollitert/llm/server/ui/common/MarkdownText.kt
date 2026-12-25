@@ -20,11 +20,15 @@ package com.ollitert.llm.server.ui.common
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
@@ -110,19 +114,28 @@ fun MarkdownText(
 
   // TalkBack reads styled spans as color metadata — provide plain text instead.
   val plainText = text.replace(markdownSyntaxRegex, "").trim()
+  val context = LocalContext.current
+  // The Markdown library opens links with this handler, and hides the error when no app can open one.
+  val uriHandler = remember(context) {
+    object : UriHandler {
+      override fun openUri(uri: String) = context.openLink(uri)
+    }
+  }
   Box(modifier = Modifier.clearAndSetSemantics { contentDescription = plainText }) {
     if (state is State.Success) {
-      Markdown(
-        state = state,
-        modifier = modifier,
-        colors = markdownColor(text = textColor),
-        typography = markdownTypography(
-          paragraph = textStyle,
-          text = textStyle,
-          textLink = TextLinkStyles(style = SpanStyle(color = linkColor)),
-        ),
-        annotator = annotator,
-      )
+      CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+        Markdown(
+          state = state,
+          modifier = modifier,
+          colors = markdownColor(text = textColor),
+          typography = markdownTypography(
+            paragraph = textStyle,
+            text = textStyle,
+            textLink = TextLinkStyles(style = SpanStyle(color = linkColor)),
+          ),
+          annotator = annotator,
+        )
+      }
     }
   }
 }

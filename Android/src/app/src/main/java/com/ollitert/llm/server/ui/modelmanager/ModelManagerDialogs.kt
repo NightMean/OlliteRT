@@ -84,6 +84,7 @@ import com.ollitert.llm.server.ui.common.ErrorAlertDialog
 import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
 import com.ollitert.llm.server.ui.common.UrlInputDialog
 import com.ollitert.llm.server.ui.common.WarningBanner
+import com.ollitert.llm.server.ui.common.openOrExplain
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -207,7 +208,7 @@ fun ModelManagerDialogs(
                 type = "*/*"
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
               }
-              filePickerLauncher.launch(intent)
+              context.openOrExplain(R.string.error_no_file_picker) { filePickerLauncher.launch(intent) }
             }
           },
         )
@@ -224,7 +225,7 @@ fun ModelManagerDialogs(
                 type = "application/json"
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
               }
-              modelListPickerLauncher.launch(intent)
+              context.openOrExplain(R.string.error_no_file_picker) { modelListPickerLauncher.launch(intent) }
             }
           },
         )

@@ -33,17 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
-import com.ollitert.llm.server.ui.theme.customColors
 
 private const val LITERT_LM_ISSUES_URL = "https://github.com/google-ai-edge/LiteRT-LM/issues"
 
@@ -53,26 +46,12 @@ fun GpuUnavailableDialog(
   showDontShowAgain: Boolean = false,
   onDontShowAgainChecked: ((Boolean) -> Unit)? = null,
 ) {
-  val uriHandler = LocalUriHandler.current
   var dontShowAgain by remember { mutableStateOf(false) }
 
   val bodyText = buildAnnotatedString {
     append(stringResource(R.string.gpu_unavailable_dialog_body))
     append(" ")
-    withLink(
-      link = LinkAnnotation.Url(
-        url = LITERT_LM_ISSUES_URL,
-        styles = TextLinkStyles(
-          style = SpanStyle(
-            color = MaterialTheme.customColors.linkColor,
-            textDecoration = TextDecoration.Underline,
-          ),
-        ),
-        linkInteractionListener = { uriHandler.openUri(LITERT_LM_ISSUES_URL) },
-      ),
-    ) {
-      append(stringResource(R.string.gpu_unavailable_dialog_link_text))
-    }
+    append(buildTrackableUrlAnnotatedString(LITERT_LM_ISSUES_URL, stringResource(R.string.gpu_unavailable_dialog_link_text)))
   }
 
   AlertDialog(

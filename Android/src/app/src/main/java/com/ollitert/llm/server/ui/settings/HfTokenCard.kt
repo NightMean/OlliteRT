@@ -49,10 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -60,12 +56,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.GitHubConfig
 import com.ollitert.llm.server.ui.common.TooltipIconButton
+import com.ollitert.llm.server.ui.common.buildTrackableUrlAnnotatedString
 import com.ollitert.llm.server.ui.common.olliteTextFieldColors
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
@@ -85,21 +80,7 @@ internal fun HfTokenCard(state: ProviderTokensState, onChange: (ProviderToken, S
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Text(
-      text = buildAnnotatedString {
-        withLink(
-          LinkAnnotation.Url(
-            url = "${GitHubConfig.HUGGINGFACE_BASE_URL}/settings/tokens",
-            styles = TextLinkStyles(
-              style = SpanStyle(
-                color = OlliteRTPrimary,
-                textDecoration = TextDecoration.Underline,
-              ),
-            ),
-          ),
-        ) {
-          append(hfTokenLinkText)
-        }
-      },
+      text = buildTrackableUrlAnnotatedString("${GitHubConfig.HUGGINGFACE_BASE_URL}/settings/tokens", hfTokenLinkText, OlliteRTPrimary),
       style = MaterialTheme.typography.bodySmall,
     )
     Spacer(modifier = Modifier.height(8.dp))
@@ -118,12 +99,10 @@ private fun ModelScopeTokenField(value: String, onChange: (String) -> Unit, cont
   Text(label, style = MaterialTheme.typography.titleMedium)
   Text(stringResource(R.string.settings_modelscope_token_desc), style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant)
-  Text(buildAnnotatedString {
-    withLink(LinkAnnotation.Url(tokenUrl, styles = TextLinkStyles(style = SpanStyle(
-      color = OlliteRTPrimary, textDecoration = TextDecoration.Underline)))) {
-      append(tokenUrl.removePrefix("https://").removePrefix("www."))
-    }
-  }, style = MaterialTheme.typography.bodySmall)
+  Text(
+    buildTrackableUrlAnnotatedString(tokenUrl, tokenUrl.removePrefix("https://").removePrefix("www."), OlliteRTPrimary),
+    style = MaterialTheme.typography.bodySmall,
+  )
   Spacer(Modifier.height(8.dp))
   ProviderTokenField(value, onChange, context, stringResource(R.string.settings_modelscope_token_placeholder), label, check, onTest)
 }

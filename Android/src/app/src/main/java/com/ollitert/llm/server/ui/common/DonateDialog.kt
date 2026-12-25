@@ -50,7 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,7 +66,6 @@ import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 fun DonateDialog(
   onDismiss: () -> Unit,
 ) {
-  val uriHandler = LocalUriHandler.current
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(stringResource(R.string.dialog_donate_title)) },
@@ -81,9 +80,9 @@ fun DonateDialog(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(modifier = Modifier.height(4.dp))
-        DonateOption(stringResource(R.string.donate_github_sponsors), GitHubConfig.DONATE_GITHUB_SPONSORS, uriHandler, onDismiss)
-        DonateOption(stringResource(R.string.donate_buy_me_a_coffee), GitHubConfig.DONATE_BUY_ME_A_COFFEE, uriHandler, onDismiss)
-        DonateOption(stringResource(R.string.donate_kofi), GitHubConfig.DONATE_KOFI, uriHandler, onDismiss)
+        DonateOption(stringResource(R.string.donate_github_sponsors), GitHubConfig.DONATE_GITHUB_SPONSORS, onDismiss)
+        DonateOption(stringResource(R.string.donate_buy_me_a_coffee), GitHubConfig.DONATE_BUY_ME_A_COFFEE, onDismiss)
+        DonateOption(stringResource(R.string.donate_kofi), GitHubConfig.DONATE_KOFI, onDismiss)
       }
     },
     confirmButton = {},
@@ -236,9 +235,9 @@ fun EngagementPromptDialog(
 fun DonateOption(
   label: String,
   url: String,
-  uriHandler: androidx.compose.ui.platform.UriHandler,
   onDismiss: () -> Unit,
 ) {
+  val context = LocalContext.current
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -246,7 +245,7 @@ fun DonateOption(
       .background(MaterialTheme.colorScheme.surfaceContainerHighest)
       .clickable {
         onDismiss()
-        uriHandler.openUri(url)
+        context.openLink(url)
       }
       .padding(horizontal = 16.dp, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,

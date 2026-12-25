@@ -267,6 +267,9 @@
   <string name="toast_settings_reset">Settings reset to defaults</string>
   <string name="toast_logs_cleared">Activity log entries deleted</string>
   <string name="toast_token_cleared">Token cleared</string>
+  <string name="error_no_app_for_link">No app on this device can open this link</string>
+  <string name="error_no_file_picker">No app on this device can choose files</string>
+  <string name="error_screen_not_available">This device cannot open this screen</string>
   <string name="toast_token_regenerated">Token regenerated — save to apply</string>
   <string name="toast_settings_saved_reload_pending">Settings saved — model will reload after loading finishes</string>
   <string name="toast_settings_saved_reloading">Settings saved — model is reloading</string>

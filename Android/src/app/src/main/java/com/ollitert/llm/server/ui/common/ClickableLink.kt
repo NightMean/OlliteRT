@@ -27,8 +27,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -43,8 +44,12 @@ import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.ui.theme.customColors
 
 @Composable
-fun buildTrackableUrlAnnotatedString(url: String, linkText: String): AnnotatedString {
-  val uriHandler = LocalUriHandler.current
+fun buildTrackableUrlAnnotatedString(
+  url: String,
+  linkText: String,
+  color: Color = MaterialTheme.customColors.linkColor,
+): AnnotatedString {
+  val context = LocalContext.current
   return buildAnnotatedString {
     withLink(
       link =
@@ -58,9 +63,7 @@ fun buildTrackableUrlAnnotatedString(url: String, linkText: String): AnnotatedSt
                   textDecoration = TextDecoration.Underline,
                 )
             ),
-          linkInteractionListener = {
-            uriHandler.openUri(url)
-          },
+          linkInteractionListener = { context.openLink(url) },
         )
     ) {
       append(linkText)

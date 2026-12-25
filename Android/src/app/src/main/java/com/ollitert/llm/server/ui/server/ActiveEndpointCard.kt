@@ -39,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -48,6 +47,7 @@ import com.ollitert.llm.server.common.copyToClipboard
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyConfig
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyMode
 import com.ollitert.llm.server.ui.common.TooltipIconButton
+import com.ollitert.llm.server.ui.common.openLink
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import com.ollitert.llm.server.ui.theme.OlliteRTWarningYellow
 import com.ollitert.llm.server.ui.theme.SpaceGroteskFontFamily
@@ -63,7 +63,6 @@ internal fun ActiveEndpointCard(
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
-  val uriHandler = LocalUriHandler.current
 
   Box(
     modifier = modifier
@@ -106,7 +105,7 @@ internal fun ActiveEndpointCard(
           textDecoration = if (endpointUrl != null) TextDecoration.Underline else TextDecoration.None,
           modifier = if (endpointUrl != null) Modifier.clickable(
             onClickLabel = stringResource(R.string.status_open_endpoint),
-          ) { uriHandler.openUri(endpointUrl) } else Modifier,
+          ) { context.openLink(endpointUrl) } else Modifier,
         )
         val corsLabel = when {
           corsOrigins.isBlank() -> stringResource(R.string.status_cors_disabled)

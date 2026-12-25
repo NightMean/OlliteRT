@@ -48,7 +48,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -57,6 +56,7 @@ import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.GitHubConfig
 
+import com.ollitert.llm.server.ui.common.openLink
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import com.ollitert.llm.server.worker.UpdateCheckWorker
@@ -65,8 +65,6 @@ import java.net.URLEncoder
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ColumnScope.SettingsFooter(vm: SettingsViewModel, context: Context) {
-  val uriHandler = LocalUriHandler.current
-
   Spacer(modifier = Modifier.height(12.dp))
   FlowRow(
     modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -79,7 +77,7 @@ internal fun ColumnScope.SettingsFooter(vm: SettingsViewModel, context: Context)
         .clip(RoundedCornerShape(8.dp))
         .clickable {
           val intent = UpdateCheckWorker.buildUpdateIntent(context, UpdateCheckWorker.GITHUB_RELEASES_URL)
-          intent.data?.let { uri -> uriHandler.openUri(uri.toString()) }
+          intent.data?.let { uri -> context.openLink(uri.toString()) }
         }
         .padding(horizontal = 10.dp, vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -119,7 +117,7 @@ internal fun ColumnScope.SettingsFooter(vm: SettingsViewModel, context: Context)
           }
           val flavorParam = if (flavorDropdown.isNotEmpty()) "&flavor=$flavorDropdown" else ""
           val url = "${GitHubConfig.NEW_BUG_REPORT_URL}&device-info=$encoded$flavorParam"
-          uriHandler.openUri(url)
+          context.openLink(url)
         }
         .padding(horizontal = 10.dp, vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -202,7 +200,7 @@ internal fun ColumnScope.SettingsFooter(vm: SettingsViewModel, context: Context)
       textDecoration = TextDecoration.Underline,
       modifier = Modifier
         .clip(RoundedCornerShape(4.dp))
-        .clickable { uriHandler.openUri(GitHubConfig.PRIVACY_POLICY_URL) }
+        .clickable { context.openLink(GitHubConfig.PRIVACY_POLICY_URL) }
         .padding(horizontal = 8.dp, vertical = 2.dp),
     )
   }

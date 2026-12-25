@@ -78,6 +78,8 @@ import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.GitHubConfig
 import com.ollitert.llm.server.common.supportsRuntimeNotificationPermission
 import com.ollitert.llm.server.ui.common.GpuUnavailableDialog
+import com.ollitert.llm.server.ui.common.openLink
+import com.ollitert.llm.server.ui.common.openOrExplain
 import com.ollitert.llm.server.ui.theme.OlliteRTDeepBlue
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import com.ollitert.llm.server.ui.theme.OlliteRTSurfaceContainerHigh
@@ -130,7 +132,8 @@ fun GettingStartedScreen(
       val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
         data = "package:${context.packageName}".toUri()
       }
-      batteryOptLauncher.launch(intent)
+      // Not every phone has this system dialog. Setup must continue without it.
+      if (!context.openOrExplain { batteryOptLauncher.launch(intent) }) proceedOrShowGpuDialog()
     } else {
       proceedOrShowGpuDialog()
     }
@@ -291,9 +294,7 @@ fun GettingStartedScreen(
       Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.clickable {
-          context.startActivity(
-            Intent(Intent.ACTION_VIEW, GitHubConfig.REPO_URL.toUri())
-          )
+          context.openLink(GitHubConfig.REPO_URL)
         },
       ) {
         Text(

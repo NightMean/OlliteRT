@@ -94,6 +94,7 @@ import com.ollitert.llm.server.data.model.Repository
 import com.ollitert.llm.server.ui.common.SCREEN_CONTENT_MAX_WIDTH
 import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
 import com.ollitert.llm.server.ui.common.UrlInputDialog
+import com.ollitert.llm.server.ui.common.openOrExplain
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -284,7 +285,7 @@ fun RepositoryListScreen(
               type = "application/json"
               putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
             }
-            jsonPickerLauncher.launch(intent)
+            context.openOrExplain(R.string.error_no_file_picker) { jsonPickerLauncher.launch(intent) }
           }
         },
       )
