@@ -64,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -142,6 +143,7 @@ fun DownloadAndTryButton(
   serverStatus: ServerStatus = ServerStatus.STOPPED,
   activeModelName: String? = null,
   onStopServer: () -> Unit = {},
+  onCheckingAccessChange: (Boolean) -> Unit = {},
 ) {
   val isThisModelActive = activeModelName != null &&
     activeModelName.equals(model.name, ignoreCase = true)
@@ -193,6 +195,9 @@ fun DownloadAndTryButton(
     checkingToken = false
   }
 
+  val currentOnCheckingAccessChange by rememberUpdatedState(onCheckingAccessChange)
+  LaunchedEffect(checkingToken) { currentOnCheckingAccessChange(checkingToken) }
+
   val cardContainer = LocalPinnableContainer.current
   // Starring the card can move it outside the viewport before its access check returns.
   val keepCardComposed = checkingToken || showAgreementAckSheet
@@ -206,6 +211,7 @@ fun DownloadAndTryButton(
       contract = ActivityResultContracts.StartActivityForResult()
     ) {
       Log.d(TAG, "User closes the browser tab. Verifying access before downloading.")
+      checkingToken = true
       scope.launch(Dispatchers.IO) {
         val token = configuredHfTokenOrNull(modelManagerViewModel.getHfToken())
         val urlResult = modelManagerViewModel.getModelUrlResponse(model = model, accessToken = token)

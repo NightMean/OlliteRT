@@ -17,7 +17,13 @@
 package com.ollitert.llm.server.data.allowlist
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.Repository
+import com.ollitert.llm.server.data.model.UnsupportedModelVariant
 import com.ollitert.llm.server.data.model.repoCacheFilename
+import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +42,82 @@ class RepositoryManagerTest {
     )
     assertEquals(1, deduped.size)
     assertEquals("Official", deduped[0].second)
+  }
+
+  @Test
+  fun variantsAreKeptOnlyNextToTheParentOfTheirOwnSource() {
+    val official = listOf(
+      makeAllowedModel("Gemma-NPU", modelId = "community/gemma").copy(parentModelName = "Gemma"),
+      makeAllowedModel("Gemma", modelId = "community/gemma"),
+      makeAllowedModel("gemma-npu", modelId = "community/gemma").copy(parentModelName = "Gemma"),
+      makeAllowedModel("Orphan", modelId = "community/orphan").copy(parentModelName = "Missing"),
+    )
+    val thirdParty = listOf(
+      makeAllowedModel("Gemma", modelId = "community/gemma"),
+      makeAllowedModel("Gemma-Other-NPU", modelId = "community/gemma").copy(parentModelName = "Gemma"),
+    )
+    val sameFolder = listOf(
+      makeAllowedModel("Other", modelId = "someone/other"),
+      makeAllowedModel("Gemma NPU", modelId = "someone/other").copy(parentModelName = "Other"),
+    )
+    val deduped = RepositoryManager.deduplicateAllowedModels(
+      repoModels = listOf(official, thirdParty, sameFolder),
+      repoNames = listOf("Official", "Community", "Someone"),
+    )
+    assertEquals(listOf("Gemma", "Gemma-NPU", "Orphan", "Other"), deduped.map { it.first.name })
+  }
+
+  @Test
+  fun variantWithItsOwnModelIdFollowsTheFirstSourceRule() {
+    val standalone = listOf(makeAllowedModel("Gemma-NPU", modelId = "community/gemma-npu"))
+    val withParent = listOf(
+      makeAllowedModel("Gemma", modelId = "community/gemma"),
+      makeAllowedModel("Gemma-NPU", modelId = "community/gemma-npu").copy(parentModelName = "Gemma"),
+    )
+    fun merge(vararg sources: List<AllowedModel>) =
+      RepositoryManager.deduplicateAllowedModels(sources.toList(), listOf("First", "Second"))
+        .map { it.first.name to it.second }
+    assertEquals(listOf("Gemma-NPU" to "First", "Gemma" to "Second"), merge(standalone, withParent))
+    assertEquals(listOf("Gemma" to "First", "Gemma-NPU" to "First"), merge(withParent, standalone))
+  }
+
+  @Test
+  fun loadAllKeepsVariantsForOtherChipsOnlyOnTheirParent() = runTest {
+    val npu = makeAllowedModel("Gemma-NPU", modelId = "test/Gemma").copy(
+      parentModelName = "Gemma",
+      defaultConfig = DefaultConfig(accelerators = "npu"),
+      socToModelFiles = mapOf("tensor g6" to SocModelFile("npu.litertlm", url = null, commitHash = null, sizeInBytes = 6)),
+    )
+    val repository = Repository(
+      id = "custom", url = "http://test/list.json", enabled = true, isBuiltIn = false,
+      contentVersion = 1, lastRefreshMs = 0L, lastError = "",
+    )
+    val dataStore = mockk<ProtoDataStoreRepository> { coEvery { readRepositories() } returns listOf(repository) }
+    val loader = mockk<AllowlistLoader> {
+      every { readFromDiskCache(repository.cacheFilename) } returns ModelAllowlist(models = listOf(makeAllowedModel("Gemma"), npu))
+    }
+
+    val models = RepositoryManager(dataStore, mockk(relaxed = true))
+      .loadAll(appVersion = null, loader, modelFilter = { !it.isNpuOnly }).models
+
+    assertEquals(listOf("Gemma"), models.map { it.name })
+    assertEquals(listOf(UnsupportedModelVariant("tensor g6", 6)), models.single().unsupportedVariants)
+  }
+
+  @Test
+  fun unsupportedVariantsListsOnlyNpuFilesForOtherChips() {
+    val parent = makeAllowedModel("Gemma")
+    fun file(size: Long?) = SocModelFile("npu.litertlm", url = null, commitHash = null, sizeInBytes = size)
+    val npu = makeAllowedModel("Gemma-NPU").copy(
+      parentModelName = "Gemma",
+      defaultConfig = DefaultConfig(accelerators = "npu"),
+      socToModelFiles = mapOf("tensor g5" to file(5), "tensor g6" to file(null)),
+    )
+    val gpu = npu.copy(name = "Gemma-GPU", defaultConfig = DefaultConfig(accelerators = "gpu,npu"))
+    assertEquals(
+      listOf(UnsupportedModelVariant("tensor g6", npu.sizeInBytes)),
+      unsupportedVariantsOf(parent, listOf(parent, npu, gpu, npu.copy(parentModelName = "Other")), soc = "tensor g5"),
+    )
   }
 
   @Test

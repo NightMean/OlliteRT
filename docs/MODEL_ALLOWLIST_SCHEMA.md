@@ -10,6 +10,7 @@ Parsed by `ModelAllowlistJson.decode()` → `ModelAllowlist` / `AllowedModel` da
 - [AllowedModel Object](#allowedmodel-object)
   - [Required Fields](#required-fields)
   - [Optional Fields](#optional-fields)
+  - [Variants](#variants)
   - [Badge Values](#badge-values)
 - [DefaultConfig Object](#defaultconfig-object)
 - [SocModelFile Object](#socmodelfile-object)
@@ -80,6 +81,17 @@ Each entry in the `models` array.
 | `maxAppVersion` | `string` | `null` | Maximum app version supported (semver) |
 | `updatableModelFiles` | `ModelFile[]` | `null` | Previous model file versions. When the app finds a downloaded file matching one of these (by `commitHash`) but not the current `commitHash`, the model is marked as updatable |
 | `updateInfo` | `string` | `null` | Changelog text shown in the update dialog and exposed via `update_info` REST API field |
+| `parentModelName` | `string` | `null` | `name` of the entry in the same list that this one is a variant of (see [Variants](#variants)) |
+
+### Variants
+
+Use `parentModelName` to list another version of a model, such as one compiled for the NPU of a device. The app shows the parent and its variants on one card, and **Download** lets the user choose.
+
+- Give the variant its own `name`. The API uses it as the model name.
+- Give the variant its own `modelFile` name. The app stores the settings of a model by its file name.
+- Use the same `modelId` for the parent and the variant. App versions without variant support keep only the first entry of a `modelId`, so put the parent first.
+- Set `accelerators` to `npu` and list one file per chip in `socToModelFiles` for an NPU variant. The app offers the file for the device's chip. The other chips are listed under **Show unsupported variants**, but only when the device has more than one version to choose from.
+- The app ignores a variant if another source already provides its parent. A variant whose parent is not in the list is shown as a separate model.
 
 ### Badge Values
 
@@ -110,7 +122,7 @@ The `badge` field drives a data-driven chip displayed on model cards (icon + lab
 
 ## `SocModelFile` Object
 
-Per-SoC overrides inside `socToModelFiles`. The key is the SoC identifier string.
+Per-SoC overrides inside `socToModelFiles`. The key is the SoC identifier string. All fields are optional. A missing field uses the value of the model entry.
 
 | Field | Type | Description |
 |:------|:-----|:------------|

@@ -17,7 +17,6 @@
 
 package com.ollitert.llm.server.ui.modelmanager.components
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +34,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,27 +49,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.R
-import com.ollitert.llm.server.ui.modelmanager.EditModelDefaultsDialog
 import com.ollitert.llm.server.common.ServerStatus
-import com.ollitert.llm.server.data.allowlist.DiscoveredModelEntry
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.allowlist.isDiscoveredSource
-import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
-import com.ollitert.llm.server.service.ServerService
-import com.ollitert.llm.server.data.repository.RequestLogStore
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import com.ollitert.llm.server.ui.common.MarkdownText
 import com.ollitert.llm.server.ui.common.TooltipIconButton
 import com.ollitert.llm.server.ui.common.formatModelError
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
-import com.ollitert.llm.server.ui.modelmanager.InferenceSettingsSheet
 import com.ollitert.llm.server.ui.theme.OlliteRTDeleteRed
 import com.ollitert.llm.server.ui.theme.customColors
-import com.ollitert.llm.server.service.queueReloadAfterLoad
-import com.ollitert.llm.server.service.reload
 
 /**
  * Composable function to display a model item in the model manager list.
@@ -97,10 +84,6 @@ fun ModelItem(
   showRecommendations: Boolean = true,
 ) {
   val modelManagerUiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
-  val favorites by modelManagerViewModel.favoriteModels.collectAsStateWithLifecycle()
-  val isFavorite = model.name in favorites
-  val renaming by modelManagerViewModel.renamingFavoriteIds.collectAsStateWithLifecycle()
-  val canToggleFavorite = model.name !in renaming
   val downloadStatus by remember {
     derivedStateOf { modelManagerUiState.modelDownloadStatus[model.name] }
   }
@@ -108,7 +91,6 @@ fun ModelItem(
   val isIncompatible = model.incompatibilityReason != null
   val isServerRunning = serverStatus == ServerStatus.RUNNING
   val isModelLoading = serverStatus == ServerStatus.LOADING && activeModelName == model.name
-  val isModelError = serverStatus == ServerStatus.ERROR && activeModelName == model.name
   val isActiveModel = isServerRunning && activeModelName == model.name
 
   val isDiscovered = isDiscoveredSource(model.sourceRepositoryId)
@@ -122,7 +104,6 @@ fun ModelItem(
   val actionInset = (actionCount * 40 + (actionCount - 1) * 8 + 12).dp
 
   var showInferenceSettings by remember { mutableStateOf(false) }
-  var showEditDefaults by remember { mutableStateOf(false) }
   var showRemoveDiscovered by remember { mutableStateOf(false) }
 
   var boxModifier =
@@ -180,26 +161,7 @@ fun ModelItem(
         onStopServer = onStopServer,
       )
 
-      // Loading hint / error text
-      if (isModelError) {
-        val errorText = formatModelError(LocalContext.current, lastError)
-        Text(
-          text = errorText,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.error,
-          textAlign = TextAlign.Center,
-          maxLines = 2,
-          modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        )
-      } else if (isModelLoading) {
-        Text(
-          text = stringResource(R.string.model_loading_hint),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          textAlign = TextAlign.Center,
-          modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        )
-      }
+      ModelRunStatusText(model, serverStatus, activeModelName, lastError)
     }
 
     // Action icons overlaid at top-right of card (hidden for incompatible models)
@@ -227,14 +189,7 @@ fun ModelItem(
           isModelInUse = isActiveModel || isModelLoading,
         )
       }
-      TooltipIconButton(
-        icon = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
-        tooltip = stringResource(if (isFavorite) R.string.model_remove_favorite else R.string.model_add_favorite),
-        onClick = { modelManagerViewModel.toggleFavorite(model) },
-        enabled = canToggleFavorite,
-        tint = (if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-          .copy(alpha = if (canToggleFavorite) 1f else 0.38f),
-      )
+      FavoriteButton(listOf(model), modelManagerViewModel)
       // Settings cog - available for any downloaded model (not just running)
       if (showSettings) {
         TooltipIconButton(
@@ -250,211 +205,50 @@ fun ModelItem(
     DiscoveredModelRemovalDialog(model, modelManagerViewModel, onDismiss = { showRemoveDiscovered = false })
   }
 
-  // Edit imported model defaults dialog
-  if (showEditDefaults && model.imported) {
-    var existingInfo by remember { mutableStateOf<com.ollitert.llm.server.proto.ImportedModel?>(null) }
-    LaunchedEffect(model.name) {
-      existingInfo = modelManagerViewModel.protoDataStoreRepository.readImportedModels()
-        .firstOrNull { it.fileName == model.storageFileName }
-    }
-    val loadedInfo = existingInfo
-    if (loadedInfo != null) {
-      val fileName = loadedInfo.fileName
-      val fileStem = fileName.substringBeforeLast('.', fileName).ifEmpty { fileName }
-      val extension = fileName.removePrefix(fileStem)
-      val initialName = loadedInfo.displayName.ifEmpty { fileStem }
-      EditModelDefaultsDialog(
-        initialName = initialName,
-        fileExtension = extension,
-        initialConfig = loadedInfo.llmConfig,
-        isCurrentlyActive = activeModelName == model.name && serverStatus != ServerStatus.STOPPED,
-        onDismiss = { showEditDefaults = false },
-        validateName = { name ->
-          val newFileName = name + extension
-          when {
-            newFileName == fileName && name == initialName -> null
-            newFileName != fileName && modelManagerUiState.models.any { it.imported && it.storageFileName == newFileName } ->
-              R.string.error_model_name_taken_imported
-            modelManagerUiState.models.any { !it.imported && (it.name == newFileName || it.name == name) } ->
-              R.string.error_model_name_taken_allowlist
-            else -> null
-          }
-        },
-        onSave = { name, config, onResult ->
-          val newFileName = name + extension
-          modelManagerViewModel.renameImportedModel(fileName, newFileName, name) { renamed ->
-            onResult(if (renamed) null else R.string.error_model_rename_failed)
-            if (renamed) {
-              val expected = loadedInfo.toBuilder().setFileName(newFileName).setDisplayName(name).build()
-              modelManagerViewModel.updateImportedModelDefaults(expected, expected.toBuilder().setLlmConfig(config).build())
-              showEditDefaults = false
-              showInferenceSettings = false
-            }
-          }
-        },
-      )
-    }
-  }
-
-  if (showEditDefaults && isDiscovered) {
-    var entry by remember { mutableStateOf<DiscoveredModelEntry?>(null) }
-    LaunchedEffect(model.name) {
-      entry = modelManagerViewModel.readDiscoveredModelDefaults(model)
-      if (entry == null) showEditDefaults = false
-    }
-    val loadedEntry = entry
-    if (loadedEntry != null) {
-      EditModelDefaultsDialog(
-        initialName = loadedEntry.allowed.displayName.orEmpty().ifEmpty { loadedEntry.allowed.name },
-        fileExtension = "." + loadedEntry.allowed.modelFile.substringAfterLast('.'),
-        initialConfig = loadedEntry.record.toLlmConfig(),
-        isCurrentlyActive = activeModelName == model.name && serverStatus != ServerStatus.STOPPED,
-        onDismiss = { showEditDefaults = false },
-        onSave = { name, config, onResult ->
-          modelManagerViewModel.updateDiscoveredModelDefaults(loadedEntry, name, config) { saved ->
-            onResult(if (saved) null else R.string.error_model_settings_update_failed)
-            if (saved) {
-              showEditDefaults = false
-              showInferenceSettings = false
-            }
-          }
-        },
-      )
-    }
-  }
-
-  // Inference Settings bottom sheet
   if (showInferenceSettings) {
-    val context = LocalContext.current
-    val settingsSavedReloadPendingText = stringResource(R.string.toast_settings_saved_reload_pending)
-    val settingsSavedReloadingText = stringResource(R.string.toast_settings_saved_reloading)
-    val settingsSavedText = stringResource(R.string.toast_settings_saved)
-    val settingsResetText = stringResource(R.string.toast_model_settings_reset)
-    val configDisplayLabels = model.configs.associate { it.key.id to stringResource(it.key.labelResId) }
-    InferenceSettingsSheet(
-      model = model,
-      customPromptsEnabled = modelManagerViewModel.isCustomPromptsEnabled(),
-      initialSystemPrompt = modelManagerViewModel.getSystemPrompt(model.prefsKey),
-      onDismiss = { showInferenceSettings = false },
-      onEditDefaults = if (model.imported || isDiscovered) {
-        { showEditDefaults = true }
-      } else null,
-      onApply = { newConfigValues, systemPrompt, isReset ->
-        // Persist system prompt for this model
-        val oldSystemPrompt = modelManagerViewModel.getSystemPrompt(model.prefsKey)
-        modelManagerViewModel.setSystemPrompt(model.prefsKey, systemPrompt)
-        val promptsChanged = systemPrompt != oldSystemPrompt
+    ModelSettings(model, modelManagerViewModel, serverStatus, activeModelName, onDismiss = { showInferenceSettings = false })
+  }
+}
 
-        // Detect changed configs and whether reinitialization is needed.
-        // Normalize both sides to the config's target type before comparing,
-        // so that e.g. String "4096" vs Int 4096 are not flagged as phantom changes.
-        var needReinitialization = false
-        val changes = mutableListOf<String>()
-        for (config in model.configs) {
-          val key = config.key.id
-          val oldValue = model.configValues[key]?.let {
-            com.ollitert.llm.server.data.prefs.convertValueToTargetType(it, config.valueType)
-          }
-          val newValue = newConfigValues[key]?.let {
-            com.ollitert.llm.server.data.prefs.convertValueToTargetType(it, config.valueType)
-          }
-          if (oldValue != newValue) {
-            changes.add("${configDisplayLabels[config.key.id] ?: config.key.label}: $oldValue → $newValue")
-            if (config.needReinitialization) {
-              needReinitialization = true
-            }
-          }
-        }
-        // System prompt changes are picked up automatically via buildSystemInstruction()
-        // which reads from prefs on every resetConversation() call. No model reload needed.
-        if (promptsChanged) {
-          changes.add("system_prompt: changed")
-        }
+/** Star of a card. It stars the first of [models], and removes the stars of all of them. */
+@Composable
+internal fun FavoriteButton(models: List<Model>, modelManagerViewModel: ModelManagerViewModel) {
+  val favorites by modelManagerViewModel.favoriteModels.collectAsStateWithLifecycle()
+  val renaming by modelManagerViewModel.renamingFavoriteIds.collectAsStateWithLifecycle()
+  val starred = models.filter { it.name in favorites }
+  val isFavorite = starred.isNotEmpty()
+  val canToggle = models.none { it.name in renaming }
+  TooltipIconButton(
+    icon = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
+    tooltip = stringResource(if (isFavorite) R.string.model_remove_favorite else R.string.model_add_favorite),
+    onClick = { starred.ifEmpty { models.take(1) }.forEach(modelManagerViewModel::toggleFavorite) },
+    enabled = canToggle,
+    tint = (if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+      .copy(alpha = if (canToggle) 1f else 0.38f),
+  )
+}
 
-        val prevConfigValues = model.configValues
-        model.configValues = newConfigValues.toMap()
-        // Persist inference config so it survives app restarts
-        modelManagerViewModel.setInferenceConfig(model.prefsKey, newConfigValues)
-        modelManagerViewModel.updateConfigValuesUpdateTrigger()
-
-        // Log config changes and trigger model reload if needed.
-        // Treat the model as "active" if it's running, loading, or in error state —
-        // in all cases the server has this model loaded (or is loading it) and needs a reload.
-        val isServerActiveForModel = activeModelName == model.name &&
-          serverStatus != ServerStatus.STOPPED
-        if (changes.isNotEmpty() && isServerActiveForModel) {
-          val changesSummary = changes.joinToString(", ")
-          val isLoading = serverStatus == ServerStatus.LOADING
-          // Build structured JSON body for the log card.
-          // Schema: {"type":"inference_settings","changes":[{"param":"TopK","old":"14","new":"15"},...],
-          //          "prompt_diffs":{"system_prompt":{"old":"...","new":"..."},...},
-          //          "status":"reloading model"}
-          val eventBody = buildJsonObject {
-            put("type", "inference_settings")
-            put("changes", buildJsonArray {
-              for (config in model.configs) {
-                val key = config.key.id
-                val oldValue = prevConfigValues[key]?.let {
-                  com.ollitert.llm.server.data.prefs.convertValueToTargetType(it, config.valueType)
-                }
-                val newValue = newConfigValues[key]?.let {
-                  com.ollitert.llm.server.data.prefs.convertValueToTargetType(it, config.valueType)
-                }
-                if (oldValue != newValue) {
-                  add(buildJsonObject {
-                    put("param", config.key.label)
-                    put("old", oldValue?.toString() ?: "")
-                    put("new", newValue?.toString() ?: "")
-                  })
-                }
-              }
-            })
-            val promptDiffs = buildJsonObject {
-              if (systemPrompt != oldSystemPrompt) {
-                put("system_prompt", buildJsonObject {
-                  put("old", oldSystemPrompt)
-                  put("new", systemPrompt)
-                })
-              }
-            }
-            if (promptDiffs.isNotEmpty()) put("prompt_diffs", promptDiffs)
-            val status = when {
-              needReinitialization && isLoading -> "reload queued after loading"
-              needReinitialization -> "reloading model"
-              else -> null
-            }
-            if (status != null) put("status", status)
-          }
-          RequestLogStore.addEvent(
-            "Inference settings changed: $changesSummary" +
-              if (needReinitialization && isLoading) " — reload queued after loading"
-              else if (needReinitialization) " — reloading model"
-              else "",
-            modelName = model.name,
-            category = EventCategory.MODEL,
-            body = eventBody.toString(),
-          )
-          if (needReinitialization) {
-            val port = modelManagerViewModel.getPort()
-            if (isLoading) {
-              ServerService.queueReloadAfterLoad(port, model.name, newConfigValues)
-              Toast.makeText(context, settingsSavedReloadPendingText, Toast.LENGTH_SHORT).show()
-            } else {
-              ServerService.reload(context, port, model.name, configValues = newConfigValues)
-              Toast.makeText(context, settingsSavedReloadingText, Toast.LENGTH_SHORT).show()
-            }
-          } else {
-            // Push config changes to the running service model without reloading
-            ServerService.updateConfigValues(newConfigValues)
-            Toast.makeText(context, settingsSavedText, Toast.LENGTH_SHORT).show()
-          }
-        } else {
-          val msg = if (isReset) settingsResetText else settingsSavedText
-          Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-        }
-
-        showInferenceSettings = false
-      },
+/** Error or loading hint for the model that the server is running. */
+@Composable
+internal fun ModelRunStatusText(model: Model, serverStatus: ServerStatus, activeModelName: String?, lastError: String?) {
+  if (activeModelName != model.name) return
+  if (serverStatus == ServerStatus.ERROR) {
+    val errorText = formatModelError(LocalContext.current, lastError)
+    Text(
+      text = errorText,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.error,
+      textAlign = TextAlign.Center,
+      maxLines = 2,
+      modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    )
+  } else if (serverStatus == ServerStatus.LOADING) {
+    Text(
+      text = stringResource(R.string.model_loading_hint),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.Center,
+      modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
     )
   }
 }

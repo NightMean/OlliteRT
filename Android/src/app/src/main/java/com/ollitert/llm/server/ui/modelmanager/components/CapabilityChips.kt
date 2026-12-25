@@ -46,7 +46,7 @@ import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
  */
 @Composable
 fun CapabilityChips(
-  model: Model,
+  capabilities: Set<ModelCapability>,
   modifier: Modifier = Modifier,
   searchQuery: String = "",
 ) {
@@ -56,7 +56,7 @@ fun CapabilityChips(
   ) {
     ModelFeatureChip(label = stringResource(R.string.capability_text), searchQuery = searchQuery)
     for (cap in ModelCapability.entries) {
-      if (cap in model.capabilities) {
+      if (cap in capabilities) {
         val label = when (cap) {
           ModelCapability.VISION -> R.string.capability_vision
           ModelCapability.AUDIO -> R.string.capability_audio

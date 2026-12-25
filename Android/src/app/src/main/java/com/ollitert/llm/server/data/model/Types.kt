@@ -23,3 +23,6 @@ enum class Accelerator(val label: String) {
   NPU(label = "NPU"),
   TPU(label = "TPU"),
 }
+
+/** A variant of a model that needs another [chip], given as an SoC ID such as "tensor g6". */
+data class UnsupportedModelVariant(val chip: String, val sizeInBytes: Long)

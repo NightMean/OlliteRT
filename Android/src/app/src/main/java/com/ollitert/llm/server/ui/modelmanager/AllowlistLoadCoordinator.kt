@@ -41,6 +41,8 @@ import com.ollitert.llm.server.data.allowlist.ModelListImportManager
 import com.ollitert.llm.server.data.allowlist.RefreshResult
 import com.ollitert.llm.server.data.model.Repository
 import com.ollitert.llm.server.data.allowlist.RepositoryManager
+import com.ollitert.llm.server.data.allowlist.isSupportedOnDevice
+import com.ollitert.llm.server.data.allowlist.unsupportedVariantsOf
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.SOC
 import com.ollitert.llm.server.data.repository.DefaultPreferencesRepository
@@ -99,15 +101,9 @@ class AllowlistLoadCoordinator internal constructor(
   }
 
   fun isModelSupportedOnDevice(allowedModel: AllowedModel): Boolean {
-    val accelerators = allowedModel.defaultConfig.accelerators
-      ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
-      ?: emptyList()
-    if (accelerators.size == 1 && accelerators[0] == "npu") {
-      val supported = allowedModel.socToModelFiles?.containsKey(SOC) == true
-      if (!supported) Log.d(TAG, "Ignoring model '${allowedModel.name}' because it's NPU-only and not supported on SOC: $SOC")
-      return supported
-    }
-    return true
+    val supported = allowedModel.isSupportedOnDevice()
+    if (!supported) Log.d(TAG, "Ignoring model '${allowedModel.name}' because it's NPU-only and not supported on SOC: $SOC")
+    return supported
   }
 
   suspend fun loadAllowlist(
@@ -200,7 +196,9 @@ class AllowlistLoadCoordinator internal constructor(
     val appVersion = SemVer.parse(BuildConfig.VERSION_NAME)
     val models = allowlist.models
       .filter(::isModelSupportedOnDevice)
-      .map { it.toModel(appVersion = appVersion) }
+      .map {
+        it.toModel(appVersion = appVersion).copy(unsupportedVariants = unsupportedVariantsOf(it, allowlist.models))
+      }
     val (discovered, discoveredError) = readDiscoveredModels(appVersion)
     return AllowlistLoadResult(models = models + discovered, errorMessage = discoveredError.orEmpty(), isRawAllowlist = true)
   }

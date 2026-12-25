@@ -93,6 +93,9 @@ class RepositoryManager @Inject constructor(
     var droppedByVersionFilter = 0
     val droppedMinVersions = mutableListOf<String>()
 
+    // Kept from before modelFilter, which removes the variants for other chips.
+    val compatibleModels = mutableMapOf<String, List<AllowedModel>>()
+
     for (entry in repoEntries) {
       if (!entry.enabled && !ignoreDisabled) {
         repositories.add(entry.copy(modelCount = 0))
@@ -135,6 +138,7 @@ class RepositoryManager @Inject constructor(
       val repoDesc = truncateMetadata(allowlist.sourceDescription, MAX_REPO_DESCRIPTION_LENGTH)
       val repoIcon = truncateMetadata(allowlist.sourceIconUrl, MAX_REPO_ICON_URL_LENGTH)
 
+      compatibleModels[entry.id] = filtered.models.take(MAX_MODELS_PER_REPO)
       val validModels = filtered.models
         .filter { isValidDownloadFileName(it.modelFile) && modelFilter(it) }
         .take(MAX_MODELS_PER_REPO)
@@ -157,6 +161,7 @@ class RepositoryManager @Inject constructor(
     )
     val models = deduped.map { (allowedModel, repoName, repoId) ->
       allowedModel.toModel(appVersion, repositoryName = repoName, repositoryId = repoId)
+        .copy(unsupportedVariants = unsupportedVariantsOf(allowedModel, compatibleModels[repoId].orEmpty()))
     }
     val disambiguated = disambiguateDisplayNames(models)
     val lowestRequired = droppedMinVersions
@@ -253,25 +258,18 @@ class RepositoryManager @Inject constructor(
     fetchBounded(url, userAgent = "OlliteRT-RepoRefresh")
 
   companion object {
-    /** Dedup by AllowedModel.modelId — first repo wins. Returns (AllowedModel, repoName, repoId) triples. */
+    /** Dedup with [ModelListMerger] — first repo wins. Returns (AllowedModel, repoName, repoId) triples. */
     fun deduplicateAllowedModels(
       repoModels: List<List<AllowedModel>>,
       repoNames: List<String>,
       repoIds: List<String> = emptyList(),
     ): List<Triple<AllowedModel, String, String>> {
-      val seenModelIds = mutableSetOf<String>()
-      val result = mutableListOf<Triple<AllowedModel, String, String>>()
-
-      for ((repoIndex, models) in repoModels.withIndex()) {
+      val merger = ModelListMerger()
+      return repoModels.flatMapIndexed { repoIndex, models ->
         val repoName = repoNames.getOrElse(repoIndex) { "" }
         val repoId = repoIds.getOrElse(repoIndex) { "" }
-        for (model in models) {
-          if (model.modelId in seenModelIds) continue
-          seenModelIds.add(model.modelId)
-          result.add(Triple(model, repoName, repoId))
-        }
+        merger.accept(models).map { Triple(it, repoName, repoId) }
       }
-      return result
     }
 
     /**

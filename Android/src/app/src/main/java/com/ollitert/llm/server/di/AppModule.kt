@@ -38,6 +38,7 @@ import java.io.File
 import com.ollitert.llm.server.data.allowlist.DefaultModelCatalogRepository
 import com.ollitert.llm.server.data.allowlist.MODEL_ALLOWLIST_FILENAME
 import com.ollitert.llm.server.data.allowlist.ModelCatalogMerger
+import com.ollitert.llm.server.data.allowlist.isSupportedOnDevice
 import com.ollitert.llm.server.data.allowlist.ModelCatalogRepository
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.SettingsSerializer
@@ -128,6 +129,7 @@ internal object AppModule {
       externalFilesDir = context.getExternalFilesDir(null),
       appVersionName = BuildConfig.VERSION_NAME,
       discoveredModelsRepository = discoveredModelsRepository,
+      isSupported = { it.isSupportedOnDevice() },
       assetReader = {
         try {
           context.assets.open(MODEL_ALLOWLIST_FILENAME).bufferedReader().use { it.readText() }

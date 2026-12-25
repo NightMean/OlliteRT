@@ -38,6 +38,7 @@ import com.ollitert.llm.server.common.SemVer
 import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.allowlist.MAX_MODELS_PER_REPO
+import com.ollitert.llm.server.data.allowlist.ModelListMerger
 import com.ollitert.llm.server.data.allowlist.RepositoryManager
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
@@ -82,14 +83,12 @@ class AllowlistRefreshWorker @AssistedInject constructor(
 
     val allUpdatableModels = mutableListOf<UpdatableInfo>()
     val nonUpdatableDownloaded = mutableListOf<String>()
-    val seenModelIds = mutableSetOf<String>()
+    val merger = ModelListMerger()
     val appVersion = SemVer.parse(BuildConfig.VERSION_NAME)
 
     for (refreshed in refreshResult.refreshed) {
       val models = appVersion?.let { refreshed.allowlist.filterCompatible(it) } ?: refreshed.allowlist
-      for (allowedModel in models.models.take(MAX_MODELS_PER_REPO)) {
-        if (allowedModel.modelId in seenModelIds) continue
-        seenModelIds.add(allowedModel.modelId)
+      for (allowedModel in merger.accept(models.models.take(MAX_MODELS_PER_REPO))) {
         val model = allowedModel.toModel()
         if (modelStorageRepository.isModelDownloaded(model)) {
           if (model.updatable) {

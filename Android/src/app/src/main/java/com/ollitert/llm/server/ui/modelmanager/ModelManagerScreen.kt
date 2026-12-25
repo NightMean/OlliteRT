@@ -93,6 +93,7 @@ import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.allowlist.ModelScopeSite
 import com.ollitert.llm.server.ui.modelmanager.components.ModelScopeAccessDialog
 import com.ollitert.llm.server.ui.modelmanager.components.ModelItem
+import com.ollitert.llm.server.ui.modelmanager.components.ModelVariantCard
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import kotlinx.coroutines.delay
 
@@ -161,24 +162,23 @@ fun ModelManagerScreen(
   val sortedAllModels by remember {
     derivedStateOf {
       val downloadStatus = uiState.modelDownloadStatus
-      val allModels = uiState.models
-      allModels.sortedWith(
-        compareBy<Model> { model ->
-          val isDownloaded = downloadStatus[model.name]?.status == ModelDownloadStatusType.SUCCEEDED
+      groupModelVariants(uiState.models).sortedWith(
+        compareBy<ModelGroup> { group ->
+          val isDownloaded = group.variants.any { downloadStatus[it.name]?.status == ModelDownloadStatusType.SUCCEEDED }
           when {
             isDownloaded -> 0
-            model.pinned && showRecommendations && model.incompatibilityReason == null -> 1
+            group.primary.pinned && showRecommendations && group.primary.incompatibilityReason == null -> 1
             else -> 2
           }
-        }.thenBy { it.displayName.ifEmpty { it.name } }
+        }.thenBy { it.primary.displayName.ifEmpty { it.primary.name } }
       )
     }
   }
-  val builtInModels by remember { derivedStateOf { sortedAllModels.filter { !it.imported } } }
-  val importedModels by remember { derivedStateOf { sortedAllModels.filter { it.imported } } }
+  val builtInModels by remember { derivedStateOf { sortedAllModels.filter { !it.primary.imported } } }
+  val importedModels by remember { derivedStateOf { sortedAllModels.filter { it.primary.imported } } }
   val availableCapabilityFilters by remember {
     derivedStateOf {
-      val allCaps = sortedAllModels.flatMapTo(mutableSetOf()) { it.capabilities }
+      val allCaps = sortedAllModels.flatMap { it.variants }.flatMapTo(mutableSetOf()) { it.capabilities }
       CapabilityFilter.entries.filter { it.capability in allCaps }
     }
   }
@@ -203,14 +203,14 @@ fun ModelManagerScreen(
         models = builtInModels,
         searchQuery = searchQuery,
         sectionName = { it.sourceRepository.ifEmpty { UNKNOWN_REPO_LABEL } + if (it.name in favoriteModels) " $favoriteSectionTitle" else "" },
-        matchesFilter = { model ->
+        matchesFilter = { group ->
           // Built-in models are hidden when Imported filter is active
           when (activeFilter) {
             ModelFilter.ALL -> true
-            ModelFilter.DOWNLOADED -> uiState.modelDownloadStatus[model.name]?.status == ModelDownloadStatusType.SUCCEEDED
-            ModelFilter.AVAILABLE -> uiState.modelDownloadStatus[model.name]?.status != ModelDownloadStatusType.SUCCEEDED
+            ModelFilter.DOWNLOADED -> group.variants.any { uiState.modelDownloadStatus[it.name]?.status == ModelDownloadStatusType.SUCCEEDED }
+            ModelFilter.AVAILABLE -> group.variants.any { uiState.modelDownloadStatus[it.name]?.status != ModelDownloadStatusType.SUCCEEDED }
             ModelFilter.IMPORTED -> false
-            ModelFilter.FAVORITES -> model.name in favoriteModels
+            ModelFilter.FAVORITES -> group.isFavorite(favoriteModels)
           }
         },
         activeCapabilities = activeCapabilities,
@@ -226,9 +226,9 @@ fun ModelManagerScreen(
         models = importedModels,
         searchQuery = searchQuery,
         sectionName = { importedSectionTitle + if (it.name in favoriteModels) " $favoriteSectionTitle" else "" },
-        matchesFilter = { model ->
+        matchesFilter = { group ->
           activeFilter != ModelFilter.AVAILABLE &&
-            (activeFilter != ModelFilter.FAVORITES || model.name in favoriteModels)
+            (activeFilter != ModelFilter.FAVORITES || group.isFavorite(favoriteModels))
         },
         activeCapabilities = activeCapabilities,
         activeSort = activeSort,
@@ -237,18 +237,18 @@ fun ModelManagerScreen(
     }
   }
 
-  val matchingNames = (matchingImportedModels + matchingBuiltInModels).mapTo(mutableSetOf()) { it.name }
+  val matchingNames = (matchingImportedModels + matchingBuiltInModels).mapTo(mutableSetOf()) { it.primary.name }
   val filteredFavoriteModels = filterAndSortModels(
     models = sortedAllModels,
     searchQuery = "",
     sectionName = { "" },
-    matchesFilter = { it.name in favoriteModels && it.name in matchingNames },
+    matchesFilter = { it.isFavorite(favoriteModels) && it.primary.name in matchingNames },
     activeCapabilities = emptySet(),
     activeSort = activeSort,
     sortAscending = sortAscending,
   )
-  val filteredImportedModels = matchingImportedModels.filterNot { it.name in favoriteModels }
-  val filteredBuiltInModels = matchingBuiltInModels.filterNot { it.name in favoriteModels }
+  val filteredImportedModels = matchingImportedModels.filterNot { it.isFavorite(favoriteModels) }
+  val filteredBuiltInModels = matchingBuiltInModels.filterNot { it.isFavorite(favoriteModels) }
 
   val pleaseWaitModelLoadingText = stringResource(R.string.label_please_wait_model_loading)
   val handleClickModel: (Model) -> Unit = { model ->
@@ -272,9 +272,25 @@ fun ModelManagerScreen(
     }
   }
 
-  val modelKey: (Model) -> String = { "model:${it.sourceRepositoryId}:${it.name}:${it.downloadFileName}" }
-  val modelCard: @Composable LazyItemScope.(Model) -> Unit = { model ->
-    ModelItem(
+  val modelKey: (ModelGroup) -> String = { (variants) ->
+    val model = variants.first()
+    "model:${model.sourceRepositoryId}:${model.name}:${model.downloadFileName}"
+  }
+  val modelCard: @Composable LazyItemScope.(ModelGroup) -> Unit = { group ->
+    val model = group.primary
+    if (group.variants.size > 1) ModelVariantCard(
+      group = group,
+      modelManagerViewModel = viewModel,
+      onModelClicked = handleClickModel,
+      onBenchmarkClicked = onBenchmarkClicked,
+      serverStatus = serverStatus,
+      activeModelName = activeModelName,
+      lastError = lastError,
+      onStopServer = onStopServer,
+      onNavigateToProviderTokens = onNavigateToProviderTokens,
+      searchQuery = searchQuery,
+      showRecommendations = showRecommendations,
+    ) else ModelItem(
       model = model,
       modelManagerViewModel = viewModel,
       onModelClicked = handleClickModel,
@@ -461,14 +477,14 @@ fun ModelManagerScreen(
       items(filteredImportedModels, key = modelKey, itemContent = modelCard)
 
       // Built-in models grouped by source repository (built-in repo always first)
-      val groupedByRepoId = filteredBuiltInModels.groupBy { it.sourceRepositoryId.ifEmpty { "unknown" } }
+      val groupedByRepoId = filteredBuiltInModels.groupBy { it.primary.sourceRepositoryId.ifEmpty { "unknown" } }
       val sortedRepoIds = groupedByRepoId.keys.sortedWith(
         compareByDescending<String> { it == OFFICIAL_REPO_ID }.thenBy { it }
       )
       for ((index, repoId) in sortedRepoIds.withIndex()) {
         val repoModels = groupedByRepoId[repoId] ?: continue
         if (repoId != "unknown" || sortedRepoIds.size > 1 || filteredImportedModels.isNotEmpty() || filteredFavoriteModels.isNotEmpty()) {
-          val repoDisplayName = repoModels.first().sourceRepository.ifEmpty { UNKNOWN_REPO_LABEL }
+          val repoDisplayName = repoModels.first().primary.sourceRepository.ifEmpty { UNKNOWN_REPO_LABEL }
           val isFirst = index == 0 && filteredImportedModels.isEmpty() && filteredFavoriteModels.isEmpty()
           item(key = "repo_header_$repoId") {
             ModelSectionHeader(
@@ -598,7 +614,7 @@ fun ModelManagerScreen(
 
   // Name lookups for dialog validation — derived once per model-list change
   // instead of rebuilding sets on every recomposition.
-  val importedModelNames = remember(importedModels) { importedModels.map { it.storageFileName }.toSet() }
+  val importedModelNames = remember(importedModels) { importedModels.map { it.primary.storageFileName }.toSet() }
   val allowlistModelNames =
     remember(uiState.models) { uiState.models.filter { !it.imported }.map { it.name }.toSet() }
 
@@ -684,30 +700,34 @@ private val capabilitySetSaver =
     },
   )
 
-/** Shared search + capability-filter + sort pipeline for built-in and imported model lists. */
-private fun filterAndSortModels(
-  models: List<Model>,
+/**
+ * Shared search + capability-filter + sort pipeline for built-in and imported model lists. A card
+ * matches when one of its variants does.
+ */
+internal fun filterAndSortModels(
+  models: List<ModelGroup>,
   searchQuery: String,
   sectionName: (Model) -> String,
-  matchesFilter: (Model) -> Boolean,
+  matchesFilter: (ModelGroup) -> Boolean,
   activeCapabilities: Set<CapabilityFilter>,
   activeSort: ModelSort,
   sortAscending: Boolean,
-): List<Model> =
+): List<ModelGroup> =
   models
-    .filter { model ->
-      matchesSearchQuery(buildModelSearchableText(model, sectionName(model)), searchQuery) &&
-        matchesFilter(model) &&
-        modelMatchesCapabilityFilters(model, activeCapabilities)
+    .filter { group ->
+      matchesFilter(group) && group.variants.any {
+        matchesSearchQuery(buildModelSearchableText(it, sectionName(group.primary)), searchQuery) &&
+          modelMatchesCapabilityFilters(it, activeCapabilities)
+      }
     }
     .let { filtered ->
       when (activeSort) {
         ModelSort.DEFAULT -> filtered // preserve original order
         ModelSort.ALPHABETICAL ->
-          if (sortAscending) filtered.sortedBy { it.displayName.ifEmpty { it.name }.lowercase() }
-          else filtered.sortedByDescending { it.displayName.ifEmpty { it.name }.lowercase() }
+          if (sortAscending) filtered.sortedBy { it.primary.displayName.ifEmpty { it.primary.name }.lowercase() }
+          else filtered.sortedByDescending { it.primary.displayName.ifEmpty { it.primary.name }.lowercase() }
         ModelSort.SIZE ->
-          if (sortAscending) filtered.sortedBy { it.totalBytes }
-          else filtered.sortedByDescending { it.totalBytes }
+          if (sortAscending) filtered.sortedBy { it.primary.totalBytes }
+          else filtered.sortedByDescending { it.primary.totalBytes }
       }
     }

@@ -7,6 +7,8 @@
 - [Capabilities Explained](#capabilities-explained)
 - [RAM Requirements](#ram-requirements)
 - [Context Window](#context-window)
+- [Model Variants](#model-variants)
+- [Favorite Models](#favorite-models)
 - [Importing Your Own Models](#importing-your-own-models)
 - [Model Sources](#model-sources)
 - [Model Updates](#model-updates)
@@ -78,6 +80,15 @@ The context window determines how much conversation history the model can "see" 
 
 When a conversation exceeds the context window, OlliteRT can automatically compact older messages to fit. Three compaction strategies are available in Settings → Context Management (all disabled by default). See the [FAQ](FAQ.md#what-is-prompt-compaction) for details, or [Troubleshooting](TROUBLESHOOTING.md#long-conversations-fail--context-window-exceeded) if conversations are failing.
 
+## Model Variants
+
+Some models have more than one version, such as **GPU / CPU** and **NPU**. They share one card. Tap **Download** to choose a version. If only one version works on your device, the download starts directly.
+
+- Each downloaded version has its own row with its own settings, and its own model name in the API.
+- The list shows the download size. Tap the info icon next to a version to see what it is and when to choose it.
+- An **NPU** badge on the card means that an NPU version runs on your device. Each NPU file works only on the chip that it was made for.
+- In the list of versions, tap **Show unsupported variants** to see those for other chips.
+
 ## Favorite Models
 
 Tap the star on a model card to add it to Favorites. Favorite models appear at the top of Models, and the Favorites filter appears when at least one model is marked. Tap the star again to remove a favorite. Deleting a downloaded file keeps its favorite if the model remains in the catalog.
@@ -92,7 +103,7 @@ Tap the **+** button on the Models screen to explore Hugging Face or ModelScope,
 - A direct file link selects that file. If it is already imported, choose another file manually. When a provider is offline, you can manage saved files. Connect to the provider to import a variant.
 - Check the model card for device compatibility. Select the accelerators and capabilities that the file supports, then tap **Import Model**. The model appears on Models, where you can start its download when ready.
 - OlliteRT reads a small part of each file to find the chip it was made for, and compares the file size with your device's memory. If a file cannot be read, for example because its repository is gated, OlliteRT uses the filename instead. When the filename and size show no problem, the file is marked **Compatibility unknown**.
-- NPU files that match your device's chip are marked **Experimental**. OlliteRT supports the NPU of Google Tensor chips only.
+- OlliteRT supports the NPU of Google Tensor chips only.
 - Tap **Show unsupported variants** to see the files that need other hardware or more memory. You can still import them. These checks do not test whether a file will run.
 - LiteRT Community repositories appear first within the results returned by Hugging Face. Check each model card for device compatibility.
 - Results load page by page and remain incomplete until loading finishes. For a failed page request, Retry continues from the last completed page. Invalid pagination requires a refresh; exceptionally large searches must be narrowed to protect device memory.

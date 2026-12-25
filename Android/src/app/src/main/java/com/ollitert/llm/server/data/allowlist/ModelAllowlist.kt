@@ -61,10 +61,10 @@ data class DefaultConfig(
 /** A model file on HF for a specific SOC. */
 @Serializable
 data class SocModelFile(
-  @SerialName("modelFile") val modelFile: String?,
-  @SerialName("url") val url: String?,
-  @SerialName("commitHash") val commitHash: String?,
-  @SerialName("sizeInBytes") val sizeInBytes: Long?,
+  @SerialName("modelFile") val modelFile: String? = null,
+  @SerialName("url") val url: String? = null,
+  @SerialName("commitHash") val commitHash: String? = null,
+  @SerialName("sizeInBytes") val sizeInBytes: Long? = null,
 )
 
 private fun parseAccelerator(value: String): Accelerator? = when (value) {
@@ -102,6 +102,8 @@ data class AllowedModel(
   val maxAppVersion: String? = null,
   val updatableModelFiles: List<ModelFile>? = null,
   val updateInfo: String? = null,
+  /** Name of the model in the same list that this entry is a variant of, such as its NPU version. */
+  val parentModelName: String? = null,
 ) {
   fun isCompatibleWith(appVersion: SemVer): Boolean {
     val min = minAppVersion?.let { SemVer.parse(it) }
@@ -258,6 +260,7 @@ data class AllowedModel(
       incompatibilityReason = incompatibilityReason,
       updatableModelFiles = updatableModelFiles ?: listOf(),
       updateInfo = updateInfo ?: "",
+      parentModelName = parentModelName.orEmpty(),
       latestModelFile = ModelFile(fileName = downloadedFileName, commitHash = version),
       localModelFilePathOverride = localModelFilePathOverride ?: "",
       isLlm = true,

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.ui.common.ClickableLink
@@ -72,12 +73,9 @@ fun ModelNameAndStatus(
   searchQuery: String = "",
   showRecommendations: Boolean = true,
   actionInset: Dp = 100.dp,
+  showStatus: Boolean = true,
+  capabilities: Set<ModelCapability> = model.capabilities,
 ) {
-  val inProgress = downloadStatus?.status == ModelDownloadStatusType.IN_PROGRESS
-  val isPartiallyDownloaded = downloadStatus?.status == ModelDownloadStatusType.PARTIALLY_DOWNLOADED
-  var curDownloadProgress = 0f
-  var showUpdateDialog by remember { mutableStateOf(false) }
-
   Column(modifier = modifier) {
     // Model name — end padding reserves space for the overlaid action icons
     // Reserve room for the action buttons actually shown on this card.
@@ -98,132 +96,18 @@ fun ModelNameAndStatus(
       ModelBadgeChip(badge = model.badge)
     }
 
-    // "Update available" info label — tappable to show update details when updateInfo is set.
-    if (model.updatable) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
-          .padding(bottom = 2.dp)
-          .then(
-            if (model.updateInfo.isNotEmpty()) Modifier.clickable { showUpdateDialog = true }
-            else Modifier
-          ),
-      ) {
-        Icon(
-          Icons.Filled.Info,
-          tint = MaterialTheme.colorScheme.primary,
-          contentDescription = null,
-          modifier = Modifier.size(18.dp),
-        )
-        Text(
-          stringResource(R.string.update_available),
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-    }
-
-    if (showUpdateDialog) {
-      AlertDialog(
-        onDismissRequest = { showUpdateDialog = false },
-        title = { Text(stringResource(R.string.about_this_update)) },
-        text = { Text(model.updateInfo) },
-        confirmButton = {
-          TextButton(onClick = { showUpdateDialog = false }) {
-            Text(stringResource(android.R.string.ok))
-          }
-        },
-      )
-    }
+    if (showStatus) ModelUpdateLabel(model)
 
     // Capability chips (Text, Vision, Audio, Thinking)
     if (model.isLlm) {
       CapabilityChips(
-        model = model,
+        capabilities = capabilities,
         modifier = Modifier.padding(top = 2.dp),
         searchQuery = searchQuery,
       )
     }
 
-    // Status icon + size + download progress details.
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        // Status icon.
-        StatusIcon(
-          model = model,
-          downloadStatus = downloadStatus,
-          modifier = Modifier.padding(end = 4.dp),
-        )
-
-        // Failure message.
-        if (downloadStatus != null && downloadStatus.status == ModelDownloadStatusType.FAILED) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-              downloadStatus.errorMessage,
-              color = MaterialTheme.colorScheme.error,
-              style = labelSmallNarrow,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        }
-
-        // Status label
-        else {
-          var sizeLabel = model.totalBytes.humanReadableSize()
-          if (model.localFileRelativeDirPathOverride.isNotEmpty()) {
-            sizeLabel = "{ext_files_dir}/${model.localFileRelativeDirPathOverride}"
-          }
-
-          // Populate the status label.
-          if (downloadStatus != null) {
-            // For in-progress model, show {receivedSize} / {totalSize} - {rate} - {remainingTime}
-            if (inProgress || isPartiallyDownloaded) {
-              var totalSize = downloadStatus.totalBytes
-              if (totalSize == 0L) {
-                totalSize = model.totalBytes
-              }
-              sizeLabel =
-                stringResource(
-                  R.string.model_download_progress,
-                  downloadStatus.receivedBytes.humanReadableSize(extraDecimalForGbAndAbove = true),
-                  totalSize.humanReadableSize(),
-                )
-              if (downloadStatus.bytesPerSecond > 0) {
-                sizeLabel = "$sizeLabel · ${stringResource(R.string.model_download_speed_suffix, downloadStatus.bytesPerSecond.humanReadableSize())}"
-              }
-              if (isPartiallyDownloaded) {
-                sizeLabel = "$sizeLabel${stringResource(R.string.model_status_resuming_suffix)}"
-              }
-              curDownloadProgress = if (downloadStatus.totalBytes > 0) {
-                downloadStatus.receivedBytes.toFloat() / downloadStatus.totalBytes.toFloat()
-              } else 0f
-            }
-            // Status for unzipping.
-            else if (downloadStatus.status == ModelDownloadStatusType.UNZIPPING) {
-              sizeLabel = stringResource(R.string.model_status_unzipping)
-            }
-          }
-
-          Column(
-            horizontalAlignment = Alignment.Start
-          ) {
-            for ((index, line) in sizeLabel.split("\n").withIndex()) {
-              Text(
-                line,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                style =
-                  MaterialTheme.typography.bodyMedium.copy(
-                    // This stops numbers from "jumping around" when being updated.
-                    fontFeatureSettings = "tnum"
-                  ),
-                overflow = TextOverflow.Visible,
-                modifier = Modifier.offset(y = if (index == 0) 0.dp else (-1).dp),
-              )
-            }
-          }
-        }
-      }
+    if (showStatus) ModelStatusLine(model, downloadStatus)
 
     // Learn more url.
     if (!model.imported && model.learnMoreUrl.isNotEmpty()) {
@@ -242,4 +126,130 @@ fun ModelNameAndStatus(
       }
     }
   }
+}
+
+@Composable
+internal fun ModelUpdateLabel(model: Model) {
+  var showUpdateDialog by remember { mutableStateOf(false) }
+
+  // "Update available" info label — tappable to show update details when updateInfo is set.
+  if (model.updatable) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier
+        .padding(bottom = 2.dp)
+        .then(
+          if (model.updateInfo.isNotEmpty()) Modifier.clickable { showUpdateDialog = true }
+          else Modifier
+        ),
+    ) {
+      Icon(
+        Icons.Filled.Info,
+        tint = MaterialTheme.colorScheme.primary,
+        contentDescription = null,
+        modifier = Modifier.size(18.dp),
+      )
+      Text(
+        stringResource(R.string.update_available),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+
+  if (showUpdateDialog) {
+    AlertDialog(
+      onDismissRequest = { showUpdateDialog = false },
+      title = { Text(stringResource(R.string.about_this_update)) },
+      text = { Text(model.updateInfo) },
+      confirmButton = {
+        TextButton(onClick = { showUpdateDialog = false }) {
+          Text(stringResource(android.R.string.ok))
+        }
+      },
+    )
+  }
+}
+
+@Composable
+internal fun ModelStatusLine(model: Model, downloadStatus: ModelDownloadStatus?) {
+  val inProgress = downloadStatus?.status == ModelDownloadStatusType.IN_PROGRESS
+  val isPartiallyDownloaded = downloadStatus?.status == ModelDownloadStatusType.PARTIALLY_DOWNLOADED
+
+  // Status icon + size + download progress details.
+  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+      // Status icon.
+      StatusIcon(
+        model = model,
+        downloadStatus = downloadStatus,
+        modifier = Modifier.padding(end = 4.dp),
+      )
+
+      // Failure message.
+      if (downloadStatus != null && downloadStatus.status == ModelDownloadStatusType.FAILED) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            downloadStatus.errorMessage,
+            color = MaterialTheme.colorScheme.error,
+            style = labelSmallNarrow,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      // Status label
+      else {
+        var sizeLabel = model.totalBytes.humanReadableSize()
+        if (model.localFileRelativeDirPathOverride.isNotEmpty()) {
+          sizeLabel = "{ext_files_dir}/${model.localFileRelativeDirPathOverride}"
+        }
+
+        // Populate the status label.
+        if (downloadStatus != null) {
+          // For in-progress model, show {receivedSize} / {totalSize} - {rate} - {remainingTime}
+          if (inProgress || isPartiallyDownloaded) {
+            var totalSize = downloadStatus.totalBytes
+            if (totalSize == 0L) {
+              totalSize = model.totalBytes
+            }
+            sizeLabel =
+              stringResource(
+                R.string.model_download_progress,
+                downloadStatus.receivedBytes.humanReadableSize(extraDecimalForGbAndAbove = true),
+                totalSize.humanReadableSize(),
+              )
+            if (downloadStatus.bytesPerSecond > 0) {
+              sizeLabel = "$sizeLabel · ${stringResource(R.string.model_download_speed_suffix, downloadStatus.bytesPerSecond.humanReadableSize())}"
+            }
+            if (isPartiallyDownloaded) {
+              sizeLabel = "$sizeLabel${stringResource(R.string.model_status_resuming_suffix)}"
+            }
+          }
+          // Status for unzipping.
+          else if (downloadStatus.status == ModelDownloadStatusType.UNZIPPING) {
+            sizeLabel = stringResource(R.string.model_status_unzipping)
+          }
+        }
+
+        Column(
+          horizontalAlignment = Alignment.Start
+        ) {
+          for ((index, line) in sizeLabel.split("\n").withIndex()) {
+            Text(
+              line,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              style =
+                MaterialTheme.typography.bodyMedium.copy(
+                  // This stops numbers from "jumping around" when being updated.
+                  fontFeatureSettings = "tnum"
+                ),
+              overflow = TextOverflow.Visible,
+              modifier = Modifier.offset(y = if (index == 0) 0.dp else (-1).dp),
+            )
+          }
+        }
+      }
+    }
 }

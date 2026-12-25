@@ -37,6 +37,7 @@ class ModelCatalogMerger internal constructor(
   private val enabledCacheFilenames: () -> Set<String>? = { null },
   private val onError: (source: String, exception: Exception) -> Unit = { _, _ -> },
   private val discoveredModelsRepository: DiscoveredModelsRepository = DefaultDiscoveredModelsRepository { externalFilesDir },
+  private val isSupported: (AllowedModel) -> Boolean = { true },
 ) {
   private val appVersion: SemVer? = SemVer.parse(appVersionName)
   @Volatile private var cached: ModelAllowlist? = null
@@ -88,13 +89,14 @@ class ModelCatalogMerger internal constructor(
     val allModels = mutableListOf<AllowedModel>()
     var bestContentVersion = 0
 
-    // Process Official first (hardcoded filename), then remaining files alphabetically.
+    // Process Official first (hardcoded filename), then the others in source order, as the Models
+    // screen does. Otherwise the two could keep different entries of the same modelId.
     // When enabledCacheFilenames is provided, only load cache files for enabled repos.
     val enabled = enabledCacheFilenames()
     val otherFiles = externalFilesDir.listFiles { _, name ->
       name.startsWith(MODEL_ALLOWLIST_CACHE_PREFIX) && name.endsWith(".json") && name != MODEL_ALLOWLIST_OFFICIAL_FILENAME
           && (enabled == null || name in enabled)
-    }?.sorted() ?: emptyList()
+    }?.sortedWith(compareBy({ enabled?.indexOf(it.name) ?: 0 }, { it.name })) ?: emptyList()
 
     // Official file is subject to the same enabled filter as third-party repos —
     // users can disable the built-in repo to hide its models from the server.
@@ -146,19 +148,14 @@ class ModelCatalogMerger internal constructor(
         .maxByOrNull { it.contentVersion }
     } else null
 
-    val seenModelIds = mutableSetOf<String>()
+    val merger = ModelListMerger()
     for (decoded in listOfNotNull(official) + (decodedFiles - MODEL_ALLOWLIST_OFFICIAL_FILENAME).values) {
       if (decoded.contentVersion > bestContentVersion) {
         bestContentVersion = decoded.contentVersion
       }
 
-      // Filter first: an entry for another app version must not hide the entry for this one.
-      for (model in decoded.compatible().models) {
-        if (model.modelId !in seenModelIds) {
-          seenModelIds.add(model.modelId)
-          allModels.add(model)
-        }
-      }
+      // Filter first: an entry for another app version or chip must not hide the entry for this one.
+      allModels.addAll(merger.accept(decoded.compatible().models.filter(isSupported)))
     }
 
     lastSource = "external:${filesToProcess.first().absolutePath}"

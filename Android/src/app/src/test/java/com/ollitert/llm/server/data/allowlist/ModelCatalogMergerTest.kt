@@ -68,6 +68,47 @@ class ModelCatalogMergerTest {
   }
 
   @Test
+  fun keepsVariantsSoTheServerCanLoadThemByName() {
+    val dir = createTempDirectory("allowlist-test").toFile()
+    try {
+      fun entry(name: String, extra: String) =
+        """{"name":"$name","modelId":"test/m","modelFile":"m.litertlm","description":"","sizeInBytes":1,"defaultConfig":{}$extra}"""
+      val parentOnly = """{"models":[${entry("M", "")}]}"""
+      val withVariant = """{"models":[${entry("M", "")},${entry("M-NPU", ",\"parentModelName\":\"M\"")}]}"""
+      // Neither an incompatible entry nor a later source may take the place of the entries with the variant.
+      File(dir, MODEL_ALLOWLIST_OFFICIAL_FILENAME)
+        .writeText("""{"models":[${entry("M", ",\"minAppVersion\":\"9.0.0\"")}]}""")
+      File(dir, "model_allowlist_a.json").writeText(parentOnly)
+      File(dir, "model_allowlist_b.json").writeText(withVariant)
+      val merger = ModelCatalogMerger(
+        externalFilesDir = dir,
+        appVersionName = "1.0.0",
+        enabledCacheFilenames = { linkedSetOf(MODEL_ALLOWLIST_OFFICIAL_FILENAME, "model_allowlist_b.json", "model_allowlist_a.json") },
+      )
+      assertEquals(listOf("M", "M-NPU"), merger.load().map { it.name })
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun anEntryForAnotherChipDoesNotHideTheEntryForThisPhone() {
+    val dir = createTempDirectory("allowlist-test").toFile()
+    try {
+      fun list(name: String, accelerators: String) =
+        """{"models":[{"name":"$name","modelId":"test/m","modelFile":"m.litertlm","description":"","sizeInBytes":1,"defaultConfig":{"accelerators":"$accelerators"},"socToModelFiles":{"chip-b":{"modelFile":"b.litertlm"}}}]}"""
+      File(dir, MODEL_ALLOWLIST_OFFICIAL_FILENAME).writeText(list("NPU", "npu"))
+      File(dir, "model_allowlist_a.json").writeText(list("GPU", "gpu"))
+      fun names(chip: String) =
+        ModelCatalogMerger(externalFilesDir = dir, isSupported = { it.isSupportedOnDevice(chip) }).load().map { it.name }
+      assertEquals(listOf("GPU"), names("chip-a"))
+      assertEquals(listOf("NPU"), names("chip-b"))
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
   fun fallsBackToAssetReader() {
     val dir = createTempDirectory("allowlist-test").toFile()
     try {

@@ -247,6 +247,12 @@ data class Model(
   /** Human-readable description of what changed in the latest version. */
   val updateInfo: String = "",
 
+  /** Name of the model that this one is a variant of, or empty. */
+  val parentModelName: String = "",
+
+  /** Variants of this model for other chips. They cannot be downloaded, only shown. */
+  val unsupportedVariants: List<UnsupportedModelVariant> = listOf(),
+
   /** Whether the model is imported or not. */
   val imported: Boolean = false,
 
@@ -277,6 +283,10 @@ data class Model(
   init {
     normalizedName = modelStorageDirectoryName(name)
   }
+
+  /** True when the model only runs on an NPU. Pixel phones name it TPU. */
+  val isNpuOnly: Boolean
+    get() = accelerators.singleOrNull().let { it == Accelerator.NPU || it == Accelerator.TPU }
 
   /** The actual filename used for storage and imported-model registry operations. */
   val storageFileName: String
