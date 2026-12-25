@@ -85,6 +85,8 @@ import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.data.allowlist.OFFICIAL_REPO_ID
 import com.ollitert.llm.server.data.model.RuntimeType
 import com.ollitert.llm.server.data.allowlist.UNKNOWN_REPO_LABEL
+import com.ollitert.llm.server.common.isPixelDevice
+import com.ollitert.llm.server.data.model.llmSupportsNpu
 import com.ollitert.llm.server.ui.common.OlliteSearchBar
 import com.ollitert.llm.server.ui.common.SCREEN_CONTENT_MAX_WIDTH
 import com.ollitert.llm.server.ui.common.ShimmerModelCard
@@ -683,6 +685,8 @@ internal fun buildModelSearchableText(model: Model, sectionName: String): String
     append(" ")
     append(cap.name.lowercase())
   }
+  // The name that the card shows on these phones.
+  if (model.llmSupportsNpu && isPixelDevice()) append(" tpu")
 }
 
 /** Returns true if the model has all of the selected capability filters. */

@@ -73,6 +73,7 @@ import com.ollitert.llm.server.data.storage.ensureValidFileName
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
+import com.ollitert.llm.server.ui.common.npuLabelResId
 import com.ollitert.llm.server.ui.modelmanager.components.SYSTEM_RESERVED_STORAGE_IN_BYTES
 import com.ollitert.llm.server.ui.modelmanager.components.isStorageLow
 import com.ollitert.llm.server.ui.theme.OlliteRTOnPrimary
@@ -219,7 +220,7 @@ internal fun ModelImportSettingsDialog(
           }
 
           if (remote) {
-            Text(stringResource(R.string.hf_import_npu_settings_note), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.hf_import_npu_settings_note, stringResource(npuLabelResId)), style = MaterialTheme.typography.bodySmall)
           }
           ConfigEditorsPanel(configs = importConfigs, values = values)
 

@@ -365,7 +365,7 @@ fun SegmentedButtonRow(config: SegmentedButtonConfig, values: SnapshotStateMap<S
                 .joinToString(",")
           },
           checked = selectionStates[index],
-          label = { Text(label) },
+          label = { Text(acceleratorDisplayLabel(label)) },
         )
       }
     }

@@ -42,6 +42,7 @@ import com.ollitert.llm.server.proto.ValueSeries
 import com.ollitert.llm.server.data.repository.DefaultServerStateRepository
 import com.ollitert.llm.server.data.repository.ServerStateRepository
 
+import com.ollitert.llm.server.ui.common.npuLabelResId
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
@@ -253,7 +254,7 @@ constructor(
         val rawMsg = cleanUpLiteRtErrorMessage(e.message ?: appContext.getString(R.string.error_unknown))
         val userMsg = when {
           rawMsg.contains("Failed to create engine", ignoreCase = true) ->
-            appContext.getString(R.string.benchmark_error_engine_init)
+            appContext.getString(R.string.benchmark_error_engine_init, appContext.getString(npuLabelResId))
           rawMsg.contains("out of memory", ignoreCase = true) || rawMsg.contains("OOM", ignoreCase = true) ->
             appContext.getString(R.string.benchmark_error_oom)
           else -> rawMsg

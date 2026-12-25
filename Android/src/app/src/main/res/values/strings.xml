@@ -886,6 +886,7 @@
   <string name="capability_thinking">Thinking</string>
   <string name="capability_tools">Tools</string>
   <string name="capability_npu" translatable="false">NPU</string>
+  <string name="capability_tpu" translatable="false">TPU</string>
   <string name="capability_speculative_decoding" translatable="false">MTP</string>
 
   <!-- Models screen: Error/empty states -->
@@ -1067,7 +1068,7 @@
   <string name="benchmark_sparkline_value">Value: %1$s</string>
 
   <!-- BenchmarkViewModel: error messages -->
-  <string name="benchmark_error_engine_init">The model engine could not be initialized. This usually means the selected accelerator (GPU/NPU) is not supported on this device.\n\nTry switching to CPU in the benchmark settings.</string>
+  <string name="benchmark_error_engine_init">The model engine could not be initialized. This usually means the selected accelerator (GPU/%1$s) is not supported on this device.\n\nTry switching to CPU in the benchmark settings.</string>
   <string name="benchmark_error_oom">The device ran out of memory while loading the model. Try closing other apps or using a smaller model.</string>
 
   <!-- BenchmarkViewModel: aggregation labels -->
@@ -1260,7 +1261,7 @@
   <string name="hf_explore_likes">Likes</string>
   <string name="hf_explore_recent">Recent</string>
   <string name="hf_explore_stats">%1$d downloads · %2$d likes</string>
-  <string name="hf_import_npu_settings_note">NPU-only models do not use top-K, top-P, or temperature settings.</string>
+  <string name="hf_import_npu_settings_note">%1$s-only models do not use top-K, top-P, or temperature settings.</string>
   <string name="hf_link_title">Open Hugging Face link</string>
   <string name="hf_link_label">Repository ID or link</string>
   <string name="hf_link_help">Enter a repository ID, model page, or model file link.</string>
@@ -1284,6 +1285,7 @@
   <string name="variant_info_tooltip">About %1$s</string>
   <string name="variant_info_title">What is the %1$s?</string>
   <string name="variant_info_npu_what">The NPU (Neural Processing Unit) is a part of your device\'s processor that is built to run AI models. It can answer faster and use less battery than the GPU or CPU.</string>
+  <string name="variant_info_tpu_what">The TPU (Tensor Processing Unit) is a part of your Pixel\'s processor that Google built to run AI models. It can answer faster and use less battery than the GPU or CPU.</string>
   <string name="variant_info_npu_chip">This variant works only on devices with the %1$s chip.</string>
   <string name="variant_info_npu_problems">If the model does not load or the answers look wrong, use the GPU / CPU variant.</string>
   <string name="variant_info_gpu_cpu_title">What are the GPU and CPU?</string>

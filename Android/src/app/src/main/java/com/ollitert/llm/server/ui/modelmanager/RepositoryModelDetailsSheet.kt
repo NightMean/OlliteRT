@@ -67,6 +67,8 @@ import com.ollitert.llm.server.common.repositoryDeviceHint
 import com.ollitert.llm.server.ui.common.PlainTooltipIconButton
 import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
 import com.ollitert.llm.server.ui.common.TooltipIconButton
+import com.ollitert.llm.server.ui.common.npuLabelResId
+import com.ollitert.llm.server.ui.common.npuNameResId
 import com.ollitert.llm.server.ui.modelmanager.components.UnsupportedVariantsToggle
 import com.ollitert.llm.server.ui.modelmanager.components.VariantRow
 import com.ollitert.llm.server.ui.common.buildTrackableUrlAnnotatedString
@@ -237,10 +239,10 @@ private fun RepositoryFileRow(
   val target = file.target
   val compatibility = when {
     reason is UnsupportedReason.OtherChip ->
-      stringResource(R.string.hf_file_needs_chip, reason.target.displayName, stringResource(R.string.capability_npu))
+      stringResource(R.string.hf_file_needs_chip, reason.target.displayName, stringResource(reason.target.npuNameResId))
     reason == UnsupportedReason.TooLarge -> stringResource(R.string.hf_file_too_large)
     reason == UnsupportedReason.OtherHardware -> stringResource(R.string.hf_file_other_hardware)
-    target is ModelFileTarget.Compiled -> stringResource(R.string.capability_npu)
+    target is ModelFileTarget.Compiled -> stringResource(npuLabelResId)
     target == ModelFileTarget.Portable -> stringResource(R.string.variant_gpu_cpu)
     target == ModelFileTarget.Unknown -> stringResource(R.string.hf_file_unknown)
     managementOnly || imported != null -> null

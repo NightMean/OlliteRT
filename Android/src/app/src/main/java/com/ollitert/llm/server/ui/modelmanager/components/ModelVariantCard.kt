@@ -65,6 +65,7 @@ import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.SOC
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.common.humanReadableSize
+import com.ollitert.llm.server.common.isPixelDevice
 import com.ollitert.llm.server.data.allowlist.chipDisplayName
 import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.Model
@@ -75,6 +76,7 @@ import com.ollitert.llm.server.data.model.UnsupportedModelVariant
 import com.ollitert.llm.server.ui.common.MarkdownText
 import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
 import com.ollitert.llm.server.ui.common.TooltipIconButton
+import com.ollitert.llm.server.ui.common.npuLabelResId
 import com.ollitert.llm.server.ui.modelmanager.ModelGroup
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.modelmanager.isOfferedForDownload
@@ -308,7 +310,7 @@ private fun VariantPickerSheet(
         }
         if (showUnsupported) unsupported.forEach { variant ->
           VariantRow(
-            title = stringResource(R.string.capability_npu),
+            title = stringResource(npuLabelResId),
             details = listOf(
               stringResource(R.string.variant_needs_chip, chipDisplayName(variant.chip)),
               variant.sizeInBytes.humanReadableSize(),
@@ -346,9 +348,9 @@ private fun VariantPickerSheet(
 private fun variantInfo(model: Model): VariantInfo {
   if (model.isNpuOnly) {
     return VariantInfo(
-      title = stringResource(R.string.variant_info_title, stringResource(R.string.capability_npu)),
+      title = stringResource(R.string.variant_info_title, stringResource(npuLabelResId)),
       paragraphs = listOf(
-        AnnotatedString(stringResource(R.string.variant_info_npu_what)),
+        AnnotatedString(stringResource(if (isPixelDevice()) R.string.variant_info_tpu_what else R.string.variant_info_npu_what)),
         AnnotatedString(stringResource(R.string.variant_info_npu_chip, chipDisplayName(SOC))),
         AnnotatedString(stringResource(R.string.variant_info_npu_problems)),
       ),
@@ -374,7 +376,7 @@ private fun variantInfo(model: Model): VariantInfo {
 
 @Composable
 private fun variantLabel(model: Model): String = when {
-  model.isNpuOnly -> stringResource(R.string.capability_npu)
+  model.isNpuOnly -> stringResource(npuLabelResId)
   model.accelerators.isEmpty() -> stringResource(R.string.variant_gpu_cpu)
   // A phone can lack one of them, so name only the accelerators that this model can use here.
   else -> model.accelerators.sortedByDescending { it == Accelerator.GPU }.joinToString(" / ") { it.label }

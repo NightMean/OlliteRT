@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.ui.common.acceleratorDisplayLabel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import com.ollitert.llm.server.ui.theme.SpaceGroteskFontFamily
 import java.util.Locale
@@ -315,7 +316,7 @@ internal fun AcceleratorToggle(
             label = "accel_text_${accelerator.label}",
           )
           Text(
-            text = accelerator.label,
+            text = acceleratorDisplayLabel(accelerator.label),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             color = textColor,

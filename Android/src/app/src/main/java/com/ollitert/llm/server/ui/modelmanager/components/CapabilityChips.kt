@@ -37,6 +37,7 @@ import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.ui.common.highlightSearchMatches
+import com.ollitert.llm.server.ui.common.npuLabelResId
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
 /**
@@ -62,7 +63,7 @@ fun CapabilityChips(
           ModelCapability.AUDIO -> R.string.capability_audio
           ModelCapability.THINKING -> R.string.capability_thinking
           ModelCapability.TOOLS -> R.string.capability_tools
-          ModelCapability.NPU -> R.string.capability_npu
+          ModelCapability.NPU -> npuLabelResId
           ModelCapability.SPECULATIVE_DECODING -> R.string.capability_speculative_decoding
         }
         ModelFeatureChip(label = stringResource(label), searchQuery = searchQuery)

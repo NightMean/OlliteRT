@@ -63,6 +63,7 @@ import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.copyToClipboard
 import com.ollitert.llm.server.ui.common.Accordions
 import com.ollitert.llm.server.ui.common.SMALL_BUTTON_CONTENT_PADDING
+import com.ollitert.llm.server.ui.common.acceleratorDisplayLabel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -89,7 +90,7 @@ internal fun BenchmarkResultCard(
   val titleSuffix = if (llmResult.basicInfo.speculativeDecoding) " · MTP" else ""
 
   Accordions(
-    title = "$modelName · ${llmResult.basicInfo.accelerator}$titleSuffix",
+    title = "$modelName · ${acceleratorDisplayLabel(llmResult.basicInfo.accelerator)}$titleSuffix",
     subtitle = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(llmResult.basicInfo.startMs)),
     boldTitle = true,
     expanded = result.expanded,
@@ -138,7 +139,7 @@ internal fun BenchmarkResultCard(
           modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 4.dp),
         ) {
           StatRow(label = stringResource(R.string.benchmark_stat_model), value = llmResult.basicInfo.modelName)
-          StatRow(label = stringResource(R.string.benchmark_stat_accelerator), value = llmResult.basicInfo.accelerator)
+          StatRow(label = stringResource(R.string.benchmark_stat_accelerator), value = acceleratorDisplayLabel(llmResult.basicInfo.accelerator))
           StatRow(label = stringResource(R.string.benchmark_stat_prefill_tokens), value = "${llmResult.basicInfo.prefillTokens}")
           StatRow(label = stringResource(R.string.benchmark_stat_decode_tokens), value = "${llmResult.basicInfo.decodeTokens}")
           StatRow(label = stringResource(R.string.benchmark_stat_number_of_runs), value = "${llmResult.basicInfo.numberOfRuns}")

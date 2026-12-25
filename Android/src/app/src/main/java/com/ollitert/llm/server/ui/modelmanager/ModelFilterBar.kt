@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.ui.common.TooltipIconButton
+import com.ollitert.llm.server.ui.common.npuLabelResId
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
 /** Filter mode for the models list. */
@@ -63,7 +64,7 @@ enum class CapabilityFilter(val labelResId: Int, val capability: ModelCapability
   AUDIO(R.string.capability_audio, ModelCapability.AUDIO),
   THINKING(R.string.capability_thinking, ModelCapability.THINKING),
   TOOLS(R.string.capability_tools, ModelCapability.TOOLS),
-  NPU(R.string.capability_npu, ModelCapability.NPU),
+  NPU(npuLabelResId, ModelCapability.NPU),
   SPECULATIVE_DECODING(R.string.capability_speculative_decoding, ModelCapability.SPECULATIVE_DECODING),
 }
 

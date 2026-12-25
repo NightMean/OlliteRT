@@ -38,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.ui.common.acceleratorDisplayLabel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
 /** Status-model capabilities shared by the Status card and floating monitor. */
@@ -63,7 +64,7 @@ internal fun StatusCapabilityChips(
         contentAlignment = Alignment.Center,
       ) {
         Text(
-          text = it,
+          text = acceleratorDisplayLabel(it),
           style = MaterialTheme.typography.labelSmall,
           color = OlliteRTPrimary,
           fontWeight = FontWeight.Bold,
