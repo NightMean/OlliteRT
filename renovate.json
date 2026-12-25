@@ -6,11 +6,11 @@
   "enabledManagers": ["gradle"],
   "packageRules": [
     {
-      "matchPackageNames": ["!com.google.ai.edge.litertlm:**"],
+      "matchPackageNames": ["!com.google.ai.edge.litertlm:**", "!com.google.ai.edge.litert:**"],
       "enabled": false
     },
     {
-      "matchPackageNames": ["com.google.ai.edge.litertlm:**"],
+      "matchPackageNames": ["com.google.ai.edge.litertlm:**", "com.google.ai.edge.litert:**"],
       "enabled": true,
       "groupName": "LiteRT-LM",
       "automerge": false

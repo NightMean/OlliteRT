@@ -73,34 +73,67 @@ internal fun speculativeDecodingConfig(enabled: Boolean): SpeculativeDecodingCon
 
 object LiteRtEngineFactory {
 
+  private data class NativeFlagState(
+    val conversationConstrainedDecoding: Boolean,
+    val neonGreedySamplingForNpu: Boolean?,
+    val hwMaskingForNpu: Boolean?,
+    val hwCacheUpdateForNpu: Boolean?,
+    val hwPleForNpu: Boolean?,
+  )
+
   /**
-   * Serializes access to the process-global conversation constrained-decoding flag.
+   * Serializes access to the process-global LiteRT flags the app changes.
    *
-   * This flag is a JVM-wide static in the LiteRT SDK, but engine init runs on the
+   * These flags are JVM-wide statics in the LiteRT SDK, but engine init runs on the
    * model-loader thread while conversation creation runs under the service's
    * inference lock on the executor thread (and a vision/audio reinit can overlap
    * a warmup load). Without this mutex, concurrent conversation creation or
    * benchmarking could read another operation's flag value.
    */
-  private val nativeFlagScope = RestoredGlobalStateScope<Boolean>()
+  private val nativeFlagScope = RestoredGlobalStateScope<NativeFlagState>()
 
   @OptIn(ExperimentalApi::class)
-  private fun captureExperimentalFlags(): Boolean =
-    ExperimentalFlags.enableConversationConstrainedDecoding
+  private fun captureExperimentalFlags() = NativeFlagState(
+    conversationConstrainedDecoding = ExperimentalFlags.enableConversationConstrainedDecoding,
+    neonGreedySamplingForNpu = ExperimentalFlags.enableNeonForNpuGreedySampling,
+    hwMaskingForNpu = ExperimentalFlags.useHwMaskingForNpu,
+    hwCacheUpdateForNpu = ExperimentalFlags.useHwCacheUpdateForNpu,
+    hwPleForNpu = ExperimentalFlags.useHwPleForNpu,
+  )
 
   @OptIn(ExperimentalApi::class)
-  private fun restoreExperimentalFlags(state: Boolean) {
-    ExperimentalFlags.enableConversationConstrainedDecoding = state
+  private fun restoreExperimentalFlags(state: NativeFlagState) {
+    ExperimentalFlags.enableConversationConstrainedDecoding = state.conversationConstrainedDecoding
+    ExperimentalFlags.enableNeonForNpuGreedySampling = state.neonGreedySamplingForNpu
+    ExperimentalFlags.useHwMaskingForNpu = state.hwMaskingForNpu
+    ExperimentalFlags.useHwCacheUpdateForNpu = state.hwCacheUpdateForNpu
+    ExperimentalFlags.useHwPleForNpu = state.hwPleForNpu
   }
 
-  /** Prevents a benchmark from observing a temporary conversation flag. */
+  /**
+   * Runs native work that reads the process-global flags, such as engine creation or a benchmark,
+   * with the flags [backend] needs.
+   *
+   * LiteRT-LM 0.20 turned the optimized NPU paths off for models whose metadata does not request
+   * them. On Tensor G3, decoding then dropped from about 12 to 0.15 tokens per second. The SDK
+   * does not report whether a model has that metadata, so all four are turned on, as they were
+   * by default before 0.20. This also overrides a model that explicitly turns one off.
+   * https://github.com/google-ai-edge/LiteRT-LM/issues/4961
+   */
   @OptIn(ExperimentalApi::class)
-  internal fun <Value> withNativeFlagScope(action: () -> Value): Value = nativeFlagScope.run(
-    capture = ::captureExperimentalFlags,
-    restore = ::restoreExperimentalFlags,
-  ) {
-    action()
-  }
+  internal fun <Value> withNativeFlagScope(backend: Backend, action: () -> Value): Value =
+    nativeFlagScope.run(
+      capture = ::captureExperimentalFlags,
+      restore = ::restoreExperimentalFlags,
+    ) {
+      if (backend is Backend.NPU) {
+        ExperimentalFlags.enableNeonForNpuGreedySampling = true
+        ExperimentalFlags.useHwMaskingForNpu = true
+        ExperimentalFlags.useHwCacheUpdateForNpu = true
+        ExperimentalFlags.useHwPleForNpu = true
+      }
+      action()
+    }
 
 
   /** Validates model file integrity and preflight storage before native engine instantiation. */
@@ -393,10 +426,7 @@ object LiteRtEngineFactory {
     systemInstruction: Contents?,
     tools: List<ToolProvider>,
     initialMessages: List<Message>,
-  ): LlmModelInstance = nativeFlagScope.run(
-    capture = ::captureExperimentalFlags,
-    restore = ::restoreExperimentalFlags,
-  ) {
+  ): LlmModelInstance = withNativeFlagScope(engineConfig.backend) {
     var engine: Engine? = null
     try {
       val initializedEngine = Engine(engineConfig)

@@ -151,6 +151,16 @@ android {
     }
   }
 
+  packaging {
+    jniLibs {
+      // LiteRT finds the NPU dispatch library by listing nativeLibraryDir, which stays empty
+      // unless Android extracts native libraries from the APK at install time.
+      useLegacyPackaging = true
+      // Only needed to compile models on the device. The app runs NPU models compiled in advance.
+      excludes += "**/libLiteRtCompilerPlugin_*.so"
+    }
+  }
+
   buildTypes {
     release {
       isMinifyEnabled = true
@@ -224,6 +234,7 @@ dependencies {
   implementation(libs.ktor.server.cors)
   implementation(libs.ktor.server.status.pages)
   implementation(libs.litertlm)
+  implementation(libs.litert.npu.runtime.google.tensor)
   implementation(libs.markdown.renderer.m3)
   implementation(libs.androidx.splashscreen)
   implementation(libs.protobuf.javalite)
