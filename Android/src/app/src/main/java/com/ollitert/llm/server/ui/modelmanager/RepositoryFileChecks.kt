@@ -61,7 +61,7 @@ internal suspend fun checkModelFiles(
 internal val RepositoryFileVariant.needsNpu: Boolean
   get() = when (target) {
     is ModelFileTarget.Compiled -> true
-    ModelFileTarget.Portable -> false
+    is ModelFileTarget.Portable -> false
     ModelFileTarget.Unknown, null -> isNamedForNpu(path)
   }
 

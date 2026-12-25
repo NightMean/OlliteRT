@@ -40,10 +40,42 @@ class ModelFileTargetTest {
     assertEquals(chip, readModelFileTarget(reader(file)))
   }
 
+  @Test fun findsLargestContextSizeInAnySection() {
+    val stamped = ModelFileSection(110_000, 200_000, TFLITE_SECTION, tensorG5)
+    val withCache = { type: Int -> ModelFileSection(16_384, 100_000, type, cacheSizes = listOf(640, 4_096, 1_024)) }
+    assertEquals(tensorG5.copy(contextTokens = 4_096), readModelFileTarget(reader(modelFile(withCache(TFLITE_SECTION), stamped))))
+    assertEquals(tensorG5.copy(contextTokens = 4_096), readModelFileTarget(reader(modelFile(stamped, withCache(TFLITE_SECTION)))))
+    // Without a chip, the user chooses the context size.
+    assertEquals(ModelFileTarget.Portable(), readModelFileTarget(reader(modelFile(withCache(TFLITE_SECTION)))))
+  }
+
+  @Test fun keepsTheChipWhenTheContextSizeCannotBeRead() {
+    val file = modelFile(ModelFileSection(16_384, 100_000, TFLITE_SECTION, tensorG5), ModelFileSection(110_000, 200_000, TFLITE_SECTION))
+    assertEquals(tensorG5, readModelFileTarget { offset, length ->
+      if (offset >= 110_000) throw IOException("connection lost")
+      reader(file)(offset, length)
+    })
+  }
+
   @Test fun reportsPortableOnlyWhenNoTfliteSectionHasAStamp() {
     // A tokenizer can contain any text, so only TFLite sections decide.
     val file = modelFile(ModelFileSection(16_384, 30_000, 4, tensorG5), ModelFileSection(110_000, 200_000, TFLITE_SECTION))
-    assertEquals(ModelFileTarget.Portable, readModelFileTarget(reader(file)))
+    assertEquals(ModelFileTarget.Portable(), readModelFileTarget(reader(file)))
+  }
+
+  @Test fun readsTheSuggestedContextSizeOfAPortableFile() {
+    val model = ModelFileSection(16_384, 100_000, TFLITE_SECTION)
+    fun target(metadata: ByteArray, read: (ByteArray) -> (Long, Int) -> ByteArray = ::reader) =
+      readModelFileTarget(read(modelFile(model, ModelFileSection(110_000, 110_000 + metadata.size, METADATA_SECTION, content = metadata))))
+    // Field 2 with two bytes of text comes before field 5, which holds 8,192.
+    val metadata = byteArrayOf(0x12, 2, 0x28, 1, 0x28, 0x80.toByte(), 0x40)
+    assertEquals(ModelFileTarget.Portable(8_192), target(metadata))
+    // The size is only a suggestion, so a file without a usable one is still portable.
+    assertEquals(ModelFileTarget.Portable(), target(byteArrayOf(0x28, 0)))
+    assertEquals(ModelFileTarget.Portable(), target(byteArrayOf(0x12, 100, 1)))
+    assertEquals(ModelFileTarget.Portable(), target(metadata) { file ->
+      { offset, length -> if (offset == 110_000L) throw IOException("connection lost") else reader(file)(offset, length) }
+    })
   }
 
   @Test fun cutOffSectionIsNotReportedAsPortable() {

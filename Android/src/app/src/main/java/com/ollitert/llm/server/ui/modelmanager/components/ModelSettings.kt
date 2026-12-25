@@ -41,6 +41,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.modelmanager.InferenceSettingsSheet
+import com.ollitert.llm.server.ui.modelmanager.checkLocalModelFile
+import com.ollitert.llm.server.data.allowlist.ModelFileTarget
+import java.io.File
 import com.ollitert.llm.server.service.queueReloadAfterLoad
 import com.ollitert.llm.server.service.reload
 
@@ -53,14 +56,17 @@ internal fun ModelSettings(
   activeModelName: String?,
   onDismiss: () -> Unit,
 ) {
+  val context = LocalContext.current
   val modelManagerUiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
   val isDiscovered = isDiscoveredSource(model.sourceRepositoryId)
   var showEditDefaults by remember { mutableStateOf(false) }
+  var target by remember(model.name) { mutableStateOf<ModelFileTarget?>(null) }
 
   // Edit imported model defaults dialog
   if (showEditDefaults && model.imported) {
     var existingInfo by remember { mutableStateOf<com.ollitert.llm.server.proto.ImportedModel?>(null) }
     LaunchedEffect(model.name) {
+      target = checkLocalModelFile { File(model.getPath(context)).inputStream() }
       existingInfo = modelManagerViewModel.protoDataStoreRepository.readImportedModels()
         .firstOrNull { it.fileName == model.storageFileName }
     }
@@ -74,6 +80,7 @@ internal fun ModelSettings(
         initialName = initialName,
         fileExtension = extension,
         initialConfig = loadedInfo.llmConfig,
+        target = target,
         isCurrentlyActive = activeModelName == model.name && serverStatus != ServerStatus.STOPPED,
         onDismiss = { showEditDefaults = false },
         validateName = { name ->
@@ -106,6 +113,7 @@ internal fun ModelSettings(
   if (showEditDefaults && isDiscovered) {
     var entry by remember { mutableStateOf<DiscoveredModelEntry?>(null) }
     LaunchedEffect(model.name) {
+      target = checkLocalModelFile { File(model.getPath(context)).inputStream() }
       entry = modelManagerViewModel.readDiscoveredModelDefaults(model)
       if (entry == null) showEditDefaults = false
     }
@@ -115,6 +123,7 @@ internal fun ModelSettings(
         initialName = loadedEntry.allowed.displayName.orEmpty().ifEmpty { loadedEntry.allowed.name },
         fileExtension = "." + loadedEntry.allowed.modelFile.substringAfterLast('.'),
         initialConfig = loadedEntry.record.toLlmConfig(),
+        target = target,
         isCurrentlyActive = activeModelName == model.name && serverStatus != ServerStatus.STOPPED,
         onDismiss = { showEditDefaults = false },
         onSave = { name, config, onResult ->
@@ -131,7 +140,6 @@ internal fun ModelSettings(
   }
 
   // Inference Settings bottom sheet
-  val context = LocalContext.current
   val settingsSavedReloadPendingText = stringResource(R.string.toast_settings_saved_reload_pending)
   val settingsSavedReloadingText = stringResource(R.string.toast_settings_saved_reloading)
   val settingsSavedText = stringResource(R.string.toast_settings_saved)

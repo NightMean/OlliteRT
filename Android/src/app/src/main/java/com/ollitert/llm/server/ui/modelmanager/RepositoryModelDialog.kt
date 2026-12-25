@@ -91,11 +91,12 @@ internal fun RepositoryModelDialog(
         configuringPath = null
         onAdd(file.path, info)
       },
-      // Compiled NPU code cannot run on another accelerator.
+      // The filename only suggests the NPU when the file could not be read, so the user can change it.
       defaultValues = if (file.needsNpu) {
         mapOf(ConfigKeys.COMPATIBLE_ACCELERATORS to Accelerator.NPU.label)
-      } else emptyMap(),
+      } else file.target.importDefaults,
       remote = true,
+      target = file.target,
     )
   }
 }

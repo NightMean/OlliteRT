@@ -67,7 +67,7 @@ class RepositoryFileChecksTest {
     assertEquals(UnsupportedReason.OtherChip(tensorG5), reason("model.litertlm", tensorG5, soc = "tensor g6"))
     assertEquals(UnsupportedReason.TooLarge, reason("model.litertlm", tensorG5, size = 51))
     // The name stays the only clue when the file has no chip or could not be read.
-    assertEquals(UnsupportedReason.OtherHardware, reason("model_NPU_Uncompiled.litertlm", ModelFileTarget.Portable))
+    assertEquals(UnsupportedReason.OtherHardware, reason("model_NPU_Uncompiled.litertlm", ModelFileTarget.Portable()))
     assertEquals(UnsupportedReason.OtherHardware, reason("model_sm8750.litertlm", ModelFileTarget.Unknown))
     assertNull(reason("model.litertlm", ModelFileTarget.Unknown))
   }
@@ -76,7 +76,7 @@ class RepositoryFileChecksTest {
     val named = RepositoryFileVariant("model_Google_Tensor_G5.litertlm", 10)
     assertTrue(named.needsNpu)
     assertTrue(named.copy(target = ModelFileTarget.Unknown).needsNpu)
-    assertFalse(named.copy(target = ModelFileTarget.Portable).needsNpu)
+    assertFalse(named.copy(target = ModelFileTarget.Portable()).needsNpu)
     assertTrue(RepositoryFileVariant("model.litertlm", 10, tensorG5).needsNpu)
     assertFalse(RepositoryFileVariant("model.litertlm", 10).needsNpu)
   }

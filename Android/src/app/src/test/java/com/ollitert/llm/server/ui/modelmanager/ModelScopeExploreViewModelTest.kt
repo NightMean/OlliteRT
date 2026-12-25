@@ -94,7 +94,7 @@ class ModelScopeExploreViewModelTest {
     }
     val vm = ModelScopeExploreViewModel(mockk(relaxed = true), aiCatalog, dispatcher,
       catalogForSite = { if (it == ModelScopeSite.CHINA) cnCatalog else aiCatalog },
-      readFileTarget = { url, site -> checked += url to site; ModelFileTarget.Portable })
+      readFileTarget = { url, site -> checked += url to site; ModelFileTarget.Portable() })
     advanceUntilIdle()
     vm.openLink("https://modelscope.cn/models/author/model")
     advanceUntilIdle()

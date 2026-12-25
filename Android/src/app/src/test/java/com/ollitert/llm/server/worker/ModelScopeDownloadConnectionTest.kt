@@ -78,7 +78,7 @@ class ModelScopeDownloadConnectionTest {
         }
       }
     }
-    assertEquals(ModelFileTarget.Portable, target)
+    assertEquals(ModelFileTarget.Portable(), target)
     assertEquals(
       listOf(
         "modelscope.cn bytes=0-65535 2",

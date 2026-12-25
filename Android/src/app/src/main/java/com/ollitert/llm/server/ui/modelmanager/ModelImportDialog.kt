@@ -18,6 +18,7 @@
 package com.ollitert.llm.server.ui.modelmanager
 
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.Environment
 import android.os.StatFs
 import androidx.compose.foundation.background
@@ -61,6 +62,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.SOC
 import com.ollitert.llm.server.data.prefs.ConfigKey
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.DEFAULT_MAX_TOKEN
@@ -73,7 +75,12 @@ import com.ollitert.llm.server.data.storage.ensureValidFileName
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
-import com.ollitert.llm.server.ui.common.npuLabelResId
+import com.ollitert.llm.server.ui.common.WarningBanner
+import com.ollitert.llm.server.ui.common.npuNameResId
+import com.ollitert.llm.server.data.allowlist.ModelFileTarget
+import com.ollitert.llm.server.data.allowlist.displayName
+import com.ollitert.llm.server.data.allowlist.runsOn
+import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.ui.modelmanager.components.SYSTEM_RESERVED_STORAGE_IN_BYTES
 import com.ollitert.llm.server.ui.modelmanager.components.isStorageLow
 import com.ollitert.llm.server.ui.theme.OlliteRTOnPrimary
@@ -92,7 +99,22 @@ fun ModelImportDialog(
 ) {
   val context = LocalContext.current
   val info = remember(uri) { getFileSizeAndDisplayNameFromUri(context = context, uri = uri) }
-  ModelImportSettingsDialog(info.second, info.first, onDismiss, onDone, defaultValues, existingImportedModelNames, allowlistModelNames)
+  var target by remember(uri) { mutableStateOf<ModelFileTarget?>(null) }
+  LaunchedEffect(uri) {
+    target = checkLocalModelFile {
+      context.contentResolver.openFileDescriptor(uri, "r")?.let { ParcelFileDescriptor.AutoCloseInputStream(it) }
+    }
+  }
+  ModelImportSettingsDialog(
+    sourceFileName = info.second,
+    sourceFileSize = info.first,
+    onDismiss = onDismiss,
+    onDone = onDone,
+    defaultValues = defaultValues + target.importDefaults,
+    existingImportedModelNames = existingImportedModelNames,
+    allowlistModelNames = allowlistModelNames,
+    target = target,
+  )
 }
 
 @Composable
@@ -105,6 +127,8 @@ internal fun ModelImportSettingsDialog(
   existingImportedModelNames: Set<String> = emptySet(),
   allowlistModelNames: Set<String> = emptySet(),
   remote: Boolean = false,
+  /** What the file itself says about its settings, or null while it is not known. */
+  target: ModelFileTarget? = null,
 ) {
   val context = LocalContext.current
   val fileSize = sourceFileSize
@@ -157,6 +181,18 @@ internal fun ModelImportSettingsDialog(
   val values: SnapshotStateMap<String, Any> = remember {
     mutableStateMapOf<String, Any>().apply { putAll(initialValues) }
   }
+  val fixedContextTokens = target.fixedContextTokens
+  val suggestedContextTokens = target.suggestedContextTokens
+  val startsBelowSuggestion = suggestedContextTokens != null && suggestedContextTokens > MAX_INITIAL_CONTEXT_TOKENS
+  val npuOnly = selectsOnlyNpu(values)
+  val formConfigs = remember(target, npuOnly) {
+    buildImportConfigsLlm(
+      context, fileExtension,
+      canChangeMaxTokens = fixedContextTokens == null,
+      usesSampling = !npuOnly,
+      canChangeAccelerator = target !is ModelFileTarget.Compiled,
+    )
+  }
   // A file check can finish while this dialog is open. Its result must not replace a user's choice.
   var appliedDefaults by remember { mutableStateOf(defaultValues) }
   LaunchedEffect(defaultValues) {
@@ -167,6 +203,11 @@ internal fun ModelImportSettingsDialog(
       if (values[key.id] == valueFrom(appliedDefaults, key)) values[key.id] = value
     }
     appliedDefaults = defaultValues
+  }
+  // What the file requires always applies, also when the user changed the setting before it was known.
+  LaunchedEffect(target) {
+    if (target is ModelFileTarget.Compiled) values[ConfigKeys.COMPATIBLE_ACCELERATORS.id] = Accelerator.NPU.label
+    if (fixedContextTokens != null) values[ConfigKeys.DEFAULT_MAX_TOKENS.id] = fixedContextTokens.toFloat()
   }
   val interactionSource = remember { MutableInteractionSource() }
 
@@ -197,6 +238,12 @@ internal fun ModelImportSettingsDialog(
           modifier = Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+          if (target is ModelFileTarget.Compiled && !target.runsOn(SOC)) {
+            WarningBanner(
+              message = stringResource(R.string.import_other_chip_body, stringResource(target.npuNameResId), target.displayName),
+              title = stringResource(R.string.import_other_chip_title),
+            )
+          }
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -213,16 +260,23 @@ internal fun ModelImportSettingsDialog(
               modifier = Modifier.size(18.dp),
             )
             Text(
-              text = stringResource(R.string.import_defaults_disclaimer),
+              text = stringResource(
+                if (suggestedContextTokens == null || startsBelowSuggestion) R.string.import_defaults_disclaimer
+                else R.string.import_defaults_context_from_file,
+              ),
               style = MaterialTheme.typography.bodySmall,
               color = OlliteRTOnPrimary,
             )
           }
 
-          if (remote) {
-            Text(stringResource(R.string.hf_import_npu_settings_note, stringResource(npuLabelResId)), style = MaterialTheme.typography.bodySmall)
+          // The notes are about the number fields, so they go directly above the first one.
+          val firstNumber = formConfigs.indexOfFirst { it.key == ConfigKeys.DEFAULT_MAX_TOKENS }
+          ConfigEditorsPanel(configs = formConfigs.take(firstNumber), values = values)
+          if (suggestedContextTokens != null && startsBelowSuggestion) {
+            WarningBanner(stringResource(R.string.import_context_below_suggestion, suggestedContextTokens, MAX_INITIAL_CONTEXT_TOKENS))
           }
-          ConfigEditorsPanel(configs = importConfigs, values = values)
+          NpuSettingsNote(fixedContextTokens, usesSampling = !npuOnly)
+          ConfigEditorsPanel(configs = formConfigs.drop(firstNumber), values = values)
 
           // Capability toggles — compact two-per-row layout
           Row(

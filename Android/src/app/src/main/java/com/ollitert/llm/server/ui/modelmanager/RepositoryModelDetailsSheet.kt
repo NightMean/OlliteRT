@@ -243,7 +243,7 @@ private fun RepositoryFileRow(
     reason == UnsupportedReason.TooLarge -> stringResource(R.string.hf_file_too_large)
     reason == UnsupportedReason.OtherHardware -> stringResource(R.string.hf_file_other_hardware)
     target is ModelFileTarget.Compiled -> stringResource(npuLabelResId)
-    target == ModelFileTarget.Portable -> stringResource(R.string.variant_gpu_cpu)
+    target is ModelFileTarget.Portable -> stringResource(R.string.variant_gpu_cpu)
     target == ModelFileTarget.Unknown -> stringResource(R.string.hf_file_unknown)
     managementOnly || imported != null -> null
     else -> stringResource(R.string.hf_file_checking)
@@ -253,10 +253,12 @@ private fun RepositoryFileRow(
     details = listOfNotNull(
       compatibility,
       file.sizeBytes?.humanReadableSize() ?: stringResource(R.string.hf_explore_unknown_size),
+      target.suggestedContextTokens?.takeIf { reason == null }?.let { stringResource(R.string.variant_suggested_context, it) },
     ),
     note = imported?.let {
       stringResource(if (it.status == ModelDownloadStatusType.SUCCEEDED) R.string.repository_already_downloaded else R.string.repository_already_imported)
     },
+    fixedContextTokens = target.fixedContextTokens.takeIf { reason == null },
     selected = selected,
     enabled = !loading && !managementOnly && imported == null,
     onSelect = onSelect,

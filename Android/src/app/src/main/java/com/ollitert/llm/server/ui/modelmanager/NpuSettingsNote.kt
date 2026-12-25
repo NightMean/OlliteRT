@@ -24,6 +24,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.fromHtml
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.model.isNpuOnly
+import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.ui.common.WarningBanner
 import com.ollitert.llm.server.ui.common.buildTrackableUrlAnnotatedString
 import com.ollitert.llm.server.ui.theme.OlliteRTWarningText
@@ -58,3 +61,9 @@ internal fun npuSamplingLimitation(linkColor: Color = MaterialTheme.customColors
   AnnotatedString.fromHtml(stringResource(R.string.npu_sampling_limitation)) +
     AnnotatedString(" ") +
     buildTrackableUrlAnnotatedString(NPU_SAMPLING_ISSUE_URL, stringResource(R.string.npu_sampling_issue_link), linkColor)
+
+/** True when the values of an import form select only the NPU. */
+internal fun selectsOnlyNpu(values: Map<String, Any>): Boolean {
+  val labels = values[ConfigKeys.COMPATIBLE_ACCELERATORS.id].toString().split(",")
+  return Accelerator.entries.filter { it.label in labels }.isNpuOnly
+}

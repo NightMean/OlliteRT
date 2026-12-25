@@ -52,6 +52,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.data.allowlist.ModelFileTarget
+import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.DEFAULT_MAX_TOKEN
 import com.ollitert.llm.server.data.prefs.DEFAULT_TEMPERATURE
@@ -80,6 +82,7 @@ internal fun EditModelDefaultsDialog(
   onDismiss: () -> Unit,
   onSave: (String, LlmConfig, (Int?) -> Unit) -> Unit,
   validateName: (String) -> Int? = { null },
+  target: ModelFileTarget? = null,
 ) {
   val context = LocalContext.current
   val interactionSource = remember { MutableInteractionSource() }
@@ -87,13 +90,13 @@ internal fun EditModelDefaultsDialog(
   var nameError by remember { mutableStateOf<Int?>(null) }
   var saveError by remember { mutableStateOf<Int?>(null) }
   var isSaving by remember { mutableStateOf(false) }
-  val editConfigs = remember(context, fileExtension) {
-    buildImportConfigsLlm(context, fileExtension).filter { it.key != ConfigKeys.NAME && it.key != ConfigKeys.MODEL_TYPE }
-  }
-  val values = remember(initialConfig) {
+  val fixedContextTokens = target.fixedContextTokens
+  val values = remember(initialConfig, target) {
     mutableStateMapOf<String, Any>().apply {
-      for (config in editConfigs) put(config.key.id, config.defaultValue)
-      put(ConfigKeys.DEFAULT_MAX_TOKENS.id, initialConfig.defaultMaxTokens.toFloat())
+      for (config in buildImportConfigsLlm(context, fileExtension)) {
+        if (config.key != ConfigKeys.NAME && config.key != ConfigKeys.MODEL_TYPE) put(config.key.id, config.defaultValue)
+      }
+      put(ConfigKeys.DEFAULT_MAX_TOKENS.id, (fixedContextTokens ?: initialConfig.defaultMaxTokens).toFloat())
       put(ConfigKeys.DEFAULT_TOPK.id, initialConfig.defaultTopk.toFloat())
       put(ConfigKeys.DEFAULT_TOPP.id, initialConfig.defaultTopp)
       put(ConfigKeys.DEFAULT_TEMPERATURE.id, initialConfig.defaultTemperature)
@@ -105,7 +108,18 @@ internal fun EditModelDefaultsDialog(
       if (initialConfig.compatibleAcceleratorsList.isNotEmpty()) {
         put(ConfigKeys.COMPATIBLE_ACCELERATORS.id, initialConfig.compatibleAcceleratorsList.joinToString(","))
       }
+      if (target is ModelFileTarget.Compiled) put(ConfigKeys.COMPATIBLE_ACCELERATORS.id, Accelerator.NPU.label)
     }
+  }
+
+  val npuOnly = selectsOnlyNpu(values)
+  val editConfigs = remember(context, fileExtension, target, npuOnly) {
+    buildImportConfigsLlm(
+      context, fileExtension,
+      canChangeMaxTokens = fixedContextTokens == null,
+      usesSampling = !npuOnly,
+      canChangeAccelerator = target !is ModelFileTarget.Compiled,
+    ).filter { it.key != ConfigKeys.NAME && it.key != ConfigKeys.MODEL_TYPE }
   }
 
   fun nameErrorFor(value: String): Int? = when {
@@ -173,6 +187,7 @@ internal fun EditModelDefaultsDialog(
             enabled = !isCurrentlyActive && !isSaving,
             modifier = Modifier.fillMaxWidth(),
           )
+          NpuSettingsNote(fixedContextTokens, usesSampling = !npuOnly)
           ConfigEditorsPanel(configs = editConfigs, values = values)
           for (row in capabilityRows) {
             Row(

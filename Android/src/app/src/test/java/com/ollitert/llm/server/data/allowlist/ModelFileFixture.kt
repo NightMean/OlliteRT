@@ -20,8 +20,66 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 internal const val TFLITE_SECTION = 3
+internal const val METADATA_SECTION = 5
 
-internal class ModelFileSection(val begin: Int, val end: Int, val type: Int, val stamp: ModelFileTarget.Compiled? = null)
+internal class ModelFileSection(
+  val begin: Int,
+  val end: Int,
+  val type: Int,
+  val stamp: ModelFileTarget.Compiled? = null,
+  val cacheSizes: List<Int> = emptyList(),
+  val content: ByteArray = ByteArray(0),
+)
+
+/** Writes a TFLite model with one KV cache signature per size, each with a subgraph of its own. */
+private fun writeCacheSignatures(file: ByteBuffer, start: Int, sizes: List<Int>) {
+  var end = start + 4
+  // A table with all fields as 4-byte values, so that field i is at offset 4 + 4 * i.
+  fun table(fields: Int): Int {
+    val vtable = end
+    file.putShort(vtable, (4 + 2 * fields).toShort())
+    file.putShort(vtable + 2, (4 + 4 * fields).toShort())
+    repeat(fields) { file.putShort(vtable + 4 + 2 * it, (4 + 4 * it).toShort()) }
+    val table = (vtable + 4 + 2 * fields + 3) / 4 * 4
+    file.putInt(table, table - vtable)
+    end = table + 4 + 4 * fields
+    // Fields that a test does not fill must still point to something: an empty vector.
+    repeat(fields) { file.putInt(table + 4 + 4 * it, end - (table + 4 + 4 * it)) }
+    end += 4
+    return table
+  }
+  fun vector(table: Int, field: Int, values: List<Int>): Int {
+    val at = table + 4 + 4 * field
+    file.putInt(at, end - at)
+    file.putInt(end, values.size)
+    val first = end + 4
+    values.forEachIndexed { i, value -> file.putInt(first + 4 * i, value) }
+    end = first + 4 * values.size
+    return first
+  }
+  fun tables(table: Int, field: Int, count: Int, fields: Int): List<Int> {
+    val first = vector(table, field, List(count) { 0 })
+    return List(count) { i -> table(fields).also { file.putInt(first + 4 * i, it - (first + 4 * i)) } }
+  }
+  val model = table(8)
+  file.putInt(start, model - start)
+  val subgraphs = tables(model, 2, sizes.size, 1)
+  val signatures = tables(model, 7, sizes.size, 5)
+  sizes.forEachIndexed { i, size ->
+    val tensors = tables(subgraphs[i], 0, 2, 1)
+    vector(tensors[0], 0, listOf(1, 999_999))
+    vector(tensors[1], 0, listOf(1, 1, size, 256))
+    file.putInt(signatures[i] + 4 + 4 * 4, i)
+    tables(signatures[i], 0, 2, 2).forEachIndexed { tensor, input ->
+      val name = if (tensor == 0) "embeddings" else "kv_cache_k_0"
+      file.putInt(input + 4, end - (input + 4))
+      file.putInt(end, name.length)
+      name.toByteArray().copyInto(file.array(), end + 4)
+      end = (end + 4 + name.length + 4) / 4 * 4
+      file.putInt(input + 8, tensor)
+    }
+  }
+}
 
 /** Writes the same FlatBuffer tables as a real file: root, section metadata, and one table per section. */
 internal fun modelFile(vararg sections: ModelFileSection): ByteArray {
@@ -48,8 +106,10 @@ internal fun modelFile(vararg sections: ModelFileSection): ByteArray {
     file.putLong(header + table + 4, section.begin.toLong())
     file.putLong(header + table + 12, section.end.toLong())
     file.put(header + table + 20, section.type.toByte())
+    if (section.cacheSizes.isNotEmpty()) writeCacheSignatures(file, section.begin, section.cacheSizes)
+    section.content.copyInto(file.array(), section.begin)
     section.stamp?.let { stamp ->
-      val start = section.begin + 300
+      val start = section.begin + 10_000
       "LiteRtStamp".toByteArray().copyInto(file.array(), start)
       stamp.manufacturer.toByteArray().copyInto(file.array(), start + 40)
       stamp.chip.toByteArray().copyInto(file.array(), start + 40 + 125)

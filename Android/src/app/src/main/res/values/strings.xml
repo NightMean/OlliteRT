@@ -212,8 +212,14 @@
   <string name="repo_detail_imported_locally">Imported from local file</string>
   <string name="dialog_import_model_title">Import Model</string>
   <string name="dialog_importing_model_title">Importing model</string>
+  <string name="import_other_chip_title">Will not run on this device</string>
+  <!-- %1$s is NPU or TPU, %2$s is a chip name, such as Tensor G5 -->
+  <string name="import_other_chip_body">This model is made for the %1$s of the %2$s chip.</string>
   <string name="import_defaults_disclaimer">These are app defaults, not recommended values for this model. Adjust them now or later in the model\'s inference settings for best results.</string>
+  <string name="import_defaults_context_from_file">Max tokens comes from the model file. The other values are app defaults, not recommended values for this model. You can change all values now or later in the model\'s inference settings.</string>
+  <string name="import_context_below_suggestion">The model file suggests %1$,d max tokens. OlliteRT starts with %2$,d to save memory. You can enter a larger value.</string>
   <string name="import_compatible_accelerators_description">Select the accelerators supported by this model</string>
+  <string name="import_npu_only_description">This model runs only on the %1$s</string>
   <string name="button_import">Import</string>
   <string name="button_replace">Replace</string>
   <string name="dialog_replace_model_title">Replace existing model?</string>
@@ -1267,7 +1273,6 @@
   <string name="hf_explore_likes">Likes</string>
   <string name="hf_explore_recent">Recent</string>
   <string name="hf_explore_stats">%1$d downloads · %2$d likes</string>
-  <string name="hf_import_npu_settings_note">%1$s-only models do not use top-K, top-P, or temperature settings.</string>
   <string name="hf_link_title">Open Hugging Face link</string>
   <string name="hf_link_label">Repository ID or link</string>
   <string name="hf_link_help">Enter a repository ID, model page, or model file link.</string>
@@ -1288,6 +1293,7 @@
   <string name="hf_file_needs_chip">Needs %1$s %2$s</string>
   <string name="variant_for_chip">For %1$s</string>
   <string name="variant_context_up_to">Context up to %1$,d tokens</string>
+  <string name="variant_suggested_context">Suggested context: %1$,d tokens</string>
   <string name="variant_fixed_context">Context set by model: %1$,d tokens</string>
   <string name="variant_download_another">Download another variant</string>
   <string name="variant_info_tooltip">About %1$s</string>

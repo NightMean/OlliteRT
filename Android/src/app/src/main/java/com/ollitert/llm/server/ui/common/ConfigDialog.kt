@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MultiChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButton
@@ -187,10 +188,15 @@ fun getTextFieldDisplayValue(valueType: ValueType, value: Float): String {
 @Composable
 fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String, Any>) {
   val focusManager = LocalFocusManager.current
+  val contentAlpha = if (config.enabled) 1f else 0.38f
 
   Column(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
     // Field label.
-    Text(stringResource(config.key.labelResId), style = MaterialTheme.typography.titleSmall)
+    Text(
+      stringResource(config.key.labelResId),
+      style = MaterialTheme.typography.titleSmall,
+      color = LocalContentColor.current.copy(alpha = contentAlpha),
+    )
 
     // Controls row.
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -211,12 +217,13 @@ fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String,
       Text(
         text = getTextFieldDisplayValue(config.valueType, config.sliderMin),
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
       )
 
       Slider(
         modifier = Modifier.height(24.dp).weight(1f).padding(horizontal = 8.dp),
         value = sliderValue,
+        enabled = config.enabled,
         valueRange = config.sliderMin..config.sliderMax,
         onValueChange = {
           values[config.key.id] = it
@@ -228,16 +235,16 @@ fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String,
 
       // A smaller text field.
       BasicTextField(
-        value = textFieldDisplayValue,
+        // The value can change when the app learns it, so the typed text is only for editing.
+        value = if (isFocused) textFieldDisplayValue else getTextFieldDisplayValue(config.valueType, rawValue),
+        enabled = config.enabled,
         modifier =
           Modifier.width(80.dp).focusRequester(focusRequester).onFocusChanged {
             isFocused = it.isFocused
 
-            // When leaving focus, display the internal value so that any invalid value is cleared.
-            if (!isFocused) {
-              textFieldDisplayValue =
-                getTextFieldDisplayValue(config.valueType, values[config.key.id] as? Float ?: 0f)
-            }
+            // Start editing from the internal value. After editing, this clears any invalid value.
+            textFieldDisplayValue =
+              getTextFieldDisplayValue(config.valueType, values[config.key.id] as? Float ?: 0f)
           },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
@@ -254,7 +261,7 @@ fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String,
             values[config.key.id] = clamped
           }
         },
-        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface),
+        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
       ) { innerTextField ->
         Box(
@@ -331,7 +338,10 @@ fun SegmentedButtonRow(config: SegmentedButtonConfig, values: SnapshotStateMap<S
 
   Column(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
     Text(stringResource(config.key.labelResId), style = MaterialTheme.typography.titleSmall)
-    if (config.description != null) {
+    if (config.description != null && !config.enabled) {
+      // Says why the choice is locked, so it must be easy to see.
+      WarningBanner(config.description, Modifier.padding(vertical = 6.dp))
+    } else if (config.description != null) {
       Text(
         config.description,
         style = MaterialTheme.typography.bodySmall,
@@ -365,6 +375,8 @@ fun SegmentedButtonRow(config: SegmentedButtonConfig, values: SnapshotStateMap<S
                 .joinToString(",")
           },
           checked = selectionStates[index],
+          // A locked choice stays readable. It cannot be cleared, because one option must stay selected.
+          enabled = config.enabled || selectionStates[index],
           label = { Text(acceleratorDisplayLabel(label)) },
         )
       }
