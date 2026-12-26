@@ -29,10 +29,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -95,9 +95,12 @@ internal fun entryToJson(entry: RequestLogEntry): JsonElement = buildJsonObject 
 
 private val prettyJson = Json { prettyPrint = true; prettyPrintIndent = "  " }
 
-/** Build the full JSON export as a formatted string. */
-internal fun buildLogsJson(entries: List<RequestLogEntry>): String {
-  val root = buildJsonObject {
+/**
+ * Write the full JSON export as formatted text. Entries are converted one at a time, because
+ * the bodies of all entries together can be larger than the memory that a loaded model leaves.
+ */
+internal fun writeLogsJson(entries: List<RequestLogEntry>, out: Appendable) {
+  val header = buildJsonObject {
     put("exported_at", formatTimestamp(System.currentTimeMillis()))
     put("app", "OlliteRT")
     put("app_version", BuildConfig.VERSION_NAME)
@@ -106,43 +109,65 @@ internal fun buildLogsJson(entries: List<RequestLogEntry>): String {
     put("app_build_type", BuildConfig.BUILD_TYPE)
     put("app_git_hash", BuildConfig.GIT_HASH)
     put("entry_count", entries.size)
-    put("entries", buildJsonArray {
-      for (entry in entries) {
-        add(entryToJson(entry))
-      }
-    })
   }
-  return prettyJson.encodeToString(JsonElement.serializer(), root)
+  out.append(prettyJson.encodeToString(JsonElement.serializer(), header).removeSuffix("\n}"))
+  out.append(",\n  \"entries\": [")
+  entries.forEachIndexed { index, entry ->
+    out.append(if (index == 0) "\n" else ",\n")
+    out.append(prettyJson.encodeToString(JsonElement.serializer(), entryToJson(entry)).prependIndent("    "))
+  }
+  out.append(if (entries.isEmpty()) "]\n}" else "\n  ]\n}")
 }
 
 /** Build JSON on a background thread to avoid UI jank with large log sets (2500+ entries). */
 internal suspend fun copyAllLogsToClipboard(context: Context, entries: List<RequestLogEntry>) {
   try {
-    val json = withContext(Dispatchers.Default) { buildLogsJson(entries) }
+    val json = withContext(Dispatchers.Default) { buildString { writeLogsJson(entries, this) } }
     copyToClipboard(
       context, "OlliteRT Logs", json,
       toastOverride = context.getString(R.string.toast_copied_entries_json, entries.size)
     )
   } catch (_: RuntimeException) {
     // TransactionTooLargeException (Binder ~1MB limit) or other clipboard failures.
-    Toast.makeText(
-      context,
-      context.getString(R.string.toast_clipboard_too_large, entries.size),
-      Toast.LENGTH_LONG,
-    ).show()
+    showClipboardTooLarge(context, entries.size)
+  } catch (_: OutOfMemoryError) {
+    showClipboardTooLarge(context, entries.size)
   }
+}
+
+private fun showClipboardTooLarge(context: Context, entryCount: Int) {
+  Toast.makeText(context, context.getString(R.string.toast_clipboard_too_large, entryCount), Toast.LENGTH_LONG).show()
+}
+
+private const val MAX_KEPT_EXPORTS = 3
+
+/** New file in the shared export folder. Keeps only the newest older exports with the same prefix. */
+private fun newExportFile(context: Context, prefix: String, extension: String): File {
+  val exportDir = File(context.cacheDir, "log_exports")
+  exportDir.mkdirs()
+  exportDir.listFiles { f -> f.name.startsWith(prefix) }
+    ?.sortedByDescending { it.lastModified() }
+    ?.drop(MAX_KEPT_EXPORTS)
+    ?.forEach { it.delete() }
+  val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+  return File(exportDir, "$prefix$timestamp.$extension")
 }
 
 /** Build JSON and write file on a background thread to avoid UI jank with large log sets. */
 internal suspend fun exportLogsAsJson(context: Context, entries: List<RequestLogEntry>) {
   try {
     val file = withContext(Dispatchers.IO) {
-      val json = buildLogsJson(entries)
-      val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-      val cacheDir = File(context.cacheDir, "log_exports")
-      cacheDir.mkdirs()
-      val f = File(cacheDir, "ollitert_logs_$timestamp.json")
-      f.writeText(json, Charsets.UTF_8)
+      val f = newExportFile(context, "ollitert_logs_", "json")
+      try {
+        f.bufferedWriter().use { writeLogsJson(entries, it) }
+      } catch (e: OutOfMemoryError) {
+        f.delete()
+        // One very large entry can still be too much. The server must keep running.
+        throw IOException("Not enough memory", e)
+      } catch (e: Exception) {
+        f.delete()
+        throw e
+      }
       f
     }
 
@@ -172,25 +197,23 @@ internal suspend fun exportLogsAsJson(context: Context, entries: List<RequestLog
   }
 }
 
-internal fun copyEntryToClipboard(context: Context, entry: RequestLogEntry) {
-  val json = prettyJson.encodeToString(JsonElement.serializer(), entryToJson(entry))
-  copyToClipboard(context, "OlliteRT Log Entry", json, formatSuffix = "JSON")
+internal fun copyEntryToClipboard(context: Context, entry: RequestLogEntry, label: String = "OlliteRT Log Entry") {
+  try {
+    val json = prettyJson.encodeToString(JsonElement.serializer(), entryToJson(entry))
+    copyToClipboard(context, label, json, formatSuffix = "JSON")
+  } catch (_: RuntimeException) {
+    // One entry with a long prompt can also exceed the Binder limit.
+    showClipboardTooLarge(context, 1)
+  } catch (_: OutOfMemoryError) {
+    showClipboardTooLarge(context, 1)
+  }
 }
 
 /** Dump the app's logcat buffer to a file and open the system share sheet. */
 internal suspend fun exportLogcat(context: Context) {
   try {
     val file = withContext(Dispatchers.IO) {
-      val cacheDir = File(context.cacheDir, "log_exports")
-      cacheDir.mkdirs()
-      // Clean up old logcat exports (keep at most 3)
-      cacheDir.listFiles { f -> f.name.startsWith("ollitert_logcat_") }
-        ?.sortedByDescending { it.lastModified() }
-        ?.drop(3)
-        ?.forEach { it.delete() }
-
-      val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-      val f = File(cacheDir, "ollitert_logcat_$timestamp.txt")
+      val f = newExportFile(context, "ollitert_logcat_", "txt")
       // Redirect stderr to stdout so the process can't deadlock on a full stderr buffer
       val process = ProcessBuilder("logcat", "-d", "-v", "threadtime")
         .redirectErrorStream(true)

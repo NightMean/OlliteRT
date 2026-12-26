@@ -61,7 +61,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ErrorSuggestions
 import com.ollitert.llm.server.common.ServerMetrics
-import com.ollitert.llm.server.common.copyToClipboard
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.RequestLogEntry
@@ -71,8 +70,6 @@ import com.ollitert.llm.server.ui.theme.OlliteRTDeleteRed
 import com.ollitert.llm.server.ui.theme.OlliteRTForcedPurple
 import com.ollitert.llm.server.ui.theme.OlliteRTGreen400
 import com.ollitert.llm.server.ui.theme.SpaceGroteskFontFamily
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
 
 // ── Internal event card ──────────────────────────────────────────────────────
 
@@ -273,11 +270,8 @@ internal fun isActiveKeepAliveReloadingEvent(
   keepAliveReloadStartedAtMs > 0L &&
   entryTimestampMs >= keepAliveReloadStartedAtMs
 
-private val prettyJson = Json { prettyPrint = true; prettyPrintIndent = "  " }
-
 internal fun copyEventToClipboard(context: Context, entry: RequestLogEntry) {
-  val json = prettyJson.encodeToString(JsonElement.serializer(), entryToJson(entry))
-  copyToClipboard(context, "OlliteRT Event", json, formatSuffix = "JSON")
+  copyEntryToClipboard(context, entry, label = "OlliteRT Event")
 }
 
 @Composable
