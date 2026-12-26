@@ -21,6 +21,7 @@ import com.ollitert.llm.server.service.inference.*
 
 import com.ollitert.llm.server.service.http.KtorServer
 import com.ollitert.llm.server.service.http.PayloadBuilders
+import com.ollitert.llm.server.service.http.httpAnthropicError
 import com.ollitert.llm.server.service.http.httpNotFound
 import com.ollitert.llm.server.service.http.httpOkJson
 import io.ktor.server.application.call
@@ -38,11 +39,19 @@ internal fun Routing.modelRoutes(server: KtorServer) {
     get("/v1/models/{id...}") {
       if (!requireAuth(call)) return@get
       withGetLogging(call) {
-        val body = PayloadBuilders.modelDetail(
-          defaultModel, call.parameters.getAll("id").orEmpty().joinToString("/"), json, keepAliveUnloadedModelName,
-        )
-        if (body != null) httpOkJson(body)
-        else httpNotFound("model_not_found")
+        val modelId = call.parameters.getAll("id").orEmpty().joinToString("/")
+        // Both protocols share this path, as for the model list.
+        val isAnthropic = call.request.headers["anthropic-version"] != null
+        val body = if (isAnthropic) {
+          PayloadBuilders.anthropicModelDetail(defaultModel, modelId, keepAliveUnloadedModelName)
+        } else {
+          PayloadBuilders.modelDetail(defaultModel, modelId, json, keepAliveUnloadedModelName)
+        }
+        when {
+          body != null -> httpOkJson(body)
+          isAnthropic -> httpAnthropicError(404, "not_found_error", "model: $modelId")
+          else -> httpNotFound("model_not_found")
+        }
       }
     }
   }

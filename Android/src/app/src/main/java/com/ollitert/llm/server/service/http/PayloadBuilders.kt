@@ -143,6 +143,8 @@ object PayloadBuilders {
         JsonPrimitive("/v1/chat/completions"),
         JsonPrimitive("/v1/completions"),
         JsonPrimitive("/v1/responses"),
+        JsonPrimitive("/v1/messages"),
+        JsonPrimitive("/v1/messages/count_tokens"),
         JsonPrimitive("/v1/audio/transcriptions"),
         JsonPrimitive("/v1/models"),
         JsonPrimitive("/v1/models/{id}"),
@@ -311,6 +313,20 @@ object PayloadBuilders {
     return buildAnthropicModelsListJson(modelId, ServerMetrics.modelCreatedAtEpoch.value)
   }
 
+  /** Like [modelDetail], in the shape that Anthropic clients read. Null when [modelId] is not the current model. */
+  fun anthropicModelDetail(activeModel: Model?, modelId: String, idleUnloadedModelName: String?): String? {
+    val currentId = activeModel?.name ?: idleUnloadedModelName
+    if (currentId == null || !currentId.equals(modelId, ignoreCase = true)) return null
+    return buildAnthropicModelJson(currentId, ServerMetrics.modelCreatedAtEpoch.value)
+  }
+
+  private fun buildAnthropicModelJson(modelId: String, createdAtEpochSeconds: Long): String {
+    val escapedId = BridgeUtils.escapeSseText(modelId)
+    // Instant.toString() renders ISO-8601 with a trailing Z, matching the API.
+    val createdAt = java.time.Instant.ofEpochSecond(createdAtEpochSeconds).toString()
+    return """{"type":"model","id":"$escapedId","display_name":"$escapedId","created_at":"$createdAt"}"""
+  }
+
   /**
    * Pure JSON assembly for the Anthropic models list — split out from
    * [anthropicModelsList] so it stays unit-testable on the JVM without Android
@@ -318,13 +334,7 @@ object PayloadBuilders {
    */
   internal fun buildAnthropicModelsListJson(modelId: String?, createdAtEpochSeconds: Long): String {
     val escapedId = BridgeUtils.escapeSseText(modelId.orEmpty())
-    val dataJson = if (modelId != null) {
-      // Instant.toString() renders ISO-8601 with a trailing Z, matching the API.
-      val createdAt = java.time.Instant.ofEpochSecond(createdAtEpochSeconds).toString()
-      """[{"type":"model","id":"$escapedId","display_name":"$escapedId","created_at":"$createdAt"}]"""
-    } else {
-      "[]"
-    }
+    val dataJson = if (modelId != null) "[${buildAnthropicModelJson(modelId, createdAtEpochSeconds)}]" else "[]"
     val firstLastJson = if (modelId != null) {
       """"first_id":"$escapedId","last_id":"$escapedId""""
     } else {

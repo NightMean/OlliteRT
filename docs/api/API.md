@@ -484,7 +484,7 @@ Returns a list of available models with their capabilities and update status.
 
 Returns detail for a specific model by name. The model ID is case-insensitive. Returns `404` if the model is not loaded (or not idle-unloaded by keep-alive).
 
-The response has the same shape as a single entry from the `/v1/models` list.
+The response has the same shape as a single entry from the `/v1/models` list. Requests with an `anthropic-version` header get the Anthropic format, also for the `404` error.
 
 ## Health — `GET /health`
 
