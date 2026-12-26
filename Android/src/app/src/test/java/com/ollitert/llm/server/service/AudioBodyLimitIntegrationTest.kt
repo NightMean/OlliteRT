@@ -56,7 +56,8 @@ class AudioBodyLimitIntegrationTest {
         route("/upload") {
           installAudioBodyLimit(100_000)
           post {
-            val lease = admission.tryAcquire()
+            // A client can get the answer just before the server releases the lease of that request.
+            val lease = admission.acquire(2_000)
             if (lease == null) {
               call.respondText("busy", status = HttpStatusCode.ServiceUnavailable)
               return@post
