@@ -20,8 +20,10 @@ import com.ollitert.llm.server.service.http.RequestBodyAdmission
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -74,6 +76,22 @@ class RequestBodyAdmissionTest {
     replacement!!.close()
     second.close()
     assertNotNull(admission.tryAcquire())
+  }
+
+  @Test
+  fun drainWaitsForRunningRequestsAndRefusesNewOnes() = runTest {
+    val admission = RequestBodyAdmission(2)
+    val running = admission.tryAcquire()!!
+    val drained = async { admission.drain(timeoutMs = 500) }
+    runCurrent()
+    assertNull(admission.tryAcquire())
+    assertFalse(drained.isCompleted)
+    running.close()
+    assertTrue(drained.await())
+
+    val stuck = RequestBodyAdmission(1)
+    stuck.tryAcquire()
+    assertFalse(stuck.drain(timeoutMs = 500))
   }
 
   @Test

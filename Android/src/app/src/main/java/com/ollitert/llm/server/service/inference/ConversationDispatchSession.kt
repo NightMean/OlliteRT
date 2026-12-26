@@ -196,8 +196,16 @@ internal class ConversationDispatchSession(
       )
     }
 
-  /** Best-effort conversation recovery after a failed request; runs under the inference lock. */
-  fun recoverConversation() {
+  /**
+   * Drops the conversation of a request that did not end normally; runs under the inference lock.
+   * After an error it also makes a new one, which finds an engine that no longer works before
+   * the next request needs it. After a stop that would only cost time.
+   */
+  fun recoverConversation(afterError: Boolean) {
+    if (!afterError) {
+      ServerLlmModelHelper.closeConversation(model, preparedCacheGeneration)
+      return
+    }
     ServerLlmModelHelper.resetConversation(
       context = context,
       model = model,

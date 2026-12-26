@@ -828,10 +828,12 @@ class InferenceGatewayTest {
   }
 
   @Test
-  fun runningExternalCancellationSettlesExactlyOnceBeforeReturning() = runBlocking {
+  fun runningExternalCancellationAnswersBeforeItSettlesExactlyOnce() = runBlocking {
     val threadPool = Executors.newSingleThreadExecutor()
     val cancellationReady = CountDownLatch(1)
     val inferenceStarted = CountDownLatch(1)
+    val answered = CountDownLatch(1)
+    val finished = CountDownLatch(1)
     val cancellation = AtomicReference<InferenceGateway.InferenceControl>()
     val prepareCount = AtomicInteger(0)
     val recoveryCount = AtomicInteger(0)
@@ -850,6 +852,8 @@ class InferenceGatewayTest {
           },
           runInference = { _, _, _ -> inferenceStarted.countDown() },
           cancelInference = {
+            // The native cleanup ends only after the client has its answer.
+            assertTrue(answered.await(5, TimeUnit.SECONDS))
             nativeCancelCount.incrementAndGet()
             settlementOrder += "cancel"
           },
@@ -857,7 +861,10 @@ class InferenceGatewayTest {
             recoveryCount.incrementAndGet()
             settlementOrder += "recover"
           },
-          onInferenceFinished = { settlementOrder += "finish" },
+          onInferenceFinished = {
+            settlementOrder += "finish"
+            finished.countDown()
+          },
           elapsedMs = { tick() },
           onExecutionReady = {
             cancellation.set(it)
@@ -869,7 +876,9 @@ class InferenceGatewayTest {
       assertTrue(cancellationReady.await(5, TimeUnit.SECONDS))
       assertTrue(inferenceStarted.await(5, TimeUnit.SECONDS))
       assertTrue(cancellation.get().cancel(InferenceGateway.CancellationReason.EXTERNAL))
-      val result = withTimeout(5_000) { deferred.await() }
+      val result = withTimeout(4_000) { deferred.await() }
+      answered.countDown()
+      assertTrue(finished.await(5, TimeUnit.SECONDS))
 
       assertEquals("cancelled", result.error)
       assertEquals(listOf("prepare", "cancel", "recover", "finish"), settlementOrder)

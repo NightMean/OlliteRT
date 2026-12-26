@@ -131,19 +131,10 @@ object ServerLlmModelHelper {
     requestConfig: Map<String, Any>?,
   ) {
     Log.d(TAG, "Resetting conversation for model '${model.name}'")
-    if (conversationCacheGeneration != null) {
-      discardCachedTurns(model.name, conversationCacheGeneration)
-    } else {
-      invalidateCachedTurns(model.name)
-    }
+    closeConversation(model, conversationCacheGeneration)
     val instance = model.instance as? LlmModelInstance
       ?: throw IllegalStateException(context.getString(R.string.error_model_instance_not_initialized))
 
-    try {
-      instance.conversation.close()
-    } catch (e: Exception) {
-      Log.w(TAG, "Old conversation close failed (proceeding with new): ${e.javaClass.simpleName}")
-    }
     try {
       instance.conversation = LiteRtEngineFactory.createConversation(
         engine = instance.engine,
@@ -182,6 +173,25 @@ object ServerLlmModelHelper {
       throw fatal
     }
     Log.d(TAG, "Resetting done")
+  }
+
+  /**
+   * Closes the conversation of a request that did not end normally, and waits until the runtime
+   * stopped working on it. The next request makes its own conversation with [resetConversation].
+   * Making it here too would cost more than a second for a model with audio input.
+   */
+  fun closeConversation(model: Model, conversationCacheGeneration: Long?) {
+    if (conversationCacheGeneration != null) {
+      discardCachedTurns(model.name, conversationCacheGeneration)
+    } else {
+      invalidateCachedTurns(model.name)
+    }
+    val conversation = (model.instance as? LlmModelInstance)?.conversation ?: return
+    try {
+      if (conversation.isAlive) conversation.close()
+    } catch (e: Exception) {
+      Log.w(TAG, "Conversation close failed: ${e.javaClass.simpleName}")
+    }
   }
 
   private fun discardFailedInstance(model: Model, instance: LlmModelInstance) {
@@ -230,7 +240,7 @@ object ServerLlmModelHelper {
     val instance = model.instance as? LlmModelInstance ?: return
 
     try {
-      instance.conversation.close()
+      if (instance.conversation.isAlive) instance.conversation.close()
     } catch (e: Exception) {
       Log.e(TAG, "Failed to close the conversation: ${e.message}")
     }

@@ -27,7 +27,7 @@ internal const val CONTROL_REQUEST_WAIT_MS = 5_000L
 internal const val REQUEST_BODY_READ_TIMEOUT_MS = 120_000L
 
 /** Bounds request bodies held during parsing, queueing, inference and streaming. */
-internal class RequestBodyAdmission(maxRequests: Int = MAX_IN_FLIGHT_INFERENCE_REQUESTS) {
+internal class RequestBodyAdmission(private val maxRequests: Int = MAX_IN_FLIGHT_INFERENCE_REQUESTS) {
   private val permits = Semaphore(maxRequests)
 
   fun tryAcquire(): AutoCloseable? {
@@ -51,6 +51,15 @@ internal class RequestBodyAdmission(maxRequests: Int = MAX_IN_FLIGHT_INFERENCE_R
     }
     return if (acquired) permit() else null
   }
+
+  /**
+   * Takes all places before the server stops. New requests are refused, and the requests that
+   * were just cancelled get up to [timeoutMs] to send their error answer. Returns true if all did.
+   */
+  suspend fun drain(timeoutMs: Long): Boolean = withTimeoutOrNull(timeoutMs) {
+    repeat(maxRequests) { permits.acquire() }
+    true
+  } ?: false
 
   private fun permit(): AutoCloseable {
     val released = AtomicBoolean(false)

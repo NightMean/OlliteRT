@@ -35,13 +35,16 @@ object ServerReloadCoordinator {
   private const val TAG = "OlliteRT.ReloadCoordinator"
 
   /** Hard cap for waiting on Ktor teardown before continuing without it. */
-  internal const val SERVER_STOP_JOIN_TIMEOUT_MS = 2_000L
+  internal const val SERVER_STOP_JOIN_TIMEOUT_MS = 3_000L
 
   /**
    * How long Ktor waits for its connections and its listening socket to close. With 0 it
    * returns before the socket is closed, and the next bind of the same port can fail.
    */
   private const val SERVER_STOP_TIMEOUT_MS = 1_500L
+
+  /** Time for cancelled requests to send their error answer. */
+  private const val REQUEST_DRAIN_TIMEOUT_MS = 1_000L
 
   /**
    * Stops the embedded Ktor server without blocking the caller's thread for an
@@ -58,7 +61,7 @@ object ServerReloadCoordinator {
     val stopped = java.util.concurrent.CountDownLatch(1)
     Thread {
       try {
-        server.stop(gracePeriodMillis = 0, timeoutMillis = SERVER_STOP_TIMEOUT_MS)
+        server.stop(drainMillis = REQUEST_DRAIN_TIMEOUT_MS, timeoutMillis = SERVER_STOP_TIMEOUT_MS)
       } catch (e: Exception) {
         Log.w(TAG, "Ktor server stop failed", e)
       } finally {

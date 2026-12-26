@@ -166,7 +166,7 @@ object InferenceGateway {
     }
 
     fun settle(
-      recover: () -> Unit,
+      recover: (afterError: Boolean) -> Unit,
       finish: () -> Unit,
       onFailure: (Throwable) -> Unit,
     ) {
@@ -183,7 +183,7 @@ object InferenceGateway {
       }
       if (terminal.requiresRecovery() && nativeDispatched) {
         try {
-          recover()
+          recover(terminal is ExecutionOutcome.Error)
         } catch (t: Throwable) {
           onFailure(t)
         }
@@ -198,8 +198,13 @@ object InferenceGateway {
       }
     }
 
-    fun awaitSettlement() {
-      settledSignal.await()
+    /**
+     * A cancelled request is answered at once, as in a stream: its cleanup can take seconds, and
+     * a server that stops closes the connection before. Other results wait for their cleanup.
+     */
+    fun awaitAnswer() {
+      terminalSignal.await()
+      if (outcome.get() !is ExecutionOutcome.Cancelled) settledSignal.await()
     }
 
     /** Timed variant — returns false when settlement did not finish within [timeoutMs]. */
@@ -237,7 +242,7 @@ object InferenceGateway {
     resetConversation: () -> Unit,
     runInference: InferenceFn,
     cancelInference: () -> Unit,
-    recoverConversation: () -> Unit = resetConversation,
+    recoverConversation: (afterError: Boolean) -> Unit = { resetConversation() },
     onToken: (partial: String, done: Boolean, thought: String?) -> Unit,
     onError: (error: String) -> Unit,
     onInferenceFinished: () -> Unit = {},
@@ -354,7 +359,7 @@ object InferenceGateway {
     resetConversation: () -> Unit,
     runInference: InferenceFn,
     cancelInference: () -> Unit,
-    recoverConversation: () -> Unit = resetConversation,
+    recoverConversation: (afterError: Boolean) -> Unit = { resetConversation() },
     onInferenceFinished: () -> Unit = {},
     elapsedMs: () -> Long,
     onCaughtThrowable: ((Throwable) -> Unit)? = null,
@@ -451,7 +456,7 @@ object InferenceGateway {
 
     try {
       withContext(Dispatchers.IO) {
-        runInterruptible { execution.awaitSettlement() }
+        runInterruptible { execution.awaitAnswer() }
       }
     } catch (_: InterruptedException) {
       execution.cancel(CancellationReason.CALLER)

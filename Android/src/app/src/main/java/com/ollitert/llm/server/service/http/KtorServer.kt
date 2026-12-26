@@ -48,6 +48,7 @@ import io.ktor.server.plugins.PayloadTooLargeException
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.uri
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -55,6 +56,7 @@ import java.util.concurrent.atomic.AtomicReference
 private const val TAG = "OlliteRT.Server"
 
 private const val REOPEN_STOP_TIMEOUT_MS = 500L
+private const val ANSWER_FLUSH_MS = 100L
 
 class KtorServer(
   private val port: Int,
@@ -150,12 +152,16 @@ class KtorServer(
     engine?.start(wait = false)
   }
 
-  fun stop(gracePeriodMillis: Long = 3000, timeoutMillis: Long = 5000) {
+  /** Blocks the caller for up to [drainMillis] plus [timeoutMillis], see [RequestBodyAdmission.drain]. */
+  fun stop(drainMillis: Long, timeoutMillis: Long) {
     val current = synchronized(engineLock) {
       isStopped = true
       engine.also { engine = null }
     }
-    current?.stop(gracePeriodMillis = gracePeriodMillis, timeoutMillis = timeoutMillis)
+    if (current == null) return
+    if (!runBlocking { requestBodyAdmission.drain(drainMillis) }) Log.w(TAG, "Stopping with an unfinished request")
+    // Ktor writes to the socket in another coroutine, so the last answer needs a moment to leave.
+    current.stop(gracePeriodMillis = ANSWER_FLUSH_MS, timeoutMillis = timeoutMillis)
   }
 
   /** Atomically applies a validated policy without restarting Ktor or unloading the model. */
