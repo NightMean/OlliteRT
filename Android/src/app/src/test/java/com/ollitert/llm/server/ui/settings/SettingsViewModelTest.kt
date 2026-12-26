@@ -337,6 +337,19 @@ class SettingsViewModelTest {
   }
 
   @Test
+  fun saveNeedsRestartForEverySwitchThatRequiresIt() {
+    every { ServerMetrics.status } returns mockk { every { value } returns ServerStatus.RUNNING }
+    val switches = allSettingDefs.filterIsInstance<SettingDef.Toggle>().filter { it.requiresRestart }
+    assertTrue(switches.isNotEmpty())
+
+    for (def in switches) {
+      val entry = vm.getToggleEntry(def.key)!!
+      entry.update(!entry.current)
+      assertTrue(def.key, vm.save(ServerStatus.RUNNING) is SettingsViewModel.SaveResult.NeedsRestart)
+    }
+  }
+
+  @Test
   fun saveNeedsRestartWhenBindModeChangesServerRunning() {
     vm.serverBindModeEntry.update(ServerBindMode.LOOPBACK.preferenceValue)
     every { ServerMetrics.status } returns mockk { every { value } returns ServerStatus.RUNNING }

@@ -371,12 +371,14 @@ class SettingsViewModel @Inject constructor(
     val isBindChanged = serverBindModeEntry.isChanged ||
       (customBindAddressEntry.isChanged &&
         (bindMode == ServerBindMode.CUSTOM || savedBindMode == ServerBindMode.CUSTOM))
-    val isEagerVisionChanged = eagerVisionInitEntry.isChanged
+    val isRestartToggleChanged = allSettingDefs.any {
+      it is SettingDef.Toggle && it.requiresRestart && entryByKey[it.key]?.isChanged == true
+    }
     val isTimeoutChanged = timeoutChatCompletionsEntry.isChanged ||
       timeoutResponsesEntry.isChanged || timeoutStreamingEntry.isChanged ||
       timeoutBlockingEntry.isChanged || timeoutWarmupEntry.isChanged ||
       timeoutKeepAliveRecheckEntry.isChanged || timeoutCleanupAwaitEntry.isChanged
-    val needsRestart = isPortChanged || isBindChanged || isEagerVisionChanged || isTimeoutChanged
+    val needsRestart = isPortChanged || isBindChanged || isRestartToggleChanged || isTimeoutChanged
     val isServerActive = serverStatus == ServerStatus.RUNNING || serverStatus == ServerStatus.LOADING
 
     // Sync portEntry.current from portText before persisting (port is edited as String)
