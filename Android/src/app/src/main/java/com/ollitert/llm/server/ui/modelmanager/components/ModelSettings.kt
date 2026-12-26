@@ -43,6 +43,8 @@ import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.modelmanager.InferenceSettingsSheet
 import com.ollitert.llm.server.ui.modelmanager.checkLocalModelFile
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
+import com.ollitert.llm.server.data.prefs.ConfigKeys
+import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import java.io.File
 import com.ollitert.llm.server.service.queueReloadAfterLoad
 import com.ollitert.llm.server.service.reload
@@ -179,6 +181,13 @@ internal fun ModelSettings(
           }
         }
       }
+      // The thinking budget is not one of the model's configs, so the loop above does not see it.
+      val oldThinkingBudget = model.configValues.thinkingBudgetTokens()
+      val newThinkingBudget = newConfigValues.thinkingBudgetTokens()
+      val thinkingBudgetChanged = oldThinkingBudget != newThinkingBudget
+      if (thinkingBudgetChanged) {
+        changes.add("${ConfigKeys.THINKING_BUDGET.label}: ${oldThinkingBudget ?: "unset"} → ${newThinkingBudget ?: "unset"}")
+      }
       // System prompt changes are picked up automatically via buildSystemInstruction()
       // which reads from prefs on every resetConversation() call. No model reload needed.
       if (promptsChanged) {
@@ -221,6 +230,13 @@ internal fun ModelSettings(
                   put("new", newValue?.toString() ?: "")
                 })
               }
+            }
+            if (thinkingBudgetChanged) {
+              add(buildJsonObject {
+                put("param", ConfigKeys.THINKING_BUDGET.label)
+                put("old", oldThinkingBudget?.toString() ?: "unset")
+                put("new", newThinkingBudget?.toString() ?: "unset")
+              })
             }
           })
           val promptDiffs = buildJsonObject {
