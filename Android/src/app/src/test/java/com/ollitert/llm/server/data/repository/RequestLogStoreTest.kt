@@ -550,6 +550,21 @@ class RequestLogStoreTest {
   }
 
   @Test
+  fun aServerStopStillReachesRequestsAfterTheLogsWereCleared() {
+    var cancelled = false
+    RequestLogStore.add(entry("running", isPending = true))
+    RequestLogStore.registerCancellation("running") {
+      cancelled = true
+      true
+    }
+
+    RequestLogStore.clear()
+    RequestLogStore.cancelAllPending(CancelSource.SERVER)
+
+    assertTrue(cancelled)
+  }
+
+  @Test
   fun rejectedLateCancellationPreservesSuccessfulMetadata() {
     RequestLogStore.add(entry("finished", isPending = false))
     RequestLogStore.registerCancellation("finished") { false }

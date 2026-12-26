@@ -260,8 +260,8 @@ object RequestLogStore {
   }
 
   fun clear() {
+    // Requests that still run keep their callback, so that a server stop can cancel them.
     _entries.update { emptyList() }
-    pendingCancellations.clear()
     persistenceCallback?.onEntriesCleared()
   }
 
