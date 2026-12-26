@@ -45,6 +45,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -144,7 +145,7 @@ class ServerControlHandler(
       val config = model?.configValues ?: ServerPrefs.getInferenceConfig(serviceContext, modelPrefsKey) ?: emptyMap()
       currentState = config.configThinkingEnabled() ?: false
       requestedState = parseThinkingRequestedState(body, currentState)
-        ?: return httpBadRequest("Invalid JSON in request body")
+        ?: return httpBadRequest("Invalid request body: 'enabled' must be true or false")
       updatedConfig = config + (ConfigKeys.ENABLE_THINKING.id to requestedState)
       model?.configValues = updatedConfig
       ServerPrefs.setInferenceConfig(serviceContext, modelPrefsKey, updatedConfig)
@@ -283,10 +284,8 @@ class ServerControlHandler(
       // no reload; 0 clears the override back to unlimited/template behavior.
       if (raw == 0) {
         val old = currentConfig.thinkingBudgetTokens()
-        if (old != null) {
-          updated.remove(ConfigKeys.THINKING_BUDGET.id)
-          changes.add("Thinking Budget: $old → unset")
-        }
+        updated.remove(ConfigKeys.THINKING_BUDGET.id)
+        changes.add("Thinking Budget: ${old ?: "unset"} → unset")
       } else if (model == null || model.llmSupportThinking) {
         val clamped = raw.coerceIn(
           com.ollitert.llm.server.data.prefs.MIN_THINKING_BUDGET_TOKENS,
@@ -303,12 +302,12 @@ class ServerControlHandler(
 
   private fun parseThinkingRequestedState(body: String, currentState: Boolean): Boolean? {
     if (body.isNotBlank()) {
-      val obj = try {
-        Json.parseToJsonElement(body).jsonObject
+      return try {
+        val enabled = Json.parseToJsonElement(body).jsonObject["enabled"] ?: return !currentState
+        enabled.jsonPrimitive.booleanOrNull
       } catch (_: Exception) {
-        return null
+        null
       }
-      return obj["enabled"]?.jsonPrimitive?.booleanOrNull ?: !currentState
     }
     return !currentState
   }
@@ -455,7 +454,8 @@ fun parseConfigBool(obj: JsonObject, field: String): Boolean? {
 fun parseConfigString(obj: JsonObject, field: String): String? {
   if (!obj.containsKey(field)) return null
   return try {
-    obj.getValue(field).jsonPrimitive.content
+    // null clears the field, as in "default_seed". It must not become the text "null".
+    obj.getValue(field).jsonPrimitive.contentOrNull.orEmpty()
   } catch (e: Exception) {
     throw ConfigFieldException(field, "string", e)
   }

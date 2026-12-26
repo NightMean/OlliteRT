@@ -20,6 +20,7 @@ import com.ollitert.llm.server.data.model.IMPORTS_DIR
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.model.RuntimeType
+import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.convertValueToTargetType
@@ -124,7 +125,8 @@ object ModelFactory {
     if (savedConfig == null) return
     val restored = model.configValues.toMutableMap()
     for ((key, savedValue) in savedConfig) {
-      if (key in restored) {
+      // The thinking budget is optional: a model has no default value for it.
+      if (key in restored || key == ConfigKeys.THINKING_BUDGET.id) {
         val config = model.configs.find { it.key.id == key }
         if (config != null) {
           restored[key] = convertValueToTargetType(savedValue, config.valueType)
