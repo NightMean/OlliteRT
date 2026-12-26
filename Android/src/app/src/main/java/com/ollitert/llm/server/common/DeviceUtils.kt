@@ -47,6 +47,5 @@ fun isPixelDevice(): Boolean {
   return Build.MODEL != null && Build.MODEL.lowercase().contains("pixel")
 }
 
-fun isPixel10(): Boolean {
-  return Build.MODEL != null && Build.MODEL.lowercase().contains("pixel 10")
-}
+/** The Pixel 10a does not count: it has a Tensor G4 with another GPU. */
+fun isPixel10(): Boolean = Build.MODEL?.lowercase().orEmpty().let { "pixel 10" in it && "pixel 10a" !in it }
