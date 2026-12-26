@@ -99,6 +99,8 @@ rest:
 
 ## REST Commands (Server Control)
 
+Turn on **Settings → Home Assistant → REST API Integration** first. While it is off, these endpoints return `404`.
+
 Control OlliteRT remotely from HA automations and scripts.
 
 ### Available Commands
@@ -221,6 +223,8 @@ automation:
           payload: '{"keep_alive_enabled": true, "keep_alive_minutes": 120}'
 ```
 
+`keep_alive_enabled` turns on the unloading of an idle model. If you keep the model loaded all the time, you do not need this automation.
+
 **Set a system prompt for a specific automation context:**
 
 ```yaml
@@ -296,8 +300,12 @@ curl -s http://<phone>:8000/v1/messages/count_tokens \
 ```bash
 export ANTHROPIC_BASE_URL="http://<phone>:8000"
 export ANTHROPIC_AUTH_TOKEN="<your bearer token>"
+export ANTHROPIC_MODEL="local"
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="local"
 claude
 ```
+
+`local` selects the loaded model. Without the two model variables, Claude Code asks for a Claude model, and OlliteRT answers `400` because that model is not loaded.
 
 Claude Code maps `ANTHROPIC_AUTH_TOKEN` to the `x-api-key` header. The `/v1` segment is appended automatically.
 

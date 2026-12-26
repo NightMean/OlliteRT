@@ -87,7 +87,7 @@ See the [Security Guide](../SECURITY.md) for details on network exposure and cre
 | `model` | string | Yes | Model name (e.g. `Gemma-4-E2B-it`) |
 | `messages` | array | Yes | Array of message objects (`role` + `content`) |
 | `stream` | boolean | No | Enable SSE streaming (default: `false`) |
-| `stream_options` | object | No | Streaming options. Set `{"include_usage": true}` to receive a usage chunk before `[DONE]` |
+| `stream_options` | object | No | Streaming options. `{"include_usage": true}` requests a usage chunk before `[DONE]`. By default, OlliteRT always sends it |
 | `temperature` | number | No | Sampling temperature (0.0 - 2.0) |
 | `top_p` | number | No | Nucleus sampling threshold |
 | `top_k` | integer | No | Top-k sampling |
@@ -184,7 +184,7 @@ data: [DONE]
 
 If the server stops or changes the model during a stream, the stream ends with an `error` object and no `finish_reason`. The text before it is not complete, so send the request again. This also applies to `/v1/completions`, `/v1/responses` and `/v1/messages` (`event: error`). Without streaming, the response is a `500` with the same error message. If you stop one request in the Logs screen, its stream ends normally.
 
-When `stream_options: {"include_usage": true}` is set, a usage chunk is emitted before `[DONE]`:
+A usage chunk is emitted before `[DONE]`. Its `choices` array is empty, so check it before you read `choices[0]`:
 
 ```
 data: {"id":"chatcmpl-...","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":8,"total_tokens":18}}
@@ -192,7 +192,7 @@ data: {"id":"chatcmpl-...","choices":[],"usage":{"prompt_tokens":10,"completion_
 data: [DONE]
 ```
 
-Without `stream_options` (the default), no usage chunk is emitted — the stream ends with the `finish_reason` chunk followed by `[DONE]`.
+To get this chunk only when the request has `stream_options: {"include_usage": true}`, turn off **Always Send Usage in Streaming** in Settings.
 
 ## Text Completions — `POST /v1/completions`
 
@@ -363,8 +363,12 @@ curl http://PHONE_IP:8000/v1/messages \
 ```bash
 ANTHROPIC_BASE_URL=http://PHONE_IP:8000 \
 ANTHROPIC_AUTH_TOKEN=your-token \
+ANTHROPIC_MODEL=local \
+ANTHROPIC_DEFAULT_HAIKU_MODEL=local \
 claude
 ```
+
+`local` selects the loaded model. Without the two model variables, Claude Code asks for a Claude model, and OlliteRT answers `400` because that model is not loaded.
 
 Claude Code maps `ANTHROPIC_AUTH_TOKEN` to the `x-api-key` header. The `/v1` segment is appended automatically.
 
@@ -567,7 +571,7 @@ following fields in a non-empty `POST` body to update them:
 | `auto_truncate_history` | boolean | Read/write | Drop older messages to fit context |
 | `auto_trim_prompts` | boolean | Read/write | Hard-trim prompts when context overflows |
 | `warmup_enabled` | boolean | Read/write | Run warmup inference after model load |
-| `keep_alive_enabled` | boolean | Read/write | Keep the model loaded while idle |
+| `keep_alive_enabled` | boolean | Read/write | Unload the model after `keep_alive_minutes` without a request |
 | `keep_alive_minutes` | integer | Read/write | Idle unload timeout, from 1 to 7200 minutes |
 | `custom_prompts_enabled` | boolean | Read/write | Enable custom system prompts |
 | `system_prompt` | string | Read/write | Per-model system instruction text |

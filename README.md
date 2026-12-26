@@ -124,7 +124,7 @@ Full API docs and examples: **[docs/api/API.md](docs/api/API.md)**
 <summary><strong>Known limitations — click to expand</strong></summary>
 
 - **arm64-v8a only** — OlliteRT supports inference on ARM64 devices only. Other architectures (`armeabi-v7a`, `x86`, `x86_64`) are not supported. The LiteRT runtime includes x86_64 libraries, but native inference fails on Android emulators. Emulators can still be used for Android integration tests.
-- **Single model, single request** — one model loaded at a time, requests queue sequentially (LiteRT SDK limitation). On-demand model loading via client requests is planned for a future release.
+- **Single model, single request** — one model loaded at a time, requests run one after another (LiteRT SDK limitation). One request can wait, and more get HTTP 503. On-demand model loading via client requests is planned for a future release.
 - **Tool calling is model-dependent** — Native tool calling requires models trained for function calling (such as Gemma 4). For models that don't support native tool calling, you can disable **Tool Schema Injection** in settings to use prompt-based fallback parsing instead.
 - **Token counts are estimated** — the LiteRT runtime doesn't expose a tokenizer API, so counts are approximated using character length ÷ 4. Reasonably accurate for English text, less so for code or multilingual content.
 - **Imported models are copied to app storage** — when importing a model from your device, the file is copied rather than moved. You can delete the original after import to reclaim space.

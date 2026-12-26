@@ -235,13 +235,17 @@ OpenClaw has built-in provider plugins for Ollama, vLLM, LM Studio, and others. 
 > [!WARNING]
 > **Experimental — not recommended for daily coding work.** Claude Code ships with a multi-thousand-token system prompt and a large set of tool definitions (Bash, Edit, Read, Write, Grep, Glob, Task, etc.) that it sends on every request. On-device models in the Gemma-4-E2B / 3n class do not have the context budget or instruction-following headroom to drive that workload reliably — expect long prefill, frequent tool-call mistakes, and the LiteRT-LM #2418 parse failures noted below. Coding harnesses with a small system prompt and a narrower tool surface (for example [Pi Agent](https://pi.dev/)) running against the OpenAI-compatible `/v1/chat/completions` endpoint are a much better fit for this hardware. Treat Claude Code support here as a smoke-test for the Anthropic API, not a production workflow.
 
-**Setup** — set two environment variables before launching Claude Code:
+**Setup** — set these environment variables before launching Claude Code:
 
 ```bash
 ANTHROPIC_BASE_URL=http://PHONE_IP:8000 \
 ANTHROPIC_AUTH_TOKEN=your-token \
+ANTHROPIC_MODEL=local \
+ANTHROPIC_DEFAULT_HAIKU_MODEL=local \
 claude
 ```
+
+`local` selects the loaded model. Without the two model variables, Claude Code asks for a Claude model, and OlliteRT answers `400` because that model is not loaded.
 
 `ANTHROPIC_AUTH_TOKEN` is mapped to the `x-api-key` header. The `/v1` segment is appended automatically — set the base URL to the host root, not to `…/v1`. By default OlliteRT does not require auth, so the value is ignored — pass any non-empty string (Claude Code requires the variable to be set). If you've turned on **Require Bearer Token** under Settings → Server Configuration, the value must exactly match the token configured there. The phone never relays the token to the real Anthropic API.
 
@@ -320,7 +324,8 @@ for chunk in client.chat.completions.create(
     messages=[{"role": "user", "content": "Explain quantum computing in simple terms"}],
     stream=True
 ):
-    print(chunk.choices[0].delta.content or "", end="")
+    if chunk.choices:  # the last chunk has only token counts
+        print(chunk.choices[0].delta.content or "", end="")
 ```
 
 **Non-streaming:**

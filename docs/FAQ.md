@@ -88,7 +88,7 @@ No. OlliteRT loads one model at a time. Switching models requires unloading the 
 
 ### Can multiple clients connect simultaneously?
 
-Yes, but requests are processed one at a time. Additional requests queue until the current one finishes.
+Yes, but requests are processed one at a time. One more request can wait for the current one to finish. Other requests get HTTP 503 with a `Retry-After` header, so the client can send them again.
 
 ---
 
