@@ -16,6 +16,8 @@
 
 package com.ollitert.llm.server.service.routes
 
+import com.ollitert.llm.server.common.MemoryReading
+import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
@@ -29,6 +31,8 @@ import io.ktor.server.application.call
 import io.ktor.server.routing.Routing
 import io.ktor.server.routing.get
 import io.ktor.server.routing.head
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Health, ping, version, metrics, and favicon route definitions.
@@ -57,6 +61,15 @@ internal fun Routing.managementRoutes(server: KtorServer) {
 
     get("/metrics") {
       withGetLogging(call) {
+        // Read here, because the app screen updates the values only while it is open.
+        val memory = withContext(Dispatchers.IO) { MemoryReading.read(serviceContext) }
+        ServerMetrics.updateMemorySnapshot(
+          nativeHeapBytes = memory.nativeHeapBytes,
+          appHeapUsedBytes = memory.appHeapUsedBytes,
+          appTotalPssBytes = memory.appTotalPssBytes,
+          deviceAvailRamBytes = memory.deviceAvailRamBytes,
+          deviceTotalRamBytes = memory.deviceTotalRamBytes,
+        )
         val body = PrometheusRenderer.render()
         HttpResponse.PlainText(200, PrometheusRenderer.CONTENT_TYPE, body)
       }

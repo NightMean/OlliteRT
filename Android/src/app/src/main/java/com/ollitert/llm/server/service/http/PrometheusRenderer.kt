@@ -186,7 +186,7 @@ object PrometheusRenderer {
       if (m.isIdleUnloaded.value) 1L else 0L,
     )
 
-    // ── Memory gauges (populated by UI-side polling every 3s) ───────────
+    // ── Memory gauges (the /metrics route updates them before rendering) ───────────
 
     gauge(
       "ollitert_memory_native_heap_bytes",

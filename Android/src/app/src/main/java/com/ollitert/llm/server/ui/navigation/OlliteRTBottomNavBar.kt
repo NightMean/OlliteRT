@@ -16,9 +16,6 @@
 
 package com.ollitert.llm.server.ui.navigation
 
-import android.app.Activity
-import android.app.ActivityManager
-import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import androidx.compose.animation.animateColorAsState
@@ -73,6 +70,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.MemoryReading
 import com.ollitert.llm.server.data.repository.DefaultServerStateRepository
 import com.ollitert.llm.server.data.repository.ServerStateRepository
 import com.ollitert.llm.server.ui.modelmanager.components.SYSTEM_RESERVED_STORAGE_IN_BYTES
@@ -209,17 +207,14 @@ private fun StorageBar(storageUpdateTrigger: Long = 0L) {
 
 /**
  * RAM usage bar — shows device available RAM with a usage bar, plus actual app RAM footprint.
- * Polls every 3 seconds on [Dispatchers.IO]:
- * - Device RAM via [ActivityManager.getMemoryInfo]
- * - App PSS via [android.os.Debug.getPss] — not rate-limited unlike
- *   [ActivityManager.getProcessMemoryInfo] which Android throttles to ~5 min intervals.
+ * Polls [MemoryReading] every 3 seconds on [Dispatchers.IO].
  *
  * PSS (Proportional Set Size) is the actual physical RAM used by the app — includes
  * JVM heap, native heap, AND mmap'd model pages that are resident in RAM. LiteRT loads
  * models via mmap(), so only the actively-used pages consume RAM (a 2.7 GB model file
  * may only use ~1 GB depending on device memory pressure and inference patterns).
  *
- * Also pushes snapshots to [ServerStateRepository] so Prometheus /metrics can expose them.
+ * Also pushes the values to [ServerStateRepository].
  */
 @Composable
 private fun MemoryBar(serverStateRepository: ServerStateRepository = DefaultServerStateRepository()) {
@@ -235,36 +230,20 @@ private fun MemoryBar(serverStateRepository: ServerStateRepository = DefaultServ
   // continues polling memory stats every 3s even when the UI is invisible — wasting CPU/battery.
   val lifecycleOwner = LocalLifecycleOwner.current
   LaunchedEffect(lifecycleOwner) {
-    val activityManager = context.getSystemService(Activity.ACTIVITY_SERVICE) as? ActivityManager
     lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       while (true) {
         // Run all memory reads on IO thread — getMemoryInfo reads /proc, getPss reads /proc/self/smaps
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-          // Device-level RAM
-          val memInfo = ActivityManager.MemoryInfo()
-          activityManager?.getMemoryInfo(memInfo)
-          deviceAvailBytes = memInfo.availMem
-          deviceTotalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            memInfo.advertisedMem
-          } else {
-            memInfo.totalMem
-          }
-
-          // Process PSS via Debug.getPss() — returns KB, not rate-limited.
-          // Unlike ActivityManager.getProcessMemoryInfo() which Android throttles
-          // to ~5 minute intervals, Debug.getPss() reads /proc/self/smaps_rollup
-          // directly and reflects changes within seconds.
-          val pssKb = android.os.Debug.getPss()
-          appPssBytes = pssKb * 1024L
-
-          // Push to ServerStateRepository for Prometheus /metrics exposure
-          val rt = Runtime.getRuntime()
+          val memory = MemoryReading.read(context)
+          deviceAvailBytes = memory.deviceAvailRamBytes
+          deviceTotalBytes = memory.deviceTotalRamBytes
+          appPssBytes = memory.appTotalPssBytes
           serverStateRepository.updateMemorySnapshot(
-            nativeHeapBytes = android.os.Debug.getNativeHeapAllocatedSize(),
-            appHeapUsedBytes = rt.totalMemory() - rt.freeMemory(),
-            appTotalPssBytes = appPssBytes,
-            deviceAvailRamBytes = deviceAvailBytes,
-            deviceTotalRamBytes = deviceTotalBytes,
+            nativeHeapBytes = memory.nativeHeapBytes,
+            appHeapUsedBytes = memory.appHeapUsedBytes,
+            appTotalPssBytes = memory.appTotalPssBytes,
+            deviceAvailRamBytes = memory.deviceAvailRamBytes,
+            deviceTotalRamBytes = memory.deviceTotalRamBytes,
           )
         }
         delay(3000)
