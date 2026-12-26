@@ -18,6 +18,7 @@ package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.data.prefs.isHaIntegrationEnabled
 import com.ollitert.llm.server.service.*
+import com.ollitert.llm.server.service.ServerNetworkMonitor
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
@@ -53,6 +54,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 private const val TAG = "OlliteRT.Server"
 
+private const val REOPEN_STOP_TIMEOUT_MS = 500L
+
 class KtorServer(
   private val port: Int,
   private val bindHost: String,
@@ -75,7 +78,9 @@ class KtorServer(
 
   internal fun nextLogId() = "log-${System.currentTimeMillis()}-${logIdCounter.incrementAndGet()}"
 
+  private val engineLock = Any()
   private var engine: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
+  private var isStopped = false
 
   internal val defaultModel: Model? get() = modelLifecycle.defaultModel
   internal val keepAliveUnloadedModelName: String? get() = modelLifecycle.keepAliveUnloadedModelName
@@ -89,7 +94,23 @@ class KtorServer(
     }
   }
 
-  fun start() {
+  fun start() = synchronized(engineLock) { startEngine() }
+
+  /**
+   * Opens the port again if the system closed the listener. The model stays loaded.
+   * Ktor does not report a failed bind to the caller, so the port is checked again directly
+   * before the start. Returns true when the port was opened again.
+   */
+  fun reopenIfClosed(): Boolean = synchronized(engineLock) {
+    if (isStopped || !ServerNetworkMonitor.isListenerClosed(bindHost, port)) return false
+    engine?.stop(gracePeriodMillis = 0, timeoutMillis = REOPEN_STOP_TIMEOUT_MS)
+    engine = null
+    if (!ServerNetworkMonitor.isListenerClosed(bindHost, port)) return false
+    startEngine()
+    true
+  }
+
+  private fun startEngine() {
     engine = embeddedServer(CIO, port = port, host = bindHost) {
       configureClientIpAccess(
         policy = clientIpAccessPolicy,
@@ -130,8 +151,11 @@ class KtorServer(
   }
 
   fun stop(gracePeriodMillis: Long = 3000, timeoutMillis: Long = 5000) {
-    engine?.stop(gracePeriodMillis = gracePeriodMillis, timeoutMillis = timeoutMillis)
-    engine = null
+    val current = synchronized(engineLock) {
+      isStopped = true
+      engine.also { engine = null }
+    }
+    current?.stop(gracePeriodMillis = gracePeriodMillis, timeoutMillis = timeoutMillis)
   }
 
   /** Atomically applies a validated policy without restarting Ktor or unloading the model. */

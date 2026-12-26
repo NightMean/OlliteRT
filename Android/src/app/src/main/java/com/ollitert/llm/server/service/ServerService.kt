@@ -97,7 +97,7 @@ class ServerService : Service() {
   @Inject lateinit var preferencesRepository: PreferencesRepository
   @Inject lateinit var serverStateRepository: ServerStateRepository
 
-  internal var server: KtorServer? = null
+  @Volatile internal var server: KtorServer? = null
   private var inferenceRunner: InferenceRunner? = null
   private var inferenceExecutor: java.util.concurrent.ExecutorService? = null
   private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -136,7 +136,13 @@ class ServerService : Service() {
   /** More than 0 while a start after boot waits for its bind address. Main thread only. */
   private var bootAddressChecks = 0
   private val addressLock = Any()
+
+  private var listenerCheckJob: Job? = null
+
+  /** Not [addressLock], because the main thread waits for that one and a new start takes time. */
+  private val listenerLock = Any()
   private var runningNetworkConfig: ServerNetworkConfig? = null
+  @Volatile private var isBindAddressMissing = false
 
   override fun onCreate() {
     super.onCreate()
@@ -180,7 +186,7 @@ class ServerService : Service() {
           defaultModel = model
           modelCache[model.name] = model
         },
-        onRunningShown = ::updateShownAddress,
+        onRunningShown = ::onNetworkChanged,
         onOomRecover = {
           // Both lifecycle references must be cleared under keepAliveLock —
           // an unlocked cache clear raced idle/emergency unload paths.
@@ -326,7 +332,9 @@ class ServerService : Service() {
     notificationManager.showLoading(requestedModelName)
 
     synchronized(addressLock) { runningNetworkConfig = networkConfig }
-    if (addressMonitor == null) addressMonitor = ServerAddressMonitor(this, ::updateShownAddress).also { it.start() }
+    isBindAddressMissing = false
+    checkCustomListener(networkConfig.bindHost)
+    if (addressMonitor == null) addressMonitor = ServerAddressMonitor(this, ::onNetworkChanged).also { it.start() }
 
     if (!startHttpServer(port, networkConfig.bindHost, networkConfig.accessPolicy, requestedModelName)) return START_NOT_STICKY
 
@@ -460,6 +468,54 @@ class ServerService : Service() {
   }
 
   /** Runs on a network callback thread, and after each model load. */
+  private fun onNetworkChanged() {
+    restoreListener()
+    updateShownAddress()
+  }
+
+  /**
+   * Android closes a listener on one address when this address goes away, for example when
+   * Wi-Fi drops. The listener does not come back with the address.
+   */
+  private fun restoreListener() {
+    val port = ServerMetrics.port.value
+    val current = server ?: return
+    try {
+      synchronized(listenerLock) {
+        if (ServerMetrics.status.value != ServerStatus.RUNNING) return
+        val bindHost = synchronized(addressLock) { runningNetworkConfig }?.bindHost ?: return
+        val wasMissing = isBindAddressMissing
+        isBindAddressMissing = !ServerNetworkMonitor.isAddressAvailable(bindHost)
+        if (isBindAddressMissing) {
+          if (!wasMissing) {
+            addListenerEvent("The bind address $bindHost is gone. Clients cannot connect until it is back", LogLevel.WARNING)
+          }
+          return
+        }
+        if (current.reopenIfClosed()) addListenerEvent("Server listens on ${formatHostForUrl(bindHost)}:$port again", LogLevel.INFO)
+      }
+    } catch (e: Exception) {
+      Log.w(TAG, "Could not open the port again", e)
+      addListenerEvent("Could not open port $port again: ${e.message}", LogLevel.ERROR)
+    }
+  }
+
+  /** Android does not report changes of a VPN or of the phone's own hotspot to [addressMonitor]. */
+  private fun checkCustomListener(bindHost: String) {
+    listenerCheckJob?.cancel()
+    listenerCheckJob = null
+    if (!ServerNetworkMonitor.canAddressDisappear(bindHost)) return
+    listenerCheckJob = serviceScope.launch {
+      while (true) {
+        delay(LISTENER_CHECK_INTERVAL_MS)
+        restoreListener()
+      }
+    }
+  }
+
+  private fun addListenerEvent(message: String, level: LogLevel) =
+    RequestLogStore.addEvent(message, level = level, modelName = defaultModel?.name, category = EventCategory.SERVER)
+
   private fun updateShownAddress() {
     try {
       synchronized(addressLock) {
@@ -741,6 +797,7 @@ class ServerService : Service() {
     const val SOURCE_LAUNCH = "launch"
     const val DEFAULT_PORT = com.ollitert.llm.server.data.prefs.DEFAULT_PORT
     private const val BOOT_ADDRESS_CHECK_INTERVAL_MS = 5_000L
+    private const val LISTENER_CHECK_INTERVAL_MS = 60_000L
     /** About ten minutes. */
     private const val MAX_BOOT_ADDRESS_CHECKS = 120
     const val ACTION_STOP = "com.ollitert.llm.server.STOP_SERVER"

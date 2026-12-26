@@ -134,6 +134,27 @@ internal object ServerNetworkMonitor {
     false
   }
 
+  /** False for all interfaces and for loopback. */
+  fun canAddressDisappear(bindHost: String): Boolean = try {
+    InetAddress.getByName(bindHost).let { !it.isAnyLocalAddress && !it.isLoopbackAddress }
+  } catch (_: IOException) {
+    false
+  }
+
+  /**
+   * True when the address exists but nothing listens on it. SO_REUSEADDR ignores old
+   * connections, but the bind still fails while a listener is open.
+   */
+  fun isListenerClosed(bindHost: String, port: Int): Boolean = try {
+    ServerSocket().use { probe ->
+      probe.reuseAddress = true
+      probe.bind(InetSocketAddress(bindHost, port))
+    }
+    true
+  } catch (_: IOException) {
+    false
+  }
+
   /** The system uses a [BindException] both for a used port and for an address that it does not have. */
   fun bindFailureReason(context: Context, error: Exception, bindHost: String, port: Int): String {
     val message = error.message.orEmpty()
