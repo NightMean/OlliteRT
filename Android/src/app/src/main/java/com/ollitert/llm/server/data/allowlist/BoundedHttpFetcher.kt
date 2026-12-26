@@ -55,6 +55,10 @@ sealed class FetchResult {
   data class NetworkError(val message: String) : FetchResult()
 }
 
+/** Users attach the log to public issues, and a query or user info can hold an access token. */
+private fun loggableUrl(url: String): String =
+  try { URL(url).run { "$protocol://$host$path" } } catch (_: MalformedURLException) { "invalid URL" }
+
 fun fetchBounded(
   url: String,
   userAgent: String,
@@ -72,13 +76,13 @@ fun fetchBoundedResult(
   openConnection: (String) -> HttpURLConnection = ::defaultOpenConnection,
 ): FetchResult {
   if (redirectCount > MAX_REDIRECTS) {
-    Log.w(TAG, "Too many redirects for $url")
+    Log.w(TAG, "Too many redirects for ${loggableUrl(url)}")
     return FetchResult.NetworkError("Too many redirects")
   }
   val connection = try {
     openConnection(url)
   } catch (e: Exception) {
-    Log.w(TAG, "Invalid URL: $url", e)
+    Log.w(TAG, "Invalid URL (${e.javaClass.simpleName})")
     return FetchResult.NetworkError("Invalid URL")
   }
   try {
@@ -97,18 +101,18 @@ fun fetchBoundedResult(
       val current = URL(url)
       val target = try { URL(current, location) } catch (_: MalformedURLException) { null }
       if (current.protocol == "https" && target?.protocol == "http") {
-        Log.w(TAG, "Rejecting HTTPS→HTTP redirect downgrade: $location")
+        Log.w(TAG, "Rejecting HTTPS→HTTP redirect downgrade from ${loggableUrl(url)}")
         return FetchResult.NetworkError("Redirect from HTTPS to HTTP is not allowed")
       }
       if (target?.protocol == "https" || target?.protocol == "http") {
         connection.disconnect()
         return fetchBoundedResult(target.toString(), userAgent, redirectCount + 1, openConnection)
       }
-      Log.w(TAG, "Rejecting redirect to unsupported protocol: $location")
+      Log.w(TAG, "Rejecting redirect to unsupported protocol from ${loggableUrl(url)}")
       return FetchResult.NetworkError("Redirect to unsupported protocol")
     }
     if (code !in 200..299) {
-      Log.w(TAG, "Fetch failed: HTTP $code for $url")
+      Log.w(TAG, "Fetch failed: HTTP $code for ${loggableUrl(url)}")
       return FetchResult.HttpError(code)
     }
     val contentLength = connection.getHeaderField("Content-Length")?.toLongOrNull()
@@ -119,7 +123,7 @@ fun fetchBoundedResult(
       ?: return FetchResult.NetworkError("Response too large")
     return FetchResult.Success(body)
   } catch (e: IOException) {
-    Log.w(TAG, "Network error fetching $url", e)
+    Log.w(TAG, "Network error fetching ${loggableUrl(url)} (${e.javaClass.simpleName})")
     return FetchResult.NetworkError(e.message ?: "Network error")
   } finally {
     connection.disconnect()
