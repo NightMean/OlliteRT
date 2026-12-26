@@ -124,10 +124,12 @@ object ModelFactory {
   fun applyInferenceConfig(model: Model, savedConfig: Map<String, Any>?) {
     if (savedConfig == null) return
     val restored = model.configValues.toMutableMap()
+    // The thinking budget is optional: a model has no default value for it, and a saved
+    // config without it means that the user removed it.
+    if (ConfigKeys.THINKING_BUDGET.id !in savedConfig) restored.remove(ConfigKeys.THINKING_BUDGET.id)
     for ((key, savedValue) in savedConfig) {
       // A value saved before the file's size was known must not replace the size in the file.
       if (key == ConfigKeys.MAX_TOKENS.id && model.fixedContextTokens != null) continue
-      // The thinking budget is optional: a model has no default value for it.
       if (key in restored || key == ConfigKeys.THINKING_BUDGET.id) {
         val config = model.configs.find { it.key.id == key }
         if (config != null) {

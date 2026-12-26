@@ -484,6 +484,8 @@ class ModelLifecycle(
       }
       synchronized(keepAliveLock) {
         if (!isDestroyed && ownership == modelOwnership) {
+          // The user can change settings during the load, which reads them at its start.
+          ModelFactory.restoreInferenceConfig(context, model)
           defaultModel = model
           modelCache[model.name] = model
           keepAliveUnloadedRef.set(null to null)
