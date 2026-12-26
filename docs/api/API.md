@@ -95,7 +95,7 @@ See the [Security Guide](../SECURITY.md) for details on network exposure and cre
 | `max_completion_tokens` | integer | No | Alias for `max_tokens` |
 | `stop` | string or array | No | Stop sequence(s) |
 | `tools` | array | No | Tool/function definitions for [tool calling](../TROUBLESHOOTING.md#tool-calling-experimental) |
-| `tool_choice` | string or object | No | Tool selection strategy (`auto`, `none`, or specific tool) |
+| `tool_choice` | string or object | No | Tool selection strategy (`auto`, `none`, `required`, or specific tool) |
 | `response_format` | object | No | Response format (`{"type": "json_object"}` for JSON mode) |
 
 ### Message Object
@@ -213,7 +213,7 @@ Alternative API format. Each request must contain the complete conversation, bec
 | `instructions` | string | No | System instruction |
 | `stream` | boolean | No | Enable SSE streaming |
 | `tools` | array | No | Tool definitions |
-| `tool_choice` | string or object | No | Tool selection strategy (`auto`, `none`, or specific tool) |
+| `tool_choice` | string or object | No | Tool selection strategy (`auto`, `none`, `required`, or specific tool) |
 | `temperature` | number | No | Sampling temperature |
 | `top_p` | number | No | Nucleus sampling threshold |
 | `top_k` | integer | No | Top-k sampling |

@@ -158,7 +158,12 @@ internal class ChatCompletionsHandler(
     // Apply response_format JSON mode prompt injection
     val prompt = if (useSchemaInjection) {
       val lastInput = compactionResult.trimmed(SchemaInjectionBridge.buildLastUserInput(schemaConversationMessages))
-      InferenceRunner.applyResponseFormat(lastInput, req.response_format)
+      val hasMedia = hasImageParts ||
+        (model.llmSupportAudio && messages.any { msg -> msg.content.parts.any { it.type == "input_audio" } })
+      InferenceRunner.applyResponseFormat(
+        PromptBuilder.withForcedCall(lastInput, tools, toolChoiceStr, hasMedia),
+        req.response_format,
+      )
     } else {
       InferenceRunner.applyResponseFormat(compactionResult.prompt, req.response_format)
     }

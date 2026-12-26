@@ -90,9 +90,10 @@ internal class ResponsesHandler(
     // must include them.
     val countedPrompt = compactionResultResp.prompt
     val prompt = if (useSchemaInjectionResp) {
-      compactionResultResp.trimmed(
+      val conversation = compactionResultResp.trimmed(
         PromptBuilder.buildChatPrompt(compactionResultResp.messages, chatTemplate = null, interleaveImagePlaceholders = hasImageParts),
       )
+      PromptBuilder.withForcedCall(conversation, tools, toolChoiceStr, hasMedia = hasImageParts)
     } else {
       countedPrompt
     }

@@ -121,14 +121,8 @@ object PromptBuilder {
       }
     }
 
-    val forcedFunction = tools.firstOrNull { it.function.name == toolChoice }?.function?.name
-    val choiceInstruction = if (forcedFunction != null) {
-      "\nYou MUST call the function $forcedFunction. Do not respond with plain text."
-    } else when (toolChoice) {
-      "required" -> "\nYou MUST call one of the available tools. Do not respond with plain text."
-      "none" -> "" // Shouldn't reach here — caller should skip tool injection for "none"
-      else -> "\nIf you don't need to call a tool, respond normally with text."
-    }
+    val choiceInstruction = "\n" +
+      (forcedCallInstruction(tools, toolChoice) ?: "If you don't need to call a tool, respond normally with text.")
 
     val toolInstruction = """You have access to the following tools/functions. To call a tool, respond ONLY with a JSON object in this exact format (no other text before or after):
 {"name": "function_name", "arguments": {"param1": "value1"}}
@@ -144,6 +138,29 @@ $toolSchemas"""
     val systemMsg = ChatMessage("system", ChatContent(toolInstruction))
     val augmentedMessages = listOf(systemMsg) + msgs
     return buildChatPrompt(augmentedMessages, chatTemplate, interleaveImagePlaceholders)
+  }
+
+  /**
+   * The text that asks for a tool call, or null when the client leaves the choice to the model.
+   * The runtime has no setting for this, so it is also needed when the runtime gets the tools directly.
+   */
+  private fun forcedCallInstruction(tools: List<ToolSpec>, toolChoice: String?): String? {
+    val forcedFunction = tools.firstOrNull { it.function.name == toolChoice }?.function?.name
+    return when {
+      forcedFunction != null -> "You MUST call the function $forcedFunction. Do not respond with plain text."
+      toolChoice == "required" -> "You MUST call one of the available tools. Do not respond with plain text."
+      else -> null
+    }
+  }
+
+  /** Small models ignore this text as a system instruction, but follow it after the user text. */
+  fun withForcedCall(input: String, tools: List<ToolSpec>, toolChoice: String?, hasMedia: Boolean): String {
+    val instruction = forcedCallInstruction(tools, toolChoice) ?: return input
+    return when {
+      input.isNotBlank() -> "$input\n\n$instruction"
+      hasMedia -> instruction
+      else -> input
+    }
   }
 
   /**
