@@ -108,9 +108,11 @@ class SettingsViewModel @Inject constructor(
   }
 
   fun refreshRepositoryCounts() {
-    viewModelScope.launch(ioDispatcher) {
+    viewModelScope.launch {
       try {
-        val repos = protoDataStoreRepository.readRepositories()
+        val repos = withContext(ioDispatcher) { protoDataStoreRepository.readRepositories() }
+        // Write on the main thread. The first composition creates this view model, and Compose
+        // misses a write from another thread during it, so the card keeps the old text.
         repoCount = repos.size
         enabledRepoCount = repos.count { it.enabled }
       } catch (e: CancellationException) {
