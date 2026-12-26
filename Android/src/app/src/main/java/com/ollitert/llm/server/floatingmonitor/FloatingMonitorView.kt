@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.floatingmonitor
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -61,6 +62,7 @@ internal class FloatingMonitorView(
   private val onPlacementChanged: (Int, Int) -> Unit,
   private val onPositionChanged: (Int, Int) -> Unit,
   private val onSizeChanged: () -> Unit,
+  private val onDisplayChanged: () -> Unit,
   private val onOpenApp: () -> Unit,
 ) : FrameLayout(context), LifecycleOwner {
   private val density = resources.displayMetrics.density
@@ -261,6 +263,11 @@ internal class FloatingMonitorView(
     canvas.drawLine(x, pointY, x + halfWidth, outerY, paint)
     paint.strokeCap = Paint.Cap.BUTT
     paint.style = Paint.Style.FILL
+  }
+
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    onDisplayChanged()
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {

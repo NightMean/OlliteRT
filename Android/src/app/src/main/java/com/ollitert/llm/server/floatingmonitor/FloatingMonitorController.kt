@@ -122,8 +122,6 @@ class FloatingMonitorController @Inject constructor(
   }
 
   private fun addMonitor() {
-    val placementPair = ServerPrefs.getFloatingMonitorPlacement(context)
-    val placement = FloatingMonitorPlacement(placementPair.first, placementPair.second).clamped()
     val view = FloatingMonitorView(
       context = appContext,
       onPlacementChanged = { x, y ->
@@ -131,11 +129,13 @@ class FloatingMonitorController @Inject constructor(
       },
       onPositionChanged = { x, y -> updatePosition(x, y, persist = false) },
       onSizeChanged = { updateLayout() },
+      // The window keeps its pixel position after a rotation, which can be outside the new screen area.
+      onDisplayChanged = { moveTo(savedPlacement()) },
       onOpenApp = ::openApp,
     )
     monitorView = view
     try {
-      windowManager?.addView(view, layoutParams(view, placement))
+      windowManager?.addView(view, layoutParams(view, savedPlacement()))
       render()
       uptimeTicker = scope.launch {
         while (true) {
@@ -168,12 +168,21 @@ class FloatingMonitorController @Inject constructor(
   fun resetPosition() {
     val defaultPlacement = FloatingMonitorPlacement.DEFAULT
     ServerPrefs.setFloatingMonitorPlacement(context, defaultPlacement.xFraction, defaultPlacement.yFraction)
+    moveTo(defaultPlacement)
+  }
+
+  private fun savedPlacement(): FloatingMonitorPlacement {
+    val (xFraction, yFraction) = ServerPrefs.getFloatingMonitorPlacement(context)
+    return FloatingMonitorPlacement(xFraction, yFraction).clamped()
+  }
+
+  private fun moveTo(placement: FloatingMonitorPlacement) {
     val view = monitorView ?: return
     val manager = windowManager ?: return
     try {
-      manager.updateViewLayout(view, layoutParams(view, defaultPlacement))
+      manager.updateViewLayout(view, layoutParams(view, placement))
     } catch (e: RuntimeException) {
-      Log.w(TAG, "Unable to reset floating monitor position", e)
+      Log.w(TAG, "Unable to move floating monitor", e)
     }
   }
 
