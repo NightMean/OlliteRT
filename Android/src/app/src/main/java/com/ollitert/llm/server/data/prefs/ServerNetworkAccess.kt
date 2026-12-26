@@ -110,7 +110,8 @@ class ClientIpAccessPolicy private constructor(
 
   fun allows(remoteAddress: String): Boolean {
     if (mode == ClientIpPolicyMode.ALLOW_ALL) return true
-    val addressBytes = parseIpLiteral(remoteAddress) ?: return false
+    // A link-local IPv6 address comes with its interface, such as fe80::1%wlan0.
+    val addressBytes = parseIpLiteral(remoteAddress.substringBefore('%')) ?: return false
     val matches = rules.any { it.matches(addressBytes) }
     return when (mode) {
       ClientIpPolicyMode.ALLOW_ALL -> true

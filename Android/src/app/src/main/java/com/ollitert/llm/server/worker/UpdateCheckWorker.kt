@@ -112,7 +112,10 @@ class UpdateCheckWorker @AssistedInject constructor(
       // fetchGitHub uses blocking HttpURLConnection (up to 15s on timeouts);
       // move the whole fetch-and-decide section off the Default dispatcher so
       // it can't starve CPU-bound coroutines sharing the pool.
-      val release = withContext(Dispatchers.IO) { fetchLatestRelease(context) } ?: run {
+      val latest = withContext(Dispatchers.IO) { fetchLatestRelease(context) }
+      ServerPrefs.setUpdateCheckConsecutiveFailures(context, 0)
+      if (crossChannelEnabled) checkCrossChannel(context, latest, verbose)
+      val release = latest ?: run {
         if (verbose) {
           RequestLogStore.addEvent(
             "No releases found",
@@ -127,8 +130,6 @@ class UpdateCheckWorker @AssistedInject constructor(
         ))
       }
 
-      ServerPrefs.setUpdateCheckConsecutiveFailures(context, 0)
-
       val currentVersion = BuildConfig.VERSION_NAME
       if (!SemVer.isNewer(currentVersion, release.tagName)) {
         if (verbose) {
@@ -140,9 +141,6 @@ class UpdateCheckWorker @AssistedInject constructor(
           )
         }
         ServerMetrics.setAvailableUpdate(null, null)
-        if (ServerPrefs.isCrossChannelNotifyEnabled(context) && cachedReleasesJson != null) {
-          checkCrossChannel(context, verbose)
-        }
         return Result.success(workDataOf(
           KEY_RESULT to RESULT_UP_TO_DATE,
           KEY_MESSAGE to context.getString(R.string.update_check_up_to_date, currentVersion),
@@ -219,8 +217,9 @@ class UpdateCheckWorker @AssistedInject constructor(
   private fun fetchFromReleasesList(context: Context): ReleaseInfo? =
     fetchChannelRelease(
       context = context,
-      endpoint = "releases?per_page=10",
-      tagPattern = GitHubReleaseClient.DEV_TAG_PATTERN,
+      // Longer than for one channel, so that the own channel is in the list too.
+      endpoint = "releases?per_page=30",
+      tagPattern = ownTagPattern(),
       // Cross-channel analysis runs on every check — conditional requests would
       // starve it of the body it needs, so no ETag here.
       useEtag = false,
@@ -304,19 +303,19 @@ class UpdateCheckWorker @AssistedInject constructor(
     }
   }
 
-  private fun checkCrossChannel(context: Context, verbose: Boolean) {
+  private fun ownTagPattern(): Regex = when (BuildConfig.UPDATE_CHANNEL) {
+    "beta" -> GitHubReleaseClient.BETA_TAG_PATTERN
+    "dev" -> GitHubReleaseClient.DEV_TAG_PATTERN
+    else -> GitHubReleaseClient.STABLE_TAG_PATTERN
+  }
+
+  private fun checkCrossChannel(context: Context, ownRelease: ReleaseInfo?, verbose: Boolean) {
     val json = cachedReleasesJson ?: return
-    val ownPattern = when (BuildConfig.UPDATE_CHANNEL) {
-      "stable" -> GitHubReleaseClient.STABLE_TAG_PATTERN
-      "beta" -> GitHubReleaseClient.BETA_TAG_PATTERN
-      "dev" -> GitHubReleaseClient.DEV_TAG_PATTERN
-      else -> return
-    }
+    val crossRelease = GitHubReleaseClient.findCrossChannelRelease(json, ownTagPattern()) ?: return
 
-    val crossRelease = GitHubReleaseClient.findCrossChannelRelease(json, ownPattern) ?: return
-
-    val currentVersion = BuildConfig.VERSION_NAME
-    if (!SemVer.isNewer(currentVersion, crossRelease.tagName)) return
+    if (!SemVer.isNewer(BuildConfig.VERSION_NAME, crossRelease.tagName)) return
+    // A beta that is older than the available stable version is not interesting.
+    if (ownRelease != null && !SemVer.isNewer(ownRelease.tagName, crossRelease.tagName)) return
 
     val dismissed = ServerPrefs.getLastDismissedCrossChannelVersion(context)
     if (dismissed == crossRelease.tagName) {

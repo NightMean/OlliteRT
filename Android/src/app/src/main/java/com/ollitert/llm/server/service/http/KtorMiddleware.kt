@@ -633,14 +633,20 @@ fun finalizeLogEntry(
     }
     val finalResponseBody = if (isStreaming) it.responseBody
     else (responseBodySnapshot ?: it.responseBody)
-    val actualTokens = finalResponseBody?.let { body ->
+    // Only error texts have these numbers. An answer such as "6579 >= 4000" is normal text.
+    val actualTokens = finalResponseBody?.takeIf { statusCode !in 200..299 }?.let { body ->
       InferenceRunner.extractActualTokenCounts(body)
     }
-    val perReqTtfb = if (!isStreaming) ServerMetrics.lastTtfbMs.value else it.ttfbMs
-    val perReqDecode = if (!isStreaming) ServerMetrics.lastDecodeSpeed.value else it.decodeSpeed
-    val perReqPrefill = if (!isStreaming) ServerMetrics.lastPrefillSpeed.value else it.prefillSpeed
-    val perReqItl = if (!isStreaming) ServerMetrics.lastItlMs.value else it.itlMs
-    val isThinking = ServerMetrics.thinkingEnabled.value && it.path in INFERENCE_PATHS
+    // The metrics belong to the last generation, not to requests without one.
+    // The Anthropic beta client adds "?beta=true".
+    val path = it.path.substringBefore('?')
+    val hasOwnMetrics = !isStreaming && statusCode in 200..299 &&
+      path in INFERENCE_PATHS && path != "/v1/messages/count_tokens"
+    val perReqTtfb = if (hasOwnMetrics) ServerMetrics.lastTtfbMs.value else it.ttfbMs
+    val perReqDecode = if (hasOwnMetrics) ServerMetrics.lastDecodeSpeed.value else it.decodeSpeed
+    val perReqPrefill = if (hasOwnMetrics) ServerMetrics.lastPrefillSpeed.value else it.prefillSpeed
+    val perReqItl = if (hasOwnMetrics) ServerMetrics.lastItlMs.value else it.itlMs
+    val isThinking = ServerMetrics.thinkingEnabled.value && path in INFERENCE_PATHS
     it.copy(
       requestBody = requestBodySnapshot ?: it.requestBody,
       responseBody = finalResponseBody,

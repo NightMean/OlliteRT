@@ -58,6 +58,7 @@ class AudioTranscriptionHandler(
   private val context: Context,
   private val inferenceRunner: InferenceRunner,
   private val modelLifecycle: ModelLifecycle,
+  private val nextRequestId: () -> String,
 ) {
 
   suspend fun handle(
@@ -169,7 +170,7 @@ class AudioTranscriptionHandler(
     val (rawOutput, llmError) = inferenceRunner.runLlm(
       model = model,
       prompt = hintText,
-      requestId = "transcription-${System.currentTimeMillis()}",
+      requestId = nextRequestId(),
       endpoint = "/v1/audio/transcriptions",
       timeoutSeconds = ServerPrefs.getTimeoutBlocking(context),
       audioClips = listOf(audioBytes),

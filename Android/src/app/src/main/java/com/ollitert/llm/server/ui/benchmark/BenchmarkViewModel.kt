@@ -55,6 +55,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 private const val TAG = "OlliteRT.BenchmarkVM"
+private const val CACHE_DIR_PREFIX = "benchmark_"
 
 enum class Aggregation(val label: String) {
   AVG(label = "avg"),
@@ -152,6 +153,9 @@ constructor(
         )
       Log.d(TAG, "Running benchmark: ${parts.joinToString("\n")}")
 
+      // The cache can be as large as the model. A killed app leaves it behind.
+      appContext.cacheDir.listFiles { file -> file.name.startsWith(CACHE_DIR_PREFIX) }?.forEach { it.deleteRecursively() }
+      var benchmarkCacheDir: File? = null
       try {
       val startMs = System.currentTimeMillis()
       val prefillSpeeds = mutableListOf<Double>()
@@ -161,14 +165,13 @@ constructor(
       val nonFirstInitTimes = mutableListOf<Double>()
       // Create a temporary cache dir to run benchmark in.
       val timestamp = System.currentTimeMillis()
-      var needCleanUpCacheDir = true
-      val benchmarkCacheDir = File(appContext.cacheDir, "benchmark_$timestamp")
-      var cacheDirPath = benchmarkCacheDir.absolutePath
-      if (!benchmarkCacheDir.mkdirs()) {
-        Log.e(TAG, "Failed to create benchmark cache directory: ${benchmarkCacheDir.absolutePath}")
-        cacheDirPath = appContext.cacheDir.absolutePath
-        needCleanUpCacheDir = false
+      val ownCacheDir = File(appContext.cacheDir, "$CACHE_DIR_PREFIX$timestamp")
+      if (ownCacheDir.mkdirs()) {
+        benchmarkCacheDir = ownCacheDir
+      } else {
+        Log.e(TAG, "Failed to create benchmark cache directory: ${ownCacheDir.absolutePath}")
       }
+      val cacheDirPath = (benchmarkCacheDir ?: appContext.cacheDir).absolutePath
       Log.d(TAG, "Using benchmark cache dir: $cacheDirPath")
       val backend: Backend =
         when (accelerator.lowercase()) {
@@ -207,10 +210,6 @@ constructor(
         setRunProgress(completedRunCount = i + 1)
       }
       val endMs = System.currentTimeMillis()
-      if (needCleanUpCacheDir) {
-        benchmarkCacheDir.deleteRecursively()
-        Log.d(TAG, "Cleaned up benchmark cache dir: ${benchmarkCacheDir.absolutePath}")
-      }
 
       val basicInfo =
         LlmBenchmarkBasicInfo.newBuilder()
@@ -257,6 +256,7 @@ constructor(
         }
         _uiState.update { it.copy(errorMessage = userMsg) }
       } finally {
+        benchmarkCacheDir?.deleteRecursively()
         setRunning(running = false)
       }
     }

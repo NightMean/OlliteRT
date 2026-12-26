@@ -56,6 +56,9 @@ internal class RequestLogDatabaseWriter(
         } catch (error: Exception) {
           // One failed log write must not discard every operation queued behind it.
           onFailure(operation.description, error)
+        } catch (error: OutOfMemoryError) {
+          // A log entry is not important enough to stop the server.
+          onFailure(operation.description, error)
         }
       }
     }

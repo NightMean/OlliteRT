@@ -74,6 +74,7 @@ object ServerServicePipelineFactory {
       context = context,
       inferenceRunner = runner,
       modelLifecycle = modelLifecycle,
+      nextRequestId = nextRequestId,
     )
     val anthropicEndpointHandlers = AnthropicEndpointHandlers(
       json = json,

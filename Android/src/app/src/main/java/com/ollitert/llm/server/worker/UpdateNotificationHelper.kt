@@ -260,7 +260,8 @@ internal object UpdateNotificationHelper {
 
   fun clearStaleNotification(context: Context) {
     val cached = ServerPrefs.getCachedLatestVersion(context) ?: return
-    if (!SemVer.isNewer(BuildConfig.VERSION_NAME, cached)) {
+    // Earlier app versions could save a release of another channel here.
+    if (!SemVer.isNewer(BuildConfig.VERSION_NAME, cached) || !GitHubReleaseClient.isOwnChannelTag(cached)) {
       val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
       mgr?.cancel(UPDATE_NOTIFICATION_ID)
       ServerPrefs.clearUpdateState(context)
