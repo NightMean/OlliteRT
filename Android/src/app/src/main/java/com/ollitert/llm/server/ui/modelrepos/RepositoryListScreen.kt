@@ -505,7 +505,7 @@ private fun RepoIcon(repo: Repository, modifier: Modifier = Modifier) {
 @Composable
 private fun AddRepositoryDialog(
   isAdding: Boolean,
-  error: String?,
+  error: AddRepoResult.Error?,
   onDismiss: () -> Unit,
   onAdd: (String) -> Unit,
 ) {
@@ -516,7 +516,8 @@ private fun AddRepositoryDialog(
     loadingText = stringResource(R.string.repo_add_loading),
     helperText = stringResource(R.string.repo_add_helper),
     isLoading = isAdding,
-    error = error,
+    error = error?.message,
+    canRetry = error?.canRetry != false,
     onDismiss = onDismiss,
     onConfirm = onAdd,
   )

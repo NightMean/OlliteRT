@@ -88,17 +88,19 @@ fun ModelItem(
     derivedStateOf { modelManagerUiState.modelDownloadStatus[model.name] }
   }
 
-  val isIncompatible = model.incompatibilityReason != null
+  // A model that is already on the device does not need its download link.
+  val isDownloadRefused = model.downloadRefused && downloadStatus?.status == ModelDownloadStatusType.NOT_DOWNLOADED
+  val isUnavailable = model.incompatibilityReason != null || isDownloadRefused
   val isServerRunning = serverStatus == ServerStatus.RUNNING
   val isModelLoading = serverStatus == ServerStatus.LOADING && activeModelName == model.name
   val isActiveModel = isServerRunning && activeModelName == model.name
 
   val isDiscovered = isDiscoveredSource(model.sourceRepositoryId)
-  val showRemove = !isIncompatible && isDiscovered &&
+  val showRemove = !isUnavailable && isDiscovered &&
     downloadStatus?.status == ModelDownloadStatusType.NOT_DOWNLOADED && !isActiveModel && !isModelLoading
-  val showDelete = !isIncompatible && model.localFileRelativeDirPathOverride.isEmpty() &&
+  val showDelete = !isUnavailable && model.localFileRelativeDirPathOverride.isEmpty() &&
     downloadStatus?.status == ModelDownloadStatusType.SUCCEEDED && showDeleteButton
-  val showSettings = !isIncompatible && (isActiveModel || isModelLoading ||
+  val showSettings = !isUnavailable && (isActiveModel || isModelLoading ||
     downloadStatus?.status == ModelDownloadStatusType.SUCCEEDED || model.imported)
   val actionCount = 1 + listOf(showRemove, showDelete, showSettings).count { it }
   val actionInset = (actionCount * 40 + (actionCount - 1) * 8 + 12).dp
@@ -113,11 +115,13 @@ fun ModelItem(
       .background(color = MaterialTheme.customColors.modelCardBgColor)
 
   // Imported models are clickable to select them
-  if (model.imported && !showBenchmarkButton && !isIncompatible) {
+  if (model.imported && !showBenchmarkButton && !isUnavailable) {
     boxModifier = boxModifier.clickable { onModelClicked(model) }
   }
 
-  Box(modifier = boxModifier.graphicsLayer { alpha = if (isIncompatible) 0.45f else 1f }) {
+  // Not on the whole card, because the reason for a refused download must stay easy to read.
+  val dimmed = Modifier.graphicsLayer { alpha = if (isUnavailable) 0.45f else 1f }
+  Box(modifier = boxModifier) {
     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       // Model name and status
       ModelNameAndStatus(
@@ -126,7 +130,7 @@ fun ModelItem(
         searchQuery = searchQuery,
         showRecommendations = showRecommendations,
         actionInset = actionInset,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = dimmed.fillMaxWidth(),
       )
 
       if (!model.imported && model.info.isNotEmpty()) {
@@ -134,19 +138,21 @@ fun ModelItem(
           model.info,
           smallFontSize = true,
           textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(top = 4.dp),
+          modifier = dimmed.padding(top = 4.dp),
           searchQuery = searchQuery,
         )
       }
 
-      // Download / action panel (hidden for incompatible models)
-      if (isIncompatible) {
+      // Download / action panel (hidden for models that cannot be used)
+      if (model.incompatibilityReason != null) {
         Text(
-          model.incompatibilityReason.orEmpty(),
+          model.incompatibilityReason,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(top = 4.dp),
+          modifier = dimmed.padding(top = 4.dp),
         )
+      } else if (isDownloadRefused) {
+        RefusedDownloadReason(Modifier.padding(top = 4.dp))
       } else DownloadModelPanel(
         model = model,
         downloadStatus = downloadStatus,
@@ -164,10 +170,11 @@ fun ModelItem(
       ModelRunStatusText(model, serverStatus, activeModelName, lastError)
     }
 
-    // Action icons overlaid at top-right of card (hidden for incompatible models)
+    // Action icons overlaid at top-right of card (hidden for models that cannot be used)
     Row(
       modifier = Modifier
         .align(Alignment.TopEnd)
+        .then(dimmed)
         .padding(12.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -180,7 +187,7 @@ fun ModelItem(
           backgroundColor = OlliteRTDeleteRed.copy(alpha = 0.12f),
         )
       }
-      if (!isIncompatible && model.localFileRelativeDirPathOverride.isEmpty()) {
+      if (!isUnavailable && model.localFileRelativeDirPathOverride.isEmpty()) {
         DeleteModelButton(
           model = model,
           modelManagerViewModel = modelManagerViewModel,

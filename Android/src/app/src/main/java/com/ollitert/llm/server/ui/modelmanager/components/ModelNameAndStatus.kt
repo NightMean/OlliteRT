@@ -92,7 +92,7 @@ fun ModelNameAndStatus(
     )
 
     // Data-driven badge (e.g. "Best overall", "New") — hidden when recommendations are off
-    if (model.badge != null && showRecommendations && model.incompatibilityReason == null) {
+    if (model.badge != null && showRecommendations && model.incompatibilityReason == null && !model.downloadRefused) {
       ModelBadgeChip(badge = model.badge)
     }
 

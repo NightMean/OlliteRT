@@ -82,6 +82,7 @@ import com.ollitert.llm.server.data.model.Model
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.ui.common.ErrorAlertDialog
 import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
+import com.ollitert.llm.server.data.allowlist.ModelListError
 import com.ollitert.llm.server.ui.common.UrlInputDialog
 import com.ollitert.llm.server.ui.common.WarningBanner
 import com.ollitert.llm.server.ui.common.openOrExplain
@@ -94,7 +95,7 @@ class ModelManagerDialogState internal constructor() {
   var showImportModelSheet by mutableStateOf(false)
   var showImportUrlDialog by mutableStateOf(false)
   internal var importUrlLoading by mutableStateOf(false)
-  internal var importUrlError by mutableStateOf<String?>(null)
+  internal var importUrlError by mutableStateOf<ModelListError?>(null)
   var showUnsupportedFileTypeDialog by mutableStateOf(false)
   var showUnsupportedWebModelDialog by mutableStateOf(false)
   internal val selectedLocalModelFileUri = mutableStateOf<Uri?>(null)
@@ -438,7 +439,7 @@ private fun getFileName(context: Context, uri: Uri): String? {
 @Composable
 private fun ImportModelListUrlDialog(
   isLoading: Boolean,
-  error: String?,
+  error: ModelListError?,
   onDismiss: () -> Unit,
   onImport: (String) -> Unit,
 ) {
@@ -448,7 +449,8 @@ private fun ImportModelListUrlDialog(
     confirmText = stringResource(R.string.button_import),
     loadingText = stringResource(R.string.import_model_list_url_loading),
     isLoading = isLoading,
-    error = error,
+    error = error?.message,
+    canRetry = error?.canRetry != false,
     onDismiss = onDismiss,
     onConfirm = onImport,
   )

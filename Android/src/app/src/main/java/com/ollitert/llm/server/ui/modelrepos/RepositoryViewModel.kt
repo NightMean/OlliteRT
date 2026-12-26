@@ -27,6 +27,8 @@ import com.ollitert.llm.server.common.SemVer
 import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 import com.ollitert.llm.server.data.allowlist.FetchResult
 import com.ollitert.llm.server.data.allowlist.fetchBoundedResult
+import com.ollitert.llm.server.data.allowlist.findPublicHttpUrls
+import com.ollitert.llm.server.data.allowlist.hasOnlyRefusedDownloads
 import com.ollitert.llm.server.data.allowlist.ModelAllowlist
 import com.ollitert.llm.server.data.allowlist.ModelAllowlistJson
 import com.ollitert.llm.server.data.allowlist.REPO_LIMIT_WARNING_THRESHOLD
@@ -60,12 +62,13 @@ data class RepoDetailModel(
   val sizeInBytes: Long,
   val isIncompatible: Boolean = false,
   val incompatibilityReason: String = "",
+  val downloadRefused: Boolean = false,
 )
 
 data class RepositoryUiState(
   val repositories: List<Repository> = emptyList(),
   val isLoading: Boolean = false,
-  val addDialogError: String? = null,
+  val addDialogError: AddRepoResult.Error? = null,
   val isAdding: Boolean = false,
   val repoCountWarning: Boolean = false,
   val selectedRepo: Repository? = null,
@@ -74,7 +77,7 @@ data class RepositoryUiState(
 
 sealed class AddRepoResult {
   data object Success : AddRepoResult()
-  data class Error(val message: String) : AddRepoResult()
+  data class Error(val message: String, val canRetry: Boolean = true) : AddRepoResult()
 }
 
 @HiltViewModel
@@ -215,7 +218,9 @@ class RepositoryViewModel @Inject constructor(
             contentVersion = maxOf(repo.contentVersion, allowlist.contentVersion),
             modelCount = allowlist.models.size,
           )
-          val detailModels = allowlist.models.map { m ->
+          val urls = allowlist.models.map { it.toModel().url }
+          val refusedUrls = findPublicHttpUrls(urls)
+          val detailModels = allowlist.models.zip(urls) { m, url ->
             val compatible = m.isCompatibleWith(appVersion)
             RepoDetailModel(
               name = m.name,
@@ -227,8 +232,9 @@ class RepositoryViewModel @Inject constructor(
                 !compatible && m.maxAppVersion != null -> "Not available after v${m.maxAppVersion}"
                 else -> ""
               },
+              downloadRefused = url in refusedUrls,
             )
-          }.sortedBy { it.isIncompatible }
+          }.sortedBy { it.isIncompatible || it.downloadRefused }
           enriched to detailModels
         } else {
           repo to emptyList()
@@ -260,7 +266,7 @@ class RepositoryViewModel @Inject constructor(
       _uiState.update {
         it.copy(
           isAdding = false,
-          addDialogError = (result as? AddRepoResult.Error)?.message,
+          addDialogError = result as? AddRepoResult.Error,
         )
       }
       onResult(result)
@@ -291,7 +297,8 @@ class RepositoryViewModel @Inject constructor(
         else -> context.getString(R.string.repo_error_http, result.code)
       })
       is FetchResult.NetworkError -> return AddRepoResult.Error(result.message)
-      FetchResult.PublicHttpRefused -> return AddRepoResult.Error(context.getString(R.string.http_only_in_own_network))
+      FetchResult.PublicHttpRefused ->
+        return AddRepoResult.Error(context.getString(R.string.http_only_in_own_network), canRetry = false)
     }
 
     val allowlist: ModelAllowlist
@@ -307,6 +314,10 @@ class RepositoryViewModel @Inject constructor(
 
     if (allowlist.schemaVersion > ModelAllowlist.SUPPORTED_SCHEMA_VERSION) {
       return AddRepoResult.Error(context.getString(R.string.repo_error_newer_version))
+    }
+
+    if (allowlist.hasOnlyRefusedDownloads()) {
+      return AddRepoResult.Error(context.getString(R.string.model_list_http_refused))
     }
 
     val repoId = UUID.randomUUID().toString()

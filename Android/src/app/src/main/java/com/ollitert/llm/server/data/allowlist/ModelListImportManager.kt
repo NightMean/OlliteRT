@@ -29,6 +29,9 @@ import kotlinx.coroutines.CancellationException
 
 private const val TAG = "OlliteRT.ListImport"
 
+/** [canRetry] is false when the same address would always give the same error. */
+data class ModelListError(val message: String, val canRetry: Boolean = true)
+
 /**
  * Handles model list import operations: URL fetch, file read, JSON validation,
  * disk cache persistence, and repository registration.
@@ -43,16 +46,16 @@ class ModelListImportManager(
 ) {
 
   /**
-   * Import a model list from a URL. Returns an error message or null on success.
+   * Import a model list from a URL. Returns an error or null on success.
    * Must be called from a background thread (performs network I/O).
    */
-  suspend fun importFromUrl(url: String): String? {
+  suspend fun importFromUrl(url: String): ModelListError? {
     val normalizedUrl = url.trim().trimEnd('/')
     val parsed = try { java.net.URL(normalizedUrl) } catch (_: Exception) {
-      return context.getString(R.string.import_model_list_error_invalid_url)
+      return ModelListError(context.getString(R.string.import_model_list_error_invalid_url))
     }
     if (parsed.protocol != "https" && parsed.protocol != "http") {
-      return context.getString(R.string.import_model_list_error_invalid_url)
+      return ModelListError(context.getString(R.string.import_model_list_error_invalid_url))
     }
     val result = try {
       fetchBoundedResult(normalizedUrl, userAgent = "OlliteRT-ModelListImport")
@@ -60,10 +63,12 @@ class ModelListImportManager(
       Log.e(TAG, "Failed to fetch model list from URL", e)
       null
     }
-    if (result is FetchResult.PublicHttpRefused) return context.getString(R.string.http_only_in_own_network)
+    if (result is FetchResult.PublicHttpRefused) {
+      return ModelListError(context.getString(R.string.http_only_in_own_network), canRetry = false)
+    }
     val body = (result as? FetchResult.Success)?.body
-    if (body.isNullOrBlank()) return context.getString(R.string.import_model_list_error_fetch)
-    return validateAndSave(body, repoUrl = normalizedUrl)
+    if (body.isNullOrBlank()) return ModelListError(context.getString(R.string.import_model_list_error_fetch))
+    return validateAndSave(body, repoUrl = normalizedUrl)?.let { ModelListError(it) }
   }
 
   /**
@@ -113,6 +118,8 @@ class ModelListImportManager(
     if (allowlist.schemaVersion > ModelAllowlist.SUPPORTED_SCHEMA_VERSION) {
       return context.getString(R.string.import_model_list_error_newer_version)
     }
+
+    if (allowlist.hasOnlyRefusedDownloads()) return context.getString(R.string.model_list_http_refused)
 
     val repoId = UUID.randomUUID().toString()
     val cacheFilename = repoCacheFilename(repoId)

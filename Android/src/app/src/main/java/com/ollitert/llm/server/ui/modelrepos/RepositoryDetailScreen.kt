@@ -69,6 +69,7 @@ import com.ollitert.llm.server.common.humanReadableSize
 import com.ollitert.llm.server.ui.common.MarkdownText
 import com.ollitert.llm.server.ui.common.SCREEN_CONTENT_MAX_WIDTH
 import com.ollitert.llm.server.ui.modelmanager.components.ModelFeatureChip
+import com.ollitert.llm.server.ui.modelmanager.components.RefusedDownloadReason
 
 @Composable
 fun RepositoryDetailScreen(
@@ -250,8 +251,9 @@ fun RepositoryDetailScreen(
         }
 
         itemsIndexed(uiState.detailModels, key = { index, model -> "${index}_${model.name}" }) { _, model ->
-          val contentAlpha = if (model.isIncompatible) 0.4f else 1f
           val isDownloaded = downloadedModelRepoIds[model.name] == repo.id
+          val isDownloadRefused = model.downloadRefused && !isDownloaded
+          val contentAlpha = if (model.isIncompatible || isDownloadRefused) 0.4f else 1f
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -295,6 +297,8 @@ fun RepositoryDetailScreen(
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                 )
+              } else if (isDownloadRefused) {
+                RefusedDownloadReason(Modifier.padding(top = 4.dp))
               }
             }
             if (model.sizeInBytes > 0) {

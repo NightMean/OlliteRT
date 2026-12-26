@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,3 +103,20 @@ fun StatusIcon(
   }
 }
 
+/** Tells the user why the app refuses the download link of a model. */
+@Composable
+internal fun RefusedDownloadReason(modifier: Modifier = Modifier) {
+  Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
+    Icon(
+      Icons.Rounded.Error,
+      tint = OlliteRTFailedDownloadRed,
+      contentDescription = null,
+      modifier = Modifier.size(MODEL_INFO_ICON_SIZE),
+    )
+    Text(
+      stringResource(R.string.model_http_refused),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.error,
+    )
+  }
+}

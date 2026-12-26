@@ -201,8 +201,10 @@
   <string name="import_model_list_error_no_models">The model list contains no models</string>
   <string name="import_model_list_error_newer_version">This model list requires a newer app version</string>
   <string name="import_model_list_error_invalid_url">Invalid URL</string>
-  <string name="http_warning">This URL uses an unencrypted connection. Data may be intercepted on untrusted networks.</string>
-  <string name="http_only_in_own_network">http:// works only in your own network. Use https:// for other addresses.</string>
+  <string name="http_warning">Not encrypted. Use this only in a network you trust.</string>
+  <string name="http_only_in_own_network">For security, http:// works only for devices in your own network, such as 192.168.x.x. Use https:// for internet addresses.</string>
+  <string name="model_http_refused">Not available: its download link uses http:// on the internet. The list must use https://.</string>
+  <string name="model_list_http_refused">No model in this list can be downloaded, because the links use http:// on the internet. They must use https://.</string>
   <string name="import_model_list_error_fetch">Could not reach this URL</string>
   <string name="import_model_list_error_too_large">File is too large (max %1$s)</string>
   <string name="label_import_from_url">From model list URL (.json)</string>

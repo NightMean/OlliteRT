@@ -34,13 +34,17 @@ internal data class ModelGroup(val variants: List<Model>) {
   fun isFavorite(favorites: Set<String>): Boolean = variants.any { it.name in favorites }
 }
 
-/** Puts each variant in the group of its parent from the same source. Other models stay on their own. */
+/**
+ * Puts each variant in the group of its parent from the same source. Other models stay on their own,
+ * also those that cannot be used, because only their own card can show the reason.
+ */
 internal fun groupModelVariants(models: List<Model>): List<ModelGroup> {
   fun key(model: Model, name: String) = model.sourceRepositoryId to name
-  val parents = models.filter { it.parentModelName.isEmpty() && it.incompatibilityReason == null }
+  fun canBeUsed(model: Model) = model.incompatibilityReason == null && !model.downloadRefused
+  val parents = models.filter { it.parentModelName.isEmpty() && canBeUsed(it) }
     .mapTo(mutableSetOf()) { key(it, it.name) }
   val (variants, primaries) = models.partition {
-    it.incompatibilityReason == null && it.parentModelName.isNotEmpty() && key(it, it.parentModelName) in parents
+    canBeUsed(it) && it.parentModelName.isNotEmpty() && key(it, it.parentModelName) in parents
   }
   val variantsByParent = variants.groupBy { key(it, it.parentModelName) }
   return primaries.map { ModelGroup(listOf(it) + variantsByParent[key(it, it.name)].orEmpty()) }

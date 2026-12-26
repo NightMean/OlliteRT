@@ -128,6 +128,29 @@ class RepositoryManagerTest {
     )
   }
 
+  /** Uses numeric addresses only, so the test asks no name server. */
+  @Test
+  fun onlyModelsWithAPublicHttpLinkAreMarkedAsRefused() = runTest {
+    fun entry(name: String, url: String?) = makeAllowedModel(name, modelId = "test/$name").copy(url = url)
+    val refused = listOf(entry("Public", "http://8.8.8.8/a.litertlm"), entry("Same-Host", "HTTP://8.8.8.8/b.litertlm"))
+    val usable = listOf(
+      entry("Own-Network", "http://192.168.1.5/a.litertlm"), entry("Https", "https://8.8.8.8/a.litertlm"), entry("Default", null),
+    )
+    val list = ModelAllowlist(models = refused + usable)
+    val repository = Repository(
+      id = "custom", url = "http://test/list.json", enabled = true, isBuiltIn = false,
+      contentVersion = 1, lastRefreshMs = 0L, lastError = "",
+    )
+    val dataStore = mockk<ProtoDataStoreRepository> { coEvery { readRepositories() } returns listOf(repository) }
+    val loader = mockk<AllowlistLoader> { every { readFromDiskCache(repository.cacheFilename) } returns list }
+
+    val models = RepositoryManager(dataStore, mockk(relaxed = true)).loadAll(appVersion = null, loader).models
+
+    assertEquals(refused.map { it.name }, models.filter { it.downloadRefused }.map { it.name })
+    assertFalse(list.hasOnlyRefusedDownloads())
+    assertTrue(ModelAllowlist(models = refused).hasOnlyRefusedDownloads())
+  }
+
   @Test
   fun unsupportedVariantsListsOnlyNpuFilesForOtherChips() {
     val parent = makeAllowedModel("Gemma")

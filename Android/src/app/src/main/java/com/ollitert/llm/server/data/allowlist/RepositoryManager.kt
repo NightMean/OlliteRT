@@ -164,7 +164,7 @@ class RepositoryManager @Inject constructor(
       allowedModel.toModel(appVersion, repositoryName = repoName, repositoryId = repoId)
         .copy(unsupportedVariants = unsupportedVariantsOf(allowedModel, compatibleModels[repoId].orEmpty()))
     }
-    val disambiguated = disambiguateDisplayNames(models)
+    val disambiguated = disambiguateDisplayNames(models.markRefusedDownloads())
     val lowestRequired = droppedMinVersions
       .mapNotNull { SemVer.parse(it) }
       .minOrNull()

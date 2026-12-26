@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.ui.theme.customColors
 
 @Composable
 fun UrlInputDialog(
@@ -55,8 +57,14 @@ fun UrlInputDialog(
   onDismiss: () -> Unit,
   onConfirm: (String) -> Unit,
   helperText: String? = null,
+  /** False when the same address would always give the same error. */
+  canRetry: Boolean = true,
 ) {
   var url by rememberSaveable { mutableStateOf("") }
+  var submittedUrl by rememberSaveable { mutableStateOf("") }
+  // An error is about the address that was sent, so it goes away when the user changes the address.
+  val shownError = error.takeIf { url.trim() == submittedUrl }
+  val showHttpWarning = shownError == null && url.trim().startsWith("http://", ignoreCase = true)
   val clipboardManager = LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
 
   AlertDialog(
@@ -79,19 +87,18 @@ fun UrlInputDialog(
           singleLine = true,
           enabled = !isLoading,
           modifier = Modifier.fillMaxWidth(),
-          isError = error != null,
-          supportingText = if (error != null) {
-            { Text(error, color = MaterialTheme.colorScheme.error) }
-          } else null,
+          isError = shownError != null,
+          supportingText = when {
+            shownError != null -> {
+              { Text(shownError, color = MaterialTheme.colorScheme.error) }
+            }
+            showHttpWarning -> {
+              { Text(stringResource(R.string.http_warning), color = MaterialTheme.customColors.warningTextColor) }
+            }
+            else -> null
+          },
           colors = olliteTextFieldColors(),
         )
-        if (url.trim().startsWith("http://", ignoreCase = true)) {
-          Text(
-            stringResource(R.string.http_warning),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-          )
-        }
         if (isLoading) {
           Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -122,9 +129,13 @@ fun UrlInputDialog(
         TextButton(onClick = onDismiss, enabled = !isLoading) {
           Text(stringResource(R.string.cancel))
         }
-        TextButton(
-          onClick = { onConfirm(url.trim()) },
-          enabled = url.isNotBlank() && !isLoading,
+        Spacer(Modifier.size(8.dp))
+        Button(
+          onClick = {
+            submittedUrl = url.trim()
+            onConfirm(submittedUrl)
+          },
+          enabled = url.isNotBlank() && !isLoading && (shownError == null || canRetry),
         ) {
           Text(confirmText)
         }

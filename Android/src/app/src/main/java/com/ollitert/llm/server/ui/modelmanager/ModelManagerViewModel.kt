@@ -61,6 +61,7 @@ import com.ollitert.llm.server.data.allowlist.ModelAllowlistJson
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.data.model.ModelFile
+import com.ollitert.llm.server.data.allowlist.ModelListError
 import com.ollitert.llm.server.data.allowlist.ModelListImportManager
 import com.ollitert.llm.server.data.allowlist.RefreshResult
 import com.ollitert.llm.server.data.model.Repository
@@ -1432,7 +1433,7 @@ internal constructor(
     lifecycleProvider.isAppInForeground = foreground
   }
 
-  fun importModelListFromUrl(url: String, onResult: (String?) -> Unit) {
+  fun importModelListFromUrl(url: String, onResult: (ModelListError?) -> Unit) {
     viewModelScope.launch(ioDispatcher) {
       val error = importManager.importFromUrl(url)
       if (error == null) loadModelAllowlist()

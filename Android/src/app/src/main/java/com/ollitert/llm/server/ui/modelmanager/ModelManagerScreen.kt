@@ -169,7 +169,8 @@ fun ModelManagerScreen(
           val isDownloaded = group.variants.any { downloadStatus[it.name]?.status == ModelDownloadStatusType.SUCCEEDED }
           when {
             isDownloaded -> 0
-            group.primary.pinned && showRecommendations && group.primary.incompatibilityReason == null -> 1
+            group.primary.pinned && showRecommendations && group.primary.incompatibilityReason == null &&
+              !group.primary.downloadRefused -> 1
             else -> 2
           }
         }.thenBy { it.primary.displayName.ifEmpty { it.primary.name } }

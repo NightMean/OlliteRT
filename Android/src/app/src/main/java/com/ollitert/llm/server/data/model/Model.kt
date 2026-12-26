@@ -241,6 +241,9 @@ data class Model(
   /** Non-null when the model is incompatible with this app version (e.g. "Requires app version 0.9.0"). */
   val incompatibilityReason: String? = null,
 
+  /** True when the app refuses the download link, because it uses http:// on the internet. */
+  val downloadRefused: Boolean = false,
+
   /** Previous model file versions from the allowlist, used to detect stale downloads. */
   val updatableModelFiles: List<ModelFile> = listOf(),
 

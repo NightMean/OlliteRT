@@ -16,6 +16,11 @@
 
 package com.ollitert.llm.server.data.allowlist
 
+import com.ollitert.llm.server.data.model.Model
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -34,6 +39,42 @@ internal fun requireOwnNetworkForHttp(url: URL) {
   if (!url.protocol.equals("http", ignoreCase = true)) return
   // Any of the addresses can be used for the connection, so all of them must be in the own network.
   if (!InetAddress.getAllByName(url.host).all { it.isInOwnNetwork() }) throw PublicHttpException()
+}
+
+/**
+ * Returns the [urls] that [requireOwnNetworkForHttp] refuses. A host name that cannot be looked up,
+ * for example without a connection, does not count as refused: the download checks it again.
+ */
+internal suspend fun findPublicHttpUrls(urls: Collection<String>): Set<String> = withContext(Dispatchers.IO) {
+  urls.filter { it.isHttp() }
+    .mapNotNull { url -> try { URL(url) to url } catch (_: IOException) { null } }
+    .groupBy({ (parsed, _) -> parsed.host }, { (_, url) -> url })
+    // One lookup can take seconds, so the lookups must not wait for each other.
+    .map { (_, urlsOfHost) -> async { if (isPublicHttp(URL(urlsOfHost.first()))) urlsOfHost else emptyList() } }
+    .awaitAll().flatten().toSet()
+}
+
+private fun isPublicHttp(url: URL): Boolean =
+  try {
+    requireOwnNetworkForHttp(url)
+    false
+  } catch (_: PublicHttpException) {
+    true
+  } catch (_: IOException) {
+    false
+  }
+
+private fun String.isHttp() = startsWith("http://", ignoreCase = true)
+
+internal suspend fun List<Model>.markRefusedDownloads(): List<Model> {
+  val refused = findPublicHttpUrls(map { it.url })
+  return if (refused.isEmpty()) this else map { it.copy(downloadRefused = it.url in refused) }
+}
+
+/** True when the app would refuse the download of every model in this list. */
+internal suspend fun ModelAllowlist.hasOnlyRefusedDownloads(): Boolean {
+  val urls = models.map { it.toModel().url }
+  return urls.isNotEmpty() && urls.all { it.isHttp() } && findPublicHttpUrls(urls).containsAll(urls)
 }
 
 internal fun InetAddress.isInOwnNetwork(): Boolean =
