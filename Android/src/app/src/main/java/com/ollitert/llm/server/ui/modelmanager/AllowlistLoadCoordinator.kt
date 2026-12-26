@@ -280,7 +280,7 @@ class AllowlistLoadCoordinator internal constructor(
       val repos = protoDataStoreRepository.readRepositories()
       val official = repos.find { it.isBuiltIn }
       if (official != null && official.url != GitHubConfig.ALLOWLIST_URL) {
-        protoDataStoreRepository.updateRepository(official.copy(url = GitHubConfig.ALLOWLIST_URL))
+        protoDataStoreRepository.changeRepository(official.id) { it.copy(url = GitHubConfig.ALLOWLIST_URL) }
       }
     } catch (e: Exception) {
       Log.w(TAG, "Failed to sync Official repo URL", e)

@@ -67,6 +67,9 @@ interface ProtoDataStoreRepository {
   suspend fun addRepository(repo: Repository)
   suspend fun seedRepositoryIfAbsent(repo: Repository)
   suspend fun updateRepository(repo: Repository)
+
+  /** Changes the stored entry, so that a change by the user in the meantime is kept. */
+  suspend fun changeRepository(id: String, change: (Repository) -> Repository)
   suspend fun toggleRepositoryEnabled(id: String, enabled: Boolean)
   suspend fun removeRepository(id: String)
   suspend fun resetRepositories()
@@ -294,6 +297,15 @@ internal class DefaultProtoDataStoreRepository(
       } else {
         settings
       }
+    }
+  }
+
+  override suspend fun changeRepository(id: String, change: (Repository) -> Repository) {
+    dataStore.updateData { settings ->
+      val index = settings.repositoriesList.indexOfFirst { it.id == id }
+      if (index < 0) return@updateData settings
+      val changed = change(Repository.fromProto(settings.repositoriesList[index]))
+      settings.toBuilder().setRepositories(index, changed.toProto()).build()
     }
   }
 

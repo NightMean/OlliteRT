@@ -116,7 +116,8 @@ class AllowlistRefreshWorker @AssistedInject constructor(
     val ignoredSet = ServerPrefs.getIgnoredModelUpdates(context)
     for (entry in ignoredSet) {
       val entryName = entry.substringBefore(":")
-      if (allUpdatableModels.none { it.name == entryName }) {
+      // Lists without a change are not in the result, so "not found" does not mean "up to date".
+      if (entryName in nonUpdatableDownloaded) {
         ServerPrefs.removeIgnoredModelUpdate(context, entry)
       }
     }

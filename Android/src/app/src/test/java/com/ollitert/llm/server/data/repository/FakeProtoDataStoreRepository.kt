@@ -43,6 +43,11 @@ class FakeProtoDataStoreRepository : ProtoDataStoreRepository {
     if (index >= 0) repos[index] = repo
   }
 
+  override suspend fun changeRepository(id: String, change: (Repository) -> Repository) {
+    val index = repos.indexOfFirst { it.id == id }
+    if (index >= 0) repos[index] = change(repos[index])
+  }
+
   override suspend fun toggleRepositoryEnabled(id: String, enabled: Boolean) {
     val index = repos.indexOfFirst { it.id == id }
     if (index >= 0) repos[index] = repos[index].copy(enabled = enabled)

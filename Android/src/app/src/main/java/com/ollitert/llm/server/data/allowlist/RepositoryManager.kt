@@ -216,7 +216,7 @@ class RepositoryManager @Inject constructor(
         if (allowlist.contentVersion <= minVersion) {
           Log.d(TAG, "Repo '${repo.id}': fetched v${allowlist.contentVersion} <= min v$minVersion — skipping")
           if (repo.lastError.isNotEmpty()) {
-            protoDataStoreRepository.updateRepository(repo.copy(lastRefreshMs = System.currentTimeMillis(), lastError = ""))
+            protoDataStoreRepository.changeRepository(repo.id) { it.copy(lastRefreshMs = System.currentTimeMillis(), lastError = "") }
           }
           continue
         }
@@ -227,13 +227,13 @@ class RepositoryManager @Inject constructor(
           failedIds.add(repo.id)
           continue
         }
-        protoDataStoreRepository.updateRepository(
-          repo.copy(
+        protoDataStoreRepository.changeRepository(repo.id) {
+          it.copy(
             contentVersion = allowlist.contentVersion,
             lastRefreshMs = System.currentTimeMillis(),
             lastError = "",
           )
-        )
+        }
         Log.d(TAG, "Repo '${repo.id}' refreshed: v${allowlist.contentVersion}")
         refreshed.add(RefreshedRepo(repo.id, allowlist))
       } catch (e: CancellationException) {
@@ -241,7 +241,7 @@ class RepositoryManager @Inject constructor(
       } catch (e: Exception) {
         Log.w(TAG, "Failed to refresh repo '${repo.id}'", e)
         failedIds.add(repo.id)
-        protoDataStoreRepository.updateRepository(repo.copy(lastError = e.message?.take(MAX_REPO_ERROR_LENGTH) ?: UNKNOWN_ERROR_FALLBACK))
+        protoDataStoreRepository.changeRepository(repo.id) { it.copy(lastError = e.message?.take(MAX_REPO_ERROR_LENGTH) ?: UNKNOWN_ERROR_FALLBACK) }
       }
     }
     RefreshResult(failedRepoIds = failedIds, refreshed = refreshed)
