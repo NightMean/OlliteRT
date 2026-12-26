@@ -186,7 +186,8 @@ internal class ModelScopeExploreViewModel internal constructor(
         if (debounce) delay(300)
         val result = withContext(io) { catalogForSite(before.site).search(before.query, before.sort, page) }
         _state.update {
-          val models = if (reset) result.models else (it.models + result.models).distinctBy { model -> model.id }
+          // The list uses the ID as its key, and a repeated key stops the app.
+          val models = (if (reset) result.models else it.models + result.models).distinctBy { model -> model.id }
           // Do not automatically request every remaining page if the provider repeats a page.
           val stalled = !reset && models.size == it.models.size && result.hasMore
           it.copy(models = models, page = page, hasMore = result.hasMore,
