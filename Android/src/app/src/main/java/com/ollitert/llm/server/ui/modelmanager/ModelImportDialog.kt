@@ -210,6 +210,7 @@ internal fun ModelImportSettingsDialog(
     if (fixedContextTokens != null) values[ConfigKeys.DEFAULT_MAX_TOKENS.id] = fixedContextTokens.toFloat()
   }
   val interactionSource = remember { MutableInteractionSource() }
+  val isNameEmpty = (values[ConfigKeys.NAME.id] as? String).isNullOrBlank()
 
   Dialog(onDismissRequest = onDismiss) {
     val focusManager = LocalFocusManager.current
@@ -327,6 +328,14 @@ internal fun ModelImportSettingsDialog(
           }
         }
 
+        if (isNameEmpty) {
+          Text(
+            stringResource(R.string.error_model_name_empty),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+          )
+        }
+
         // Button row.
         Row(
           modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -337,6 +346,7 @@ internal fun ModelImportSettingsDialog(
 
           // Import button
           Button(
+            enabled = !isNameEmpty,
             onClick = {
               val supportedAccelerators = safeConfigValue(
                 values, ConfigKeys.COMPATIBLE_ACCELERATORS, ValueType.STRING, SUPPORTED_ACCELERATORS[0].label
