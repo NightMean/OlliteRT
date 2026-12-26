@@ -167,7 +167,16 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JDK_VERSION }}
-          cache: gradle
+
+      # The signed build has its own cache and does not read the caches of the check jobs.
+      - name: Cache Gradle downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-downloads-release-${{ hashFiles('Android/src/**/*.gradle*', 'Android/src/gradle/**') }}
+          restore-keys: gradle-downloads-release-
 
       - name: Read SDK versions from build config
         id: sdk
@@ -177,17 +186,6 @@ jobs:
           echo "compile_sdk=$COMPILE_SDK" >> "$GITHUB_OUTPUT"
           echo "build_tools=$BUILD_TOOLS" >> "$GITHUB_OUTPUT"
           echo "SDK: platforms;android-${COMPILE_SDK} build-tools;${BUILD_TOOLS}"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK packages
-        env:
-          COMPILE_SDK: ${{ steps.sdk.outputs.compile_sdk }}
-          BUILD_TOOLS: ${{ steps.sdk.outputs.build_tools }}
-        run: |
-          sdkmanager --licenses < /dev/null > /dev/null || true
-          sdkmanager "platforms;android-${COMPILE_SDK}" "build-tools;${BUILD_TOOLS}" "platform-tools"
 
       - name: Decode release keystore
         env:
@@ -208,10 +206,16 @@ jobs:
           GRADLE_TASK: ${{ steps.tag.outputs.task }}
           APP_VERSION: ${{ steps.tag.outputs.version }}
           VERSION_CODE: ${{ github.run_number }}
+          BUILD_ONLY: ${{ github.event.inputs.build_only }}
         run: |
-          ./gradlew --no-daemon "$GRADLE_TASK" \
+          # Each push that changes the app already gets the full lint of stableDebug, so test builds skip
+          # the release lint. Real releases keep it.
+          EXTRA=()
+          if [ "$BUILD_ONLY" = "true" ]; then EXTRA+=(-PSKIP_RELEASE_LINT=true); fi
+          ./gradlew --no-daemon --no-build-cache "$GRADLE_TASK" \
             -PAPP_VERSION_NAME="$APP_VERSION" \
-            -PAPP_VERSION_CODE="$VERSION_CODE"
+            -PAPP_VERSION_CODE="$VERSION_CODE" \
+            "${EXTRA[@]}"
 
       - name: Rename APKs
         id: apks

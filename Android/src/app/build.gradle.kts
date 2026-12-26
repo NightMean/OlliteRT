@@ -179,6 +179,11 @@ android {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
+  lint {
+    // Test builds in CI pass -PSKIP_RELEASE_LINT=true. Each push that changes the app already gets the
+    // full lint of stableDebug, and real releases keep the release lint.
+    checkReleaseBuilds = findProperty("SKIP_RELEASE_LINT") != "true"
+  }
   buildFeatures {
     compose = true
     buildConfig = true
