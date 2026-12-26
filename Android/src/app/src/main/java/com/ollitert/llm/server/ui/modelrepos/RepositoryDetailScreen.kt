@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,11 +85,19 @@ fun RepositoryDetailScreen(
   var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
   var downloadingBlockModelNames by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
 
+  var isDeleting by remember { mutableStateOf(false) }
+
+  fun deleteAndClose() {
+    if (isDeleting) return
+    isDeleting = true
+    viewModel.deleteRepo(repoId) { onBackClick(true) }
+  }
+
   LaunchedEffect(repoId) {
     viewModel.loadRepoDetail(repoId)
   }
 
-  BackHandler { onBackClick(hasChanges) }
+  BackHandler { if (!isDeleting) onBackClick(hasChanges) }
 
   val repo = uiState.selectedRepo
 
@@ -317,9 +326,8 @@ fun RepositoryDetailScreen(
             for (name in downloadingBlockModelNames) {
               onCancelDownload(name)
             }
-            viewModel.deleteRepo(repo.id)
             downloadingBlockModelNames = emptyList()
-            onBackClick(true)
+            deleteAndClose()
           },
           colors = destructiveButtonColors(),
         ) {
@@ -343,9 +351,8 @@ fun RepositoryDetailScreen(
       confirmButton = {
         Button(
           onClick = {
-            viewModel.deleteRepo(repo.id)
             showDeleteDialog = false
-            onBackClick(true)
+            deleteAndClose()
           },
           colors = destructiveButtonColors(),
         ) {

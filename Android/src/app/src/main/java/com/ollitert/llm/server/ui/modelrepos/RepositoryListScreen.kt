@@ -305,7 +305,10 @@ fun RepositoryListScreen(
     AddRepositoryDialog(
       isAdding = uiState.isAdding,
       error = uiState.addDialogError,
-      onDismiss = { showAddUrlDialog = false },
+      onDismiss = {
+        showAddUrlDialog = false
+        viewModel.clearAddError()
+      },
       onAdd = { url ->
         viewModel.addRepository(url) { result ->
           when (result) {

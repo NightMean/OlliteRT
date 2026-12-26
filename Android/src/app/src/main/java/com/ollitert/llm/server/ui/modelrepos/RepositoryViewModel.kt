@@ -165,20 +165,26 @@ class RepositoryViewModel @Inject constructor(
     return downloadingModelRepoIds.filter { (_, ownerRepoId) -> ownerRepoId == repoId }.keys.toList()
   }
 
-  fun deleteRepo(id: String) {
-    viewModelScope.launch(ioDispatcher) {
-      try {
-        protoDataStoreRepository.removeRepository(id)
-        val dir = context.getExternalFilesDir(null)
-        if (dir != null) {
-          java.io.File(dir, repoCacheFilename(id)).delete()
+  /**
+   * Calls [onDone] when the source is removed. A caller that leaves its screen earlier shows a
+   * list that still has the source, and ends this view model before the change is stored.
+   */
+  fun deleteRepo(id: String, onDone: () -> Unit) {
+    viewModelScope.launch {
+      withContext(ioDispatcher) {
+        try {
+          protoDataStoreRepository.removeRepository(id)
+          val dir = context.getExternalFilesDir(null)
+          if (dir != null) {
+            java.io.File(dir, repoCacheFilename(id)).delete()
+          }
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.e(TAG, "Failed to delete repository '$id'", e)
         }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        Log.e(TAG, "Failed to delete repository '$id'", e)
       }
-      loadRepositories()
+      onDone()
     }
   }
 
@@ -234,6 +240,10 @@ class RepositoryViewModel @Inject constructor(
 
       _uiState.update { it.copy(isLoading = false, selectedRepo = enrichedRepo, detailModels = models) }
     }
+  }
+
+  fun clearAddError() {
+    _uiState.update { it.copy(addDialogError = null) }
   }
 
   fun addRepository(url: String, onResult: (AddRepoResult) -> Unit) {
