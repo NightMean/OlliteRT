@@ -94,9 +94,6 @@ internal class ChatCompletionsHandler(
     // Reasoning token budget override (Anthropic thinking.budget_tokens) applied
     // via the native thinking channel. Implies thinking enabled for this turn.
     thinkingBudgetTokens: Int? = null,
-    // OpenAI frequency/presence penalties, already gated and clamped by the caller.
-    frequencyPenalty: Double? = null,
-    presencePenalty: Double? = null,
   ): ChatCompletionExecution {
     val requestId = nextRequestId()
     validateNParam(req.n)?.let { (param, msg) ->
@@ -152,9 +149,8 @@ internal class ChatCompletionsHandler(
     val responseFormatSchema = req.response_format?.constrainedJsonSchema()
     // OpenAI penalties → native RepetitionPenaltyConfig. Honors the "ignore client
     // sampler params" setting; clamped to the OpenAI spec range [-2, 2].
-    val clientPenaltiesActive = !prefs.ignoreClientSamplerParams
-    val frequencyPenalty = req.frequency_penalty?.coerceIn(-2.0, 2.0)?.takeIf { clientPenaltiesActive && it != 0.0 }
-    val presencePenalty = req.presence_penalty?.coerceIn(-2.0, 2.0)?.takeIf { clientPenaltiesActive && it != 0.0 }
+    val frequencyPenalty = resolvePenalty(prefs, req.frequency_penalty)
+    val presencePenalty = resolvePenalty(prefs, req.presence_penalty)
     // Apply response_format JSON mode prompt injection
     val prompt = if (useSchemaInjection) {
       InferenceRunner.applyResponseFormat(SchemaInjectionBridge.buildLastUserInput(schemaConversationMessages), req.response_format)
@@ -200,9 +196,10 @@ internal class ChatCompletionsHandler(
     // tokens/sec stats.
     val includeUsage = req.stream_options?.include_usage == true ||
       ServerPrefs.isForceStreamUsage(context)
-    val effectiveMaxTokens = req.max_completion_tokens ?: req.max_tokens
+    val requestedMaxTokens = req.max_completion_tokens ?: req.max_tokens
+    val maxOutputTokens = resolveMaxOutputTokens(prefs, requestedMaxTokens)
 
-    val sampler = resolveSamplerOverrides(model, prefs, req.temperature, req.top_p, req.top_k, effectiveMaxTokens, req.seed, logId)
+    val sampler = resolveSamplerOverrides(model, prefs, req.temperature, req.top_p, req.top_k, requestedMaxTokens, req.seed, logId)
 
     val stopSeqs = req.stop.ifEmpty { null }
     // Stage the user turns now, but publish them only after inference and response
@@ -288,7 +285,7 @@ internal class ChatCompletionsHandler(
             thinkingBudgetTokens = thinkingBudgetTokens,
             frequencyPenalty = frequencyPenalty,
             presencePenalty = presencePenalty,
-            maxOutputToken = effectiveMaxTokens,
+            maxOutputToken = maxOutputTokens,
             requestModelId = requestedId,
             prepareConversation = prepareConversation,
             onConversationFinished = cachePublication::finish,
@@ -318,7 +315,7 @@ internal class ChatCompletionsHandler(
             thinkingBudgetTokens = thinkingBudgetTokens,
             frequencyPenalty = frequencyPenalty,
             presencePenalty = presencePenalty,
-            maxOutputToken = effectiveMaxTokens,
+            maxOutputToken = maxOutputTokens,
             prepareConversation = prepareConversation,
             onConversationFinished = cachePublication::finish,
             responseFormatSchema = responseFormatSchema,
@@ -327,7 +324,7 @@ internal class ChatCompletionsHandler(
       }
     } else {
       var schemaInjectionToolCalls: List<ToolCall> = emptyList()
-      val (rawText, llmError) = inferenceRunner.runLlm(
+      val result = inferenceRunner.runLlm(
         model = model,
         prompt = prompt,
         requestId = requestId,
@@ -348,15 +345,18 @@ internal class ChatCompletionsHandler(
         thinkingBudgetTokens = thinkingBudgetTokens,
         frequencyPenalty = frequencyPenalty,
         presencePenalty = presencePenalty,
-        maxOutputToken = effectiveMaxTokens,
+        maxOutputToken = maxOutputTokens,
         prepareConversation = prepareConversation,
         responseFormatSchema = responseFormatSchema,
       )
-      if (rawText == null) {
+      if (result.text == null) {
         cachePublication.finish(isConversationReusable = false)
-        return ChatCompletionExecution(handleBlockingInferenceError(llmError, logId, context))
+        return ChatCompletionExecution(handleBlockingInferenceError(result.error, logId, context))
       }
-      val (text, stopSequenceTriggered, matchedStopSequence) = InferenceRunner.applyStopSequences(rawText, stopSeqs)
+      val (answer, stopSequenceTriggered, matchedStopSequence) = InferenceRunner.applyStopSequences(result.text, stopSeqs)
+      val text = result.withThinking(answer)
+      // Anthropic clients do not send thinking back, also when the model wrote the tags into its answer.
+      val reusableText = if (endpoint == "/v1/messages") AnthropicConverter.splitThinkingAndText(text).second else text
       val completionStopSequence = matchedStopSequence.takeIf { stopSequenceTriggered }
 
       val promptTokens = estimateTokens(prompt)
@@ -364,9 +364,9 @@ internal class ChatCompletionsHandler(
       // Check if the model output contains tool call(s) — supports parallel calls
       if (hasTools) {
         val toolCalls = if (useSchemaInjection) {
-          schemaInjectionToolCalls.ifEmpty { ToolCallParser.parseAll(text, tools) }
+          schemaInjectionToolCalls.ifEmpty { ToolCallParser.parseAll(answer, tools) }
         } else {
-          ToolCallParser.parseAll(text, tools)
+          ToolCallParser.parseAll(answer, tools)
         }
         if (toolCalls.isNotEmpty()) {
           if (logId != null) RequestLogStore.update(logId) { it.copy(hasToolCalls = true) }
@@ -378,19 +378,15 @@ internal class ChatCompletionsHandler(
           captureResponse(responseJson)
           cachePublication.finish(
             isConversationReusable = !stopSequenceTriggered,
-            assistantText = if (endpoint == "/v1/messages") {
-              AnthropicConverter.splitThinkingAndText(text).second
-            } else {
-              text
-            },
+            assistantText = reusableText,
           )
           return ChatCompletionExecution(httpOkJson(responseJson), completionStopSequence)
         }
       }
 
       val completionTokens = estimateTokens(text)
-      val effectiveMax = (sampler ?: model.configValues).maxTokensInt()
-      val finishReason = FinishReason.infer(completionTokens, effectiveMax)
+      val finishReason =
+        if (stopSequenceTriggered) FinishReason.STOP else result.finishReason(answer, maxOutputTokens, model)
       val timings = PayloadBuilders.buildTimings(promptTokens, completionTokens)
       val responseJson = json.encodeToString(
         PayloadBuilders.chatResponseWithText(
@@ -404,11 +400,7 @@ internal class ChatCompletionsHandler(
       captureResponse(responseJson)
       cachePublication.finish(
         isConversationReusable = !stopSequenceTriggered,
-        assistantText = if (endpoint == "/v1/messages") {
-          AnthropicConverter.splitThinkingAndText(text).second
-        } else {
-          text
-        },
+        assistantText = reusableText,
       )
       ChatCompletionExecution(httpOkJson(responseJson), completionStopSequence)
     }

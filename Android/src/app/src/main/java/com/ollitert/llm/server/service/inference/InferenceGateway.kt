@@ -39,6 +39,8 @@ data class InferenceResult(
   val error: String?,
   val totalMs: Long,
   val ttfbMs: Long,
+  /** Text and thinking pieces from the runtime. Normally one piece is one token. */
+  val generatedChunks: Int = 0,
 )
 
 typealias InferenceFn = (
@@ -378,6 +380,7 @@ object InferenceGateway {
     val thinkingSb = StringBuilder()
     val startMs = elapsedMs()
     var firstTokenMs: Long? = null
+    var generatedChunks = 0
     val runtimeOwner = Any()
     if (!runtimeHealth.tryAdmit(runtimeOwner)) {
       return InferenceResult(
@@ -409,6 +412,7 @@ object InferenceGateway {
               runInference(
                 prompt,
                 { partial, done, thought ->
+                  if (partial.isNotEmpty() || !thought.isNullOrEmpty()) generatedChunks++
                   if (partial.isNotEmpty()) {
                     if (firstTokenMs == null) {
                       firstTokenMs = elapsedMs() - startMs
@@ -499,6 +503,7 @@ object InferenceGateway {
       error = finalError,
       totalMs = totalMs,
       ttfbMs = firstTokenMs ?: -1,
+      generatedChunks = generatedChunks,
     )
   }
 

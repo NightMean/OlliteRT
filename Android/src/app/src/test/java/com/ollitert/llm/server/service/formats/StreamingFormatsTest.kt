@@ -30,7 +30,7 @@ import java.io.StringWriter
 
 class StreamingFormatsTest {
 
-  private val json = Json { ignoreUnknownKeys = true }
+  private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
   private fun createWriter(): Pair<StringWriter, KtorSseWriterImpl> {
     val sw = StringWriter()
@@ -84,7 +84,7 @@ class StreamingFormatsTest {
       completionTokens = 5,
       ttfbMs = 100L,
       totalLatencyMs = 250L,
-      maxTokens = 100,
+      reachedMaxTokens = false,
     )
 
     assertTrue(toolCalls.isEmpty())
@@ -93,6 +93,28 @@ class StreamingFormatsTest {
     assertTrue(output.contains("\"prompt_tokens\":10"))
     assertTrue(output.contains("\"completion_tokens\":5"))
     assertTrue(output.contains("data: [DONE]"))
+  }
+
+  @Test
+  fun everyFormatTellsClientAndLogThatTheAnswerWasCut() = runBlocking {
+    val formats = mapOf(
+      "\"finish_reason\":\"length\"" to listOf(
+        ChatCompletionsFormat("m", 1L, stopSequences = null, tools = null, json = json, includeUsage = false),
+        CompletionsFormat("m", 1L, stopSequences = null, json = json, includeUsage = false),
+      ),
+      "\"status\":\"incomplete\"" to listOf(ResponsesApiFormat("m", 1L, json = json, tools = null)),
+      "\"stop_reason\":\"max_tokens\"" to listOf(
+        AnthropicMessagesFormat("m", "m", stopSequences = null, tools = null, hasSchemaInjection = false),
+      ),
+    )
+    for ((marker, group) in formats) for (format in group) {
+      val (sw, writer) = createWriter()
+      format.emitHeader(writer)
+      format.emitCompletion(writer, "cut", "", 1, 1, 1L, 2L, reachedMaxTokens = true)
+      assertTrue("${format.sourceTag}: $sw", sw.toString().contains(marker))
+      val log = format.buildLogResponseJson("cut", 1, 1, 1, 1L, 2L, emptyList(), reachedMaxTokens = true)
+      assertTrue("${format.sourceTag} log: $log", log.contains(marker))
+    }
   }
 
   @Test
@@ -133,7 +155,7 @@ class StreamingFormatsTest {
       completionTokens = 2,
       ttfbMs = 50L,
       totalLatencyMs = 120L,
-      maxTokens = 50,
+      reachedMaxTokens = false,
     )
 
     val output = sw.toString()
@@ -165,7 +187,7 @@ class StreamingFormatsTest {
       completionTokens = 3,
       ttfbMs = 40L,
       totalLatencyMs = 90L,
-      maxTokens = 50,
+      reachedMaxTokens = false,
     )
 
     val output = sw.toString()

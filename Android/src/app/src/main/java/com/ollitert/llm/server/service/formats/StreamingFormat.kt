@@ -58,7 +58,7 @@ internal sealed interface StreamingFormat {
     completionTokens: Int,
     ttfbMs: Long,
     totalLatencyMs: Long,
-    maxTokens: Int?,
+    reachedMaxTokens: Boolean,
     nativeToolCalls: List<ToolCall> = emptyList(),
     // Whether the streaming truncator matched a configured stop string.
     // OAI-shape formats ignore this and continue to derive finish_reason from token counts.
@@ -75,6 +75,7 @@ internal sealed interface StreamingFormat {
     ttfbMs: Long,
     totalLatencyMs: Long,
     parsedToolCalls: List<ToolCall>,
+    reachedMaxTokens: Boolean,
   ): String
   fun buildLogEventSuffix(parsedToolCalls: List<ToolCall>): String
 

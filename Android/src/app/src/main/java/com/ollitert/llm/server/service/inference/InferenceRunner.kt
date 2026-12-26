@@ -65,6 +65,22 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
+ * Result of a blocking run. [text] is null when the run failed, and [error] tells why.
+ * [thinking] stays apart from the answer so that stop sequences and tool-call parsing
+ * see only the answer.
+ */
+internal data class LlmRunResult(
+  val text: String?,
+  val error: String?,
+  val thinking: String? = null,
+  val generatedChunks: Int = 0,
+) {
+  /** Adds the thinking in front of [answer] in the format that OpenAI-style clients get. */
+  fun withThinking(answer: String): String =
+    if (thinking.isNullOrEmpty()) answer else "<think>$thinking</think>$answer"
+}
+
+/**
  * Executes LLM inference (blocking and streaming) against a loaded model.
  * Handles model re-initialization for vision/audio, token counting, timeout,
  * tool call detection, stop sequences, and performance metrics recording.
@@ -115,8 +131,7 @@ class InferenceRunner(
   // ── Blocking inference ───────────────────────────────────────────────────
 
   /**
-   * Run a single blocking inference pass. Returns (output, error) — one is always null.
-   * Output includes thinking content wrapped in `<think>` tags if the model produced it.
+   * Run a single blocking inference pass.
    *
    * Called by endpoint handlers for non-streaming /generate, /v1/chat/completions,
    * /v1/completions, and /v1/responses.
@@ -154,8 +169,9 @@ class InferenceRunner(
     thinkingBudgetTokens: Int? = null,
     frequencyPenalty: Double? = null,
     presencePenalty: Double? = null,
-    maxOutputToken: Int? = null,
-  ): Pair<String?, String?> {
+    // No default: a caller that forgets the limit must not compile.
+    maxOutputToken: Int?,
+  ): LlmRunResult {
     // Track input tokens (rough estimate: ~4 chars per token)
     ServerMetrics.addTokensIn(estimateTokensLong(prompt))
     // Track request modality
@@ -242,7 +258,7 @@ class InferenceRunner(
     return if (result.error != null) {
       // Error counting is done by the caller after classifying the error via enrichLlmError()
       logEvent("request_error id=$requestId endpoint=$endpoint error=${result.error} totalMs=${result.totalMs} ttfbMs=${result.ttfbMs} outputChars=${result.output?.length ?: 0}")
-      null to result.error
+      LlmRunResult(text = null, error = result.error)
     } else {
       val outputLen = result.output?.length ?: 0
       // Rough token estimate: ~4 chars per token
@@ -257,13 +273,7 @@ class InferenceRunner(
       }
       emitDebugInferenceLog(inputTokens, outputTokens, result.ttfbMs, result.totalMs - result.ttfbMs, result.totalMs, model.name, prefs)
       logEvent("request_done id=$requestId endpoint=$endpoint totalMs=${result.totalMs} ttfbMs=${result.ttfbMs} outputChars=$outputLen")
-      // Prepend thinking content wrapped in <think> tags if present
-      val output = if (!result.thinking.isNullOrEmpty()) {
-        "<think>${result.thinking}</think>${result.output.orEmpty()}"
-      } else {
-        result.output
-      }
-      output to null
+      LlmRunResult(result.output.orEmpty(), error = null, result.thinking, result.generatedChunks)
     }
   }
 
@@ -287,10 +297,11 @@ class InferenceRunner(
     prefs: RequestPrefsSnapshot? = null,
     schemaInjectionProviders: List<com.google.ai.edge.litertlm.ToolProvider> = emptyList(),
     schemaInjectionMessages: List<com.google.ai.edge.litertlm.Message> = emptyList(),
+    maxOutputToken: Int?,
   ): HttpResponse {
     val now = BridgeUtils.epochSeconds()
     val format = ResponsesApiFormat(model.name, now, json, tools, hasSchemaInjection = schemaInjectionProviders.isNotEmpty())
-    return streamInference(model, prompt, requestId, endpoint, format, timeoutSeconds, images, audioClips, logId, configSnapshot, prefs, schemaInjectionProviders, schemaInjectionMessages)
+    return streamInference(model, prompt, requestId, endpoint, format, timeoutSeconds, images, audioClips, logId, configSnapshot, prefs, schemaInjectionProviders, schemaInjectionMessages, maxOutputToken = maxOutputToken)
   }
 
   // ── Streaming inference: /v1/chat/completions ────────────────────────────
@@ -323,7 +334,7 @@ class InferenceRunner(
     thinkingBudgetTokens: Int? = null,
     frequencyPenalty: Double? = null,
     presencePenalty: Double? = null,
-    maxOutputToken: Int? = null,
+    maxOutputToken: Int?,
   ): HttpResponse {
     val now = BridgeUtils.epochSeconds()
     val format = ChatCompletionsFormat(model.name, now, stopSequences, tools, json, includeUsage, hasSchemaInjection = schemaInjectionProviders.isNotEmpty())
@@ -344,10 +355,13 @@ class InferenceRunner(
     configSnapshot: Map<String, Any>? = null,
     json: Json,
     prefs: RequestPrefsSnapshot? = null,
+    frequencyPenalty: Double? = null,
+    presencePenalty: Double? = null,
+    maxOutputToken: Int?,
   ): HttpResponse {
     val now = BridgeUtils.epochSeconds()
     val format = CompletionsFormat(model.name, now, stopSequences, json, includeUsage)
-    return streamInference(model, prompt, requestId, endpoint, format, timeoutSeconds, emptyList(), emptyList(), logId, configSnapshot, prefs)
+    return streamInference(model, prompt, requestId, endpoint, format, timeoutSeconds, emptyList(), emptyList(), logId, configSnapshot, prefs, frequencyPenalty = frequencyPenalty, presencePenalty = presencePenalty, maxOutputToken = maxOutputToken)
   }
 
   // ── Streaming inference: /v1/messages (Anthropic) ───────────────────────
@@ -377,7 +391,7 @@ class InferenceRunner(
     thinkingBudgetTokens: Int? = null,
     frequencyPenalty: Double? = null,
     presencePenalty: Double? = null,
-    maxOutputToken: Int? = null,
+    maxOutputToken: Int?,
   ): HttpResponse {
     val format = AnthropicMessagesFormat(
       modelName = model.name,
@@ -428,7 +442,7 @@ class InferenceRunner(
     thinkingBudgetTokens: Int? = null,
     frequencyPenalty: Double? = null,
     presencePenalty: Double? = null,
-    maxOutputToken: Int? = null,
+    maxOutputToken: Int?,
   ): HttpResponse = streamingCoordinator.streamInference(
     model = model,
     prompt = prompt,
@@ -450,6 +464,10 @@ class InferenceRunner(
     prepareConversation = prepareConversation,
     onConversationFinished = onConversationFinished,
     responseFormatSchema = responseFormatSchema,
+    thinkingBudgetTokens = thinkingBudgetTokens,
+    frequencyPenalty = frequencyPenalty,
+    presencePenalty = presencePenalty,
+    maxOutputToken = maxOutputToken,
   )
 
   // ── Cancellation helper ──────────────────────────────────────────────────
@@ -462,7 +480,7 @@ class InferenceRunner(
     prefs: RequestPrefsSnapshot?,
     logSuffix: String,
     returnMessage: String,
-  ): Pair<String?, String> = InferenceWarmupHelper.handleCancellation(
+  ): LlmRunResult = InferenceWarmupHelper.handleCancellation(
     context = context,
     result = result,
     logId = logId,
@@ -484,7 +502,7 @@ class InferenceRunner(
   @WorkerThread
   fun warmUpModel(model: Model) {
     InferenceWarmupHelper.warmUpModel(context, model) { m, p, reqId, ep, timeout, eagerVision ->
-      runLlm(m, p, reqId, ep, timeoutSeconds = timeout, eagerVisionInit = eagerVision)
+      runLlm(m, p, reqId, ep, timeoutSeconds = timeout, eagerVisionInit = eagerVision, maxOutputToken = null)
     }
   }
 

@@ -19,6 +19,7 @@ package com.ollitert.llm.server.service.http
 import com.ollitert.llm.server.common.ErrorSuggestions
 import com.ollitert.llm.server.common.ServerMetrics
 import android.content.Context
+import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.model.ErrorKind
 import com.ollitert.llm.server.data.model.LogLevel
@@ -36,6 +37,7 @@ import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
 import com.ollitert.llm.server.data.model.maxContextTokens
 import com.ollitert.llm.server.service.inference.InferenceRunner
+import com.ollitert.llm.server.service.inference.LlmRunResult
 import com.ollitert.llm.server.service.inference.PromptCompactor
 import com.ollitert.llm.server.service.inference.estimateTokens
 import com.ollitert.llm.server.service.inference.estimateTokensLong
@@ -82,14 +84,13 @@ internal fun resolveSamplerOverrides(
   val effectiveTemp = temperature.takeUnless { ignore }
   val effectiveTopP = topP.takeUnless { ignore }
   val effectiveTopK = topK.takeUnless { ignore }
-  val effectiveMaxTokens = maxTokens.takeUnless { ignore }
   // The app setting is an intentional server-wide override; blank preserves the client seed.
   val effectiveSeed = prefs.defaultSeed ?: seed.takeUnless { ignore }
   if (ignore && logId != null) {
     val ignored = describeClientSamplerParams(temperature, topP, topK, maxTokens, seed)
     if (ignored != null) RequestLogStore.update(logId) { it.copy(ignoredClientParams = ignored) }
   }
-  return buildPerRequestConfig(model, effectiveTemp, effectiveTopP, effectiveTopK, effectiveMaxTokens, effectiveSeed)
+  return buildPerRequestConfig(model, effectiveTemp, effectiveTopP, effectiveTopK, effectiveSeed)
 }
 
 internal fun describeClientSamplerParams(
@@ -118,22 +119,48 @@ internal fun buildPerRequestConfig(
   temperature: Double? = null,
   topP: Double? = null,
   topK: Int? = null,
-  maxTokens: Int? = null,
   seed: Int? = null,
 ): Map<String, Any>? {
-  if (temperature == null && topP == null && topK == null && maxTokens == null && seed == null) return null
+  if (temperature == null && topP == null && topK == null && seed == null) return null
   val overridden = model.configValues.toMutableMap()
   temperature?.let { overridden[ConfigKeys.TEMPERATURE.id] = clampTemperature(it) }
   topP?.let { overridden[ConfigKeys.TOPP.id] = clampTopP(it) }
   topK?.let { overridden[ConfigKeys.TOPK.id] = clampTopK(it) }
   seed?.let { overridden[SAMPLER_SEED_CONFIG_KEY] = it }
-  maxTokens?.let {
-    val clamped = clampMaxTokens(it)
-    val engineMax = model.maxContextTokens
-    overridden[ConfigKeys.MAX_TOKENS.id] = if (engineMax != null) clamped.coerceAtMost(engineMax) else clamped
-  }
   return overridden.toMap()
 }
+
+/**
+ * The client's output limit for the runtime. The model's own Max Tokens setting is the
+ * context size and must not change per request. Null, zero and negative values mean no limit.
+ */
+internal fun resolveMaxOutputTokens(prefs: RequestPrefsSnapshot, requested: Int?): Int? =
+  requested?.takeIf { it > 0 && !prefs.ignoreClientSamplerParams }
+
+/** The limit that ends a response first: the client's output limit or the context size. */
+internal fun effectiveOutputLimit(maxOutputTokens: Int?, maxContextTokens: Int?): Int? =
+  listOfNotNull(maxOutputTokens, maxContextTokens).minOrNull()
+
+/**
+ * Tokens to compare with the output limit. The runtime sends one piece per token, which is
+ * exact, but with speculative decoding a piece can have several tokens. [estimatedTokens]
+ * must include the thinking, because the limit applies to it also.
+ */
+internal fun countForLimit(model: Model, estimatedTokens: Int, generatedChunks: Int): Int =
+  if (model.isSpeculativeDecodingEnabled) maxOf(estimatedTokens, generatedChunks) else generatedChunks
+
+/** Finish reason for a blocking response. [answer] is the text after stop sequences. */
+internal fun LlmRunResult.finishReason(answer: String, maxOutputTokens: Int?, model: Model): String =
+  FinishReason.of(
+    FinishReason.reachedLimit(
+      countForLimit(model, estimateTokens(answer) + estimateTokens(thinking.orEmpty()), generatedChunks),
+      effectiveOutputLimit(maxOutputTokens, model.maxContextTokens),
+    ),
+  )
+
+/** Clamps an OpenAI penalty to its range. Null when it has no effect or the user ignores client values. */
+internal fun resolvePenalty(prefs: RequestPrefsSnapshot, requested: Double?): Double? =
+  requested?.takeUnless { prefs.ignoreClientSamplerParams }?.coerceIn(-2.0, 2.0)?.takeIf { it != 0.0 }
 
 internal fun recordContextUtilization(logId: String?, prompt: String, maxContext: Int?) {
   if (logId == null) return

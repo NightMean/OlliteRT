@@ -182,6 +182,7 @@ internal class ConversationDispatchSession(
    */
   private val sdkThinkingConfig: com.google.ai.edge.litertlm.ThinkingConfig?
     get() = when {
+      !model.llmSupportThinking -> null
       thinkingBudgetTokens != null ->
         com.google.ai.edge.litertlm.ThinkingConfig(enableThinking = true, thinkingTokenBudget = thinkingBudgetTokens)
       enableThinking -> model.configValues.thinkingBudgetTokens()?.takeIf { it > 0 }

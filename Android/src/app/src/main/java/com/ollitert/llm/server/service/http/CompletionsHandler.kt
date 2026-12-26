@@ -102,6 +102,9 @@ internal class CompletionsHandler(
       seed = req.seed,
       logId = logId,
     )
+    val maxOutputTokens = resolveMaxOutputTokens(prefs, req.max_tokens)
+    val frequencyPenalty = resolvePenalty(prefs, req.frequency_penalty)
+    val presencePenalty = resolvePenalty(prefs, req.presence_penalty)
     val includeUsage = req.stream_options?.include_usage == true ||
       ServerPrefs.isForceStreamUsage(context)
     val stopSeqs = stopSequences?.ifEmpty { null }
@@ -119,9 +122,12 @@ internal class CompletionsHandler(
         configSnapshot = sampler,
         json = json,
         prefs = prefs,
+        frequencyPenalty = frequencyPenalty,
+        presencePenalty = presencePenalty,
+        maxOutputToken = maxOutputTokens,
       )
     } else {
-      val (rawText, llmError) = inferenceRunner.runLlm(
+      val result = inferenceRunner.runLlm(
         model = model,
         prompt = prompt,
         requestId = requestId,
@@ -130,14 +136,18 @@ internal class CompletionsHandler(
         logId = logId,
         configSnapshot = sampler,
         prefs = prefs,
+        frequencyPenalty = frequencyPenalty,
+        presencePenalty = presencePenalty,
+        maxOutputToken = maxOutputTokens,
       )
-      if (rawText == null) return handleBlockingInferenceError(llmError, logId, context)
+      if (result.text == null) return handleBlockingInferenceError(result.error, logId, context)
 
-      val (text, _) = InferenceRunner.applyStopSequences(rawText, stopSeqs)
+      val (answer, stopSequenceTriggered) = InferenceRunner.applyStopSequences(result.text, stopSeqs)
+      val text = result.withThinking(answer)
       val promptTokens = estimateTokens(prompt)
       val completionTokens = estimateTokens(text)
-      val effectiveMaxCompl = (sampler ?: model.configValues).maxTokensInt()
-      val finishReasonCompl = FinishReason.infer(completionTokens, effectiveMaxCompl)
+      val finishReasonCompl =
+        if (stopSequenceTriggered) FinishReason.STOP else result.finishReason(answer, maxOutputTokens, model)
       val timings = PayloadBuilders.buildTimings(promptTokens, completionTokens)
       val responseJson = json.encodeToString(
         CompletionResponse(

@@ -118,8 +118,8 @@ class AnthropicEndpointHandlers(
    * implies enabled thinking for this turn; null keeps model-default behavior.
    */
   private fun resolveThinkingBudget(config: AnthropicThinkingConfig?): Int? {
-    if (config?.budget_tokens == null) return null
-    return config.budget_tokens.takeIf { it > 0 }
+    if (config == null || config.type == "disabled") return null
+    return config.budget_tokens?.takeIf { it > 0 }
   }
 
   /**

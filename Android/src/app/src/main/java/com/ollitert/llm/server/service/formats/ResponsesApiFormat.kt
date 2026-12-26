@@ -71,7 +71,7 @@ internal class ResponsesApiFormat(
     completionTokens: Int,
     ttfbMs: Long,
     totalLatencyMs: Long,
-    maxTokens: Int?,
+    reachedMaxTokens: Boolean,
     nativeToolCalls: List<ToolCall>,
     stopSequenceTriggered: Boolean,
     matchedStopSequence: String?,
@@ -99,7 +99,7 @@ internal class ResponsesApiFormat(
       val esc = BridgeUtils.escapeSseText(combinedText)
       writer.emit(ResponseRenderer.buildStreamingFooter(
         modelName, respId, msgId, now, esc,
-        inputTokens = promptTokens, outputTokens = completionTokens))
+        inputTokens = promptTokens, outputTokens = completionTokens, reachedMaxTokens = reachedMaxTokens))
     }
     writer.finish()
     return parsedToolCalls
@@ -112,11 +112,12 @@ internal class ResponsesApiFormat(
     ttfbMs: Long,
     totalLatencyMs: Long,
     parsedToolCalls: List<ToolCall>,
+    reachedMaxTokens: Boolean,
   ): String {
     return if (parsedToolCalls.isNotEmpty()) {
       json.encodeToString(PayloadBuilders.responsesResponseWithToolCalls(modelName, parsedToolCalls, promptLen = promptLen))
     } else {
-      json.encodeToString(PayloadBuilders.responsesResponseWithText(modelName, combinedText, promptLen = promptLen))
+      json.encodeToString(PayloadBuilders.responsesResponseWithText(modelName, combinedText, promptLen = promptLen, reachedMaxTokens = reachedMaxTokens))
     }
   }
   override fun buildLogEventSuffix(parsedToolCalls: List<ToolCall>): String {

@@ -209,7 +209,8 @@ class AudioTranscriptionHandlerTest {
       logId = any(),
       configSnapshot = any(),
       prefs = any(),
-    ) } returns ("Hello world" to null)
+      maxOutputToken = any(),
+    ) } returns LlmRunResult("Hello world", null)
 
     val result = handler.handle(
       fileBytes = wavBytes,
@@ -240,7 +241,8 @@ class AudioTranscriptionHandlerTest {
       logId = any(),
       configSnapshot = any(),
       prefs = any(),
-    ) } returns ("<think>internal reasoning</think>Actual output" to null)
+      maxOutputToken = any(),
+    ) } returns LlmRunResult("<think>internal reasoning</think>Actual output", null)
 
     val result = handler.handle(
       fileBytes = wavBytes,
@@ -272,7 +274,8 @@ class AudioTranscriptionHandlerTest {
       logId = any(),
       configSnapshot = any(),
       prefs = any(),
-    ) } returns ("Plain text output" to null)
+      maxOutputToken = any(),
+    ) } returns LlmRunResult("Plain text output", null)
 
     val result = handler.handle(
       fileBytes = wavBytes,
@@ -308,7 +311,8 @@ class AudioTranscriptionHandlerTest {
       logId = any(),
       configSnapshot = any(),
       prefs = any(),
-    ) } returns (null to "timeout")
+      maxOutputToken = any(),
+    ) } returns LlmRunResult(null, "timeout")
 
     val result = handler.handle(
       fileBytes = wavBytes,

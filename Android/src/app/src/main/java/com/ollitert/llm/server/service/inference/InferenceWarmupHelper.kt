@@ -40,7 +40,7 @@ internal object InferenceWarmupHelper {
   fun warmUpModel(
     context: Context,
     model: Model,
-    runLlm: suspend (model: Model, prompt: String, requestId: String, endpoint: String, timeoutSeconds: Long, eagerVisionInit: Boolean) -> Pair<String?, String?>,
+    runLlm: suspend (model: Model, prompt: String, requestId: String, endpoint: String, timeoutSeconds: Long, eagerVisionInit: Boolean) -> LlmRunResult,
   ) {
     val startMs = SystemClock.elapsedRealtime()
     val eagerVision = ServerPrefs.isEagerVisionInit(context)
@@ -79,7 +79,7 @@ internal object InferenceWarmupHelper {
     logSuffix: String,
     returnMessage: String,
     logEvent: (String) -> Unit,
-  ): Pair<String?, String> {
+  ): LlmRunResult {
     val keepPartial = prefs?.keepPartialResponse ?: ServerPrefs.isKeepPartialResponse(context)
     val partial = if (keepPartial && !result.output.isNullOrEmpty()) result.output else null
     if (logId != null) {
@@ -94,6 +94,6 @@ internal object InferenceWarmupHelper {
       }
     }
     logEvent("request_cancelled id=$requestId endpoint=$endpoint streaming=false $logSuffix outputChars=${result.output?.length ?: 0}")
-    return null to returnMessage
+    return LlmRunResult(text = null, error = returnMessage)
   }
 }

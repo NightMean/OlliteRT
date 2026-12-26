@@ -70,7 +70,7 @@ internal class ChatCompletionsFormat(
     completionTokens: Int,
     ttfbMs: Long,
     totalLatencyMs: Long,
-    maxTokens: Int?,
+    reachedMaxTokens: Boolean,
     nativeToolCalls: List<ToolCall>,
     stopSequenceTriggered: Boolean,
     matchedStopSequence: String?,
@@ -90,7 +90,7 @@ internal class ChatCompletionsFormat(
           writer.emit(ResponseRenderer.buildChatStreamDeltaChunk(chatId, modelName, now, fullText))
         }
       }
-      val finishReason = FinishReason.infer(completionTokens, maxTokens)
+      val finishReason = FinishReason.of(reachedMaxTokens)
       writer.emit(ResponseRenderer.buildChatStreamFinalChunk(chatId, modelName, now, finishReason))
     }
     if (includeUsage) {
@@ -110,12 +110,13 @@ internal class ChatCompletionsFormat(
     ttfbMs: Long,
     totalLatencyMs: Long,
     parsedToolCalls: List<ToolCall>,
+    reachedMaxTokens: Boolean,
   ): String {
     val timings = PayloadBuilders.buildTimingsFromValues(promptTokens, completionTokens, ttfbMs, totalLatencyMs)
     return if (parsedToolCalls.isNotEmpty()) {
       json.encodeToString(PayloadBuilders.chatResponseWithToolCalls(modelName, parsedToolCalls, promptLen = promptLen, timings = timings))
     } else {
-      json.encodeToString(PayloadBuilders.chatResponseWithText(modelName, combinedText, promptLen = promptLen, timings = timings))
+      json.encodeToString(PayloadBuilders.chatResponseWithText(modelName, combinedText, promptLen = promptLen, timings = timings, finishReason = FinishReason.of(reachedMaxTokens)))
     }
   }
   override fun buildLogEventSuffix(parsedToolCalls: List<ToolCall>): String {

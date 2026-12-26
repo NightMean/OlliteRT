@@ -227,7 +227,7 @@ internal class AnthropicMessagesFormat(
     completionTokens: Int,
     ttfbMs: Long,
     totalLatencyMs: Long,
-    maxTokens: Int?,
+    reachedMaxTokens: Boolean,
     nativeToolCalls: List<ToolCall>,
     stopSequenceTriggered: Boolean,
     matchedStopSequence: String?,
@@ -292,7 +292,7 @@ internal class AnthropicMessagesFormat(
     val stopReason = when {
       stopSequenceTriggered -> "stop_sequence"
       parsedToolCalls.isNotEmpty() -> "tool_use"
-      FinishReason.infer(completionTokens, maxTokens) == FinishReason.LENGTH -> "max_tokens"
+      reachedMaxTokens -> "max_tokens"
       else -> "end_turn"
     }
     val stopSequenceField = if (stopReason == "stop_sequence" && matchedStopSequence != null) {
@@ -317,6 +317,7 @@ internal class AnthropicMessagesFormat(
     ttfbMs: Long,
     totalLatencyMs: Long,
     parsedToolCalls: List<ToolCall>,
+    reachedMaxTokens: Boolean,
   ): String {
     // Logs render the Anthropic-shaped response shell so the Logs tab shows a
     // coherent body. The matched stop sequence is unknown here (the streaming
@@ -349,6 +350,7 @@ internal class AnthropicMessagesFormat(
 
     val stopReason = when {
       parsedToolCalls.isNotEmpty() -> "tool_use"
+      reachedMaxTokens -> "max_tokens"
       else -> "end_turn"
     }
     return """{"id":"$msgId","type":"message","role":"assistant","model":"${BridgeUtils.escapeSseText(requestModelId)}","content":[$contentBuilder],"stop_reason":"$stopReason","stop_sequence":null,"usage":{"input_tokens":$promptTokens,"output_tokens":$completionTokens}}"""

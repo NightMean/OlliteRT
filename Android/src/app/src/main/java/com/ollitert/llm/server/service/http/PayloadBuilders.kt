@@ -395,9 +395,13 @@ object PayloadBuilders {
     )
   }
 
-  fun responsesResponseWithText(modelName: String, text: String, promptLen: Int = 0) = ResponsesResponse(
+  fun responsesResponseWithText(modelName: String, text: String, promptLen: Int = 0, reachedMaxTokens: Boolean = false) = ResponsesResponse(
     id = BridgeUtils.generateResponseId(), created = BridgeUtils.epochSeconds(), model = modelName,
-    output = listOf(RespMessage(content = listOf(RespContent(text = text)))),
+    status = if (reachedMaxTokens) "incomplete" else "completed",
+    incompleteDetails = if (reachedMaxTokens) IncompleteDetails("max_output_tokens") else null,
+    output = listOf(
+      RespMessage(content = listOf(RespContent(text = text)), status = if (reachedMaxTokens) "incomplete" else "completed"),
+    ),
     usage = ResponsesUsage(
       input_tokens = estimateTokensByLength(promptLen),
       output_tokens = estimateTokens(text),

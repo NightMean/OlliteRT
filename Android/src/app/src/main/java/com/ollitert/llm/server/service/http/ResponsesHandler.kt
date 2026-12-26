@@ -91,6 +91,8 @@ internal class ResponsesHandler(
 
     val sampler = resolveSamplerOverrides(model, prefs, req.temperature, req.top_p, req.top_k, req.max_output_tokens, req.seed, logId)
 
+    val maxOutputTokens = resolveMaxOutputTokens(prefs, req.max_output_tokens)
+
     return if (req.stream == true) {
       inferenceRunner.streamLlm(
         model = model,
@@ -104,10 +106,11 @@ internal class ResponsesHandler(
         tools = if (hasTools) tools else null,
         prefs = prefs,
         schemaInjectionProviders = schemaInjectionProvidersResp,
+        maxOutputToken = maxOutputTokens,
       )
     } else {
       var schemaInjectionToolCallsResp: List<ToolCall> = emptyList()
-      val (text, llmError) = inferenceRunner.runLlm(
+      val result = inferenceRunner.runLlm(
         model = model,
         prompt = prompt,
         requestId = requestId,
@@ -120,15 +123,17 @@ internal class ResponsesHandler(
         onNativeToolCalls = if (useSchemaInjectionResp) {
           { calls -> schemaInjectionToolCallsResp = calls }
         } else null,
+        maxOutputToken = maxOutputTokens,
       )
-      if (text == null) return handleBlockingInferenceError(llmError, logId, context)
+      val answer = result.text ?: return handleBlockingInferenceError(result.error, logId, context)
+      val text = result.withThinking(answer)
 
       // Check if the model output contains tool call(s)
       if (hasTools) {
         val toolCalls = if (useSchemaInjectionResp) {
-          schemaInjectionToolCallsResp.ifEmpty { ToolCallParser.parseAll(text, tools) }
+          schemaInjectionToolCallsResp.ifEmpty { ToolCallParser.parseAll(answer, tools) }
         } else {
-          ToolCallParser.parseAll(text, tools)
+          ToolCallParser.parseAll(answer, tools)
         }
         if (toolCalls.isNotEmpty()) {
           if (logId != null) RequestLogStore.update(logId) { it.copy(hasToolCalls = true) }
@@ -138,7 +143,10 @@ internal class ResponsesHandler(
         }
       }
 
-      val responseJson = json.encodeToString(PayloadBuilders.responsesResponseWithText(model.name, text, promptLen = prompt.length))
+      val reachedMaxTokens = result.finishReason(answer, maxOutputTokens, model) == FinishReason.LENGTH
+      val responseJson = json.encodeToString(
+        PayloadBuilders.responsesResponseWithText(model.name, text, promptLen = prompt.length, reachedMaxTokens = reachedMaxTokens),
+      )
       captureResponse(responseJson)
       httpOkJson(responseJson)
     }

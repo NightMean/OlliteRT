@@ -64,8 +64,9 @@ internal class GenerateHandler(
     // Store context utilization data in the log entry for per-request display
     recordContextUtilization(logId, prompt, maxContextGen)
     logEvent("request_start id=$requestId endpoint=/generate bodyLength=${body.length} promptChars=${prompt.length} model=default")
-    val (text, llmError) = inferenceRunner.runLlm(model, prompt, requestId, "/generate", logId = logId, prefs = prefs)
-    if (text == null) return handleBlockingInferenceError(llmError, logId, context)
+    val result = inferenceRunner.runLlm(model, prompt, requestId, "/generate", logId = logId, prefs = prefs, maxOutputToken = null)
+    val answer = result.text ?: return handleBlockingInferenceError(result.error, logId, context)
+    val text = result.withThinking(answer)
     val promptTokens = estimateTokens(prompt)
     val completionTokens = estimateTokens(text)
     val timings = PayloadBuilders.buildTimings(promptTokens, completionTokens)

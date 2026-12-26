@@ -92,7 +92,7 @@ data class AnthropicToolChoice(
 data class AnthropicThinkingConfig(
   /** "enabled" or "disabled". Anything else is treated as null at the converter. */
   val type: String? = null,
-  /** Token budget — accepted, ignored (LiteRT does not expose a budget knob). */
+  /** Limit for the thinking tokens of this request. */
   val budget_tokens: Int? = null,
 )
 

@@ -27,12 +27,15 @@ import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
-import com.ollitert.llm.server.data.prefs.maxTokensInt
+import com.ollitert.llm.server.data.model.maxContextTokens
 import com.ollitert.llm.server.data.prefs.maxTokensLong
 import com.ollitert.llm.server.common.ErrorSuggestions
 import com.ollitert.llm.server.service.formats.StreamingFormat
+import com.ollitert.llm.server.service.http.FinishReason
 import com.ollitert.llm.server.service.http.ResponseRenderer
 import com.ollitert.llm.server.service.http.SseWriter
+import com.ollitert.llm.server.service.http.countForLimit
+import com.ollitert.llm.server.service.http.effectiveOutputLimit
 import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -72,6 +75,7 @@ internal class StreamState(
   var thinkingTagOpened = false
   var lastLogUpdateMs = 0L
   var firstTokenMs = 0L
+  private var generatedChunks = 0
   private val inferenceStartedFlag = AtomicBoolean(false)
   val inferenceStarted: Boolean get() = inferenceStartedFlag.get()
 
@@ -234,14 +238,15 @@ internal class StreamState(
     format: StreamingFormat,
     writer: SseWriter,
     prompt: String,
-    configSnapshot: Map<String, Any>?,
+    maxOutputToken: Int?,
     prefs: RequestPrefsSnapshot?,
     streamPreview: Boolean,
     channel: Channel<StreamEvent>,
     capturedNativeToolCalls: AtomicReference<List<com.google.ai.edge.litertlm.ToolCall>?>,
   ) {
-    if (firstTokenMs == 0L && (event.partial.isNotEmpty() || !event.thought.isNullOrEmpty())) {
-      firstTokenMs = SystemClock.elapsedRealtime()
+    if (event.partial.isNotEmpty() || !event.thought.isNullOrEmpty()) {
+      generatedChunks++
+      if (firstTokenMs == 0L) firstTokenMs = SystemClock.elapsedRealtime()
     }
     if (!format.bufferAllTokens && !headerWritten) {
       headerWritten = true
@@ -288,11 +293,14 @@ internal class StreamState(
       format.emitThinkingClose(writer)
     }
 
-    val effectiveMaxTokens = (configSnapshot ?: model.configValues).maxTokensInt()
     val nativeCalls = capturedNativeToolCalls.get()
     val convertedNativeCalls = if (nativeCalls != null && nativeCalls.isNotEmpty()) {
       SchemaInjectionBridge.convertNativeToolCalls(nativeCalls)
     } else emptyList()
+    val reachedMaxTokens = !stopSequenceTriggered && FinishReason.reachedLimit(
+      countForLimit(model, completionTokens + estimateTokensByLength(fullThinking.length), generatedChunks),
+      effectiveOutputLimit(maxOutputToken, model.maxContextTokens),
+    )
     val parsedToolCalls = format.emitCompletion(
       writer,
       fullText.toString(),
@@ -301,7 +309,7 @@ internal class StreamState(
       completionTokens,
       ttfbMs,
       totalLatencyMs,
-      effectiveMaxTokens,
+      reachedMaxTokens,
       convertedNativeCalls,
       stopSequenceTriggered,
       matchedStopSequence,
@@ -309,7 +317,7 @@ internal class StreamState(
 
     if (logId != null) {
       val combinedText = StreamingFormat.buildCombinedText(fullText, fullThinking)
-      val responseJson = format.buildLogResponseJson(combinedText, prompt.length, promptTokens, completionTokens, ttfbMs, totalLatencyMs, parsedToolCalls)
+      val responseJson = format.buildLogResponseJson(combinedText, prompt.length, promptTokens, completionTokens, ttfbMs, totalLatencyMs, parsedToolCalls, reachedMaxTokens)
       val generationMs = totalLatencyMs - ttfbMs
       val reqDecodeSpeed = if (outputTokens > 0 && generationMs > 0) outputTokens.toDouble() / (generationMs / 1000.0) else 0.0
       val reqPrefillSpeed = if (inputTokens > 0 && ttfbMs > 0) inputTokens.toDouble() / (ttfbMs / 1000.0) else 0.0

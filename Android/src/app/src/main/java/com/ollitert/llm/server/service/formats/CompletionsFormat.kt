@@ -61,12 +61,12 @@ internal class CompletionsFormat(
     completionTokens: Int,
     ttfbMs: Long,
     totalLatencyMs: Long,
-    maxTokens: Int?,
+    reachedMaxTokens: Boolean,
     nativeToolCalls: List<ToolCall>,
     stopSequenceTriggered: Boolean,
     matchedStopSequence: String?,
   ): List<ToolCall> {
-    val finishReason = FinishReason.infer(completionTokens, maxTokens)
+    val finishReason = FinishReason.of(reachedMaxTokens)
     writer.emit(ResponseRenderer.buildCompletionStreamFinalChunk(cmplId, modelName, now, finishReason))
     if (includeUsage) {
       val timings = PayloadBuilders.buildTimingsFromValues(promptTokens, completionTokens, ttfbMs, totalLatencyMs)
@@ -85,13 +85,14 @@ internal class CompletionsFormat(
     ttfbMs: Long,
     totalLatencyMs: Long,
     parsedToolCalls: List<ToolCall>,
+    reachedMaxTokens: Boolean,
   ): String {
     val timings = PayloadBuilders.buildTimingsFromValues(promptTokens, completionTokens, ttfbMs, totalLatencyMs)
     return json.encodeToString(CompletionResponse(
       id = cmplId,
       created = now,
       model = modelName,
-      choices = listOf(CompletionChoice(text = combinedText, index = 0, finish_reason = FinishReason.infer(completionTokens, null))),
+      choices = listOf(CompletionChoice(text = combinedText, index = 0, finish_reason = FinishReason.of(reachedMaxTokens))),
       usage = Usage(promptTokens, completionTokens),
       timings = timings,
     ))

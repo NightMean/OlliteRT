@@ -77,11 +77,12 @@ internal class InferenceStreamingCoordinator(
     prepareConversation: (() -> ConversationPreparation)? = null,
     onConversationFinished: (Boolean, String?) -> Unit = { _, _ -> },
     // Non-null = natively constrain the response to this JSON schema (constrained decoding).
-    responseFormatSchema: String? = null,
-    thinkingBudgetTokens: Int? = null,
-    frequencyPenalty: Double? = null,
-    presencePenalty: Double? = null,
-    maxOutputToken: Int? = null,
+    // No defaults from here on: a caller that forgets a request limit must not compile.
+    responseFormatSchema: String?,
+    thinkingBudgetTokens: Int?,
+    frequencyPenalty: Double?,
+    presencePenalty: Double?,
+    maxOutputToken: Int?,
   ): HttpResponse {
     val streamStartMs = SystemClock.elapsedRealtime()
     ServerMetrics.addTokensIn(estimateTokensLong(prompt))
@@ -253,7 +254,7 @@ internal class InferenceStreamingCoordinator(
             when (event) {
               is StreamEvent.Token -> {
                 try {
-                  state.handleToken(event, format, writer, prompt, configSnapshot, prefs, streamPreview, channel, capturedNativeToolCalls)
+                  state.handleToken(event, format, writer, prompt, maxOutputToken, prefs, streamPreview, channel, capturedNativeToolCalls)
                 } catch (e: Exception) {
                   if (logId != null) RequestLogStore.unregisterCancellation(logId)
                   state.markCompleted()

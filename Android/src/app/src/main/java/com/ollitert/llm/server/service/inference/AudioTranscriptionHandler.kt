@@ -173,6 +173,7 @@ class AudioTranscriptionHandler(
       audioClips = listOf(audioBytes),
       logId = logId,
       configSnapshot = configSnapshot,
+      maxOutputToken = null,
     )
     val inferenceMs = SystemClock.elapsedRealtime() - inferenceStart
 
@@ -182,7 +183,7 @@ class AudioTranscriptionHandler(
       return handleBlockingInferenceError(llmError, logId, context)
     }
 
-    // Strip thinking tags if present, trim whitespace
+    // Some models write thinking tags into the answer itself.
     val text = stripThinkingTags(rawOutput).trim()
 
     // Log transcription event

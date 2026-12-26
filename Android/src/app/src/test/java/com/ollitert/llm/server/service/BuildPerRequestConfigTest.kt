@@ -20,11 +20,9 @@ import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
 import com.ollitert.llm.server.data.prefs.ConfigKeys
-import com.ollitert.llm.server.data.prefs.MAX_MAX_TOKENS
 import com.ollitert.llm.server.data.prefs.MAX_TEMPERATURE
 import com.ollitert.llm.server.data.prefs.MAX_TOPK
 import com.ollitert.llm.server.data.prefs.MAX_TOPP
-import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
 import com.ollitert.llm.server.data.prefs.MIN_TEMPERATURE
 import com.ollitert.llm.server.data.prefs.MIN_TOPK
 import com.ollitert.llm.server.data.prefs.MIN_TOPP
@@ -110,47 +108,6 @@ class BuildPerRequestConfigTest {
   fun topKAboveMaxClampedToMax() {
     val result = buildPerRequestConfig(model(), topK = 999999)!!
     assertEquals(MAX_TOPK, result[ConfigKeys.TOPK.id])
-  }
-
-  // ── MaxTokens clamping ────────────────────────────────────────────────────
-
-  @Test
-  fun maxTokensInRangePassesThrough() {
-    val result = buildPerRequestConfig(model(), maxTokens = 1024)!!
-    assertEquals(1024, result[ConfigKeys.MAX_TOKENS.id])
-  }
-
-  @Test
-  fun maxTokensBelowMinClampedToMin() {
-    val result = buildPerRequestConfig(model(), maxTokens = -1)!!
-    assertEquals(MIN_MAX_TOKENS, result[ConfigKeys.MAX_TOKENS.id])
-  }
-
-  @Test
-  fun maxTokensZeroClampedToMin() {
-    val result = buildPerRequestConfig(model(), maxTokens = 0)!!
-    assertEquals(MIN_MAX_TOKENS, result[ConfigKeys.MAX_TOKENS.id])
-  }
-
-  @Test
-  fun maxTokensAboveMaxClampedToMax() {
-    val result = buildPerRequestConfig(model(), maxTokens = 999999)!!
-    assertEquals(MAX_MAX_TOKENS, result[ConfigKeys.MAX_TOKENS.id])
-  }
-
-  @Test
-  fun maxTokensClampedToEngineMaxWhenLower() {
-    val engineMax = 512
-    val m = model(mapOf(ConfigKeys.MAX_TOKENS.id to engineMax))
-    val result = buildPerRequestConfig(m, maxTokens = 1024)!!
-    assertEquals(engineMax, result[ConfigKeys.MAX_TOKENS.id])
-  }
-
-  @Test
-  fun maxTokensNegativeWithEngineMaxClampedToMin() {
-    val m = model(mapOf(ConfigKeys.MAX_TOKENS.id to 2048))
-    val result = buildPerRequestConfig(m, maxTokens = -5)!!
-    assertEquals(MIN_MAX_TOKENS, result[ConfigKeys.MAX_TOKENS.id])
   }
 
   // ── Boundary values ───────────────────────────────────────────────────────

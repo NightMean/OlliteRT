@@ -21,6 +21,7 @@ import com.ollitert.llm.server.service.inference.*
 
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
 import org.junit.Assert.assertEquals
@@ -214,5 +215,28 @@ class EndpointHandlersHelpersTest {
       temperature = 0.5, topP = null, topK = null, maxTokens = null, seed = null, logId = null,
     )!!
     assertEquals(0.5f, config[ConfigKeys.TEMPERATURE.id])
+  }
+
+  // ── Request limits ──────────────────────────────────────────────────────
+
+  @Test
+  fun requestLimitsReachTheRuntimeUnlessTheUserIgnoresClientValues() {
+    val honored = RequestPrefsSnapshot(ignoreClientSamplerParams = false)
+    val ignored = RequestPrefsSnapshot(ignoreClientSamplerParams = true)
+    assertEquals(50, resolveMaxOutputTokens(honored, 50))
+    assertNull(resolveMaxOutputTokens(honored, 0))
+    assertNull(resolveMaxOutputTokens(ignored, 50))
+    assertEquals(2.0, resolvePenalty(honored, 5.0)!!, 0.0)
+    assertNull(resolvePenalty(honored, 0.0))
+    assertNull(resolvePenalty(ignored, 1.0))
+  }
+
+  @Test
+  fun thinkingCountsTowardsTheOutputLimit() {
+    val speculative = Model(name = "test", capabilities = setOf(ModelCapability.SPECULATIVE_DECODING)).apply { configValues = mapOf(ConfigKeys.ENABLE_SPECULATIVE_DECODING.id to true) }
+    // 800 characters of thinking are about 200 tokens, in pieces of several tokens each.
+    val result = LlmRunResult(text = "", error = null, thinking = "x".repeat(800), generatedChunks = 67)
+    assertEquals(FinishReason.LENGTH, result.finishReason("", maxOutputTokens = 200, model = speculative))
+    assertEquals(FinishReason.STOP, result.finishReason("", maxOutputTokens = 400, model = speculative))
   }
 }

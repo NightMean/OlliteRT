@@ -147,7 +147,10 @@ data class LlmHttpModelList(val `object`: String = "list", val data: List<LlmHtt
   val output: List<RespOutputItem>,
   val usage: ResponsesUsage,
   val status: String = "completed",
+  @SerialName("incomplete_details") val incompleteDetails: IncompleteDetails? = null,
 )
+
+@Serializable data class IncompleteDetails(val reason: String)
 
 @Serializable
 sealed interface RespOutputItem
