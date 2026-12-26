@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.ui.settings
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -52,6 +53,7 @@ import com.ollitert.llm.server.ui.settings.settingDefsByKey
 import com.ollitert.llm.server.worker.UpdateCheckWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -59,6 +61,8 @@ import javax.inject.Inject
 import com.ollitert.llm.server.service.resetKeepAliveTimer
 import com.ollitert.llm.server.service.updateClientIpAccessPolicy
 import com.ollitert.llm.server.floatingmonitor.resolveFloatingMonitorEnabled
+
+private const val TAG = "OlliteRT.SettingsVM"
 
 /**
  * ViewModel for the Settings screen. Owns all settings state, validation,
@@ -96,9 +100,15 @@ class SettingsViewModel @Inject constructor(
 
   fun refreshRepositoryCounts() {
     viewModelScope.launch(ioDispatcher) {
-      val repos = protoDataStoreRepository.readRepositories()
-      repoCount = repos.size
-      enabledRepoCount = repos.count { it.enabled }
+      try {
+        val repos = protoDataStoreRepository.readRepositories()
+        repoCount = repos.size
+        enabledRepoCount = repos.count { it.enabled }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Failed to read the model sources", e)
+      }
     }
   }
 
@@ -541,7 +551,15 @@ class SettingsViewModel @Inject constructor(
     ServerService.updateClientIpAccessPolicy(ClientIpAccessPolicy.ALLOW_ALL)
 
     viewModelScope.launch(ioDispatcher) {
-      protoDataStoreRepository.resetRepositories()
+      try {
+        protoDataStoreRepository.resetRepositories()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // The sources stay in place, so their cached lists must stay too.
+        Log.e(TAG, "Failed to reset the model sources", e)
+        return@launch
+      }
       val dir = context.getExternalFilesDir(null)
       if (dir != null) {
         // Delete only custom repo caches; keep the built-in official allowlist which ships with the APK.

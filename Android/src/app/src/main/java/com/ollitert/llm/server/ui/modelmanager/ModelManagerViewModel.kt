@@ -298,7 +298,15 @@ internal constructor(
   private val importedModelCoordinator = ImportedModelCoordinator(context, protoDataStoreRepository, preferencesRepository)
 
   fun completeOnboarding() {
-    viewModelScope.launch(ioDispatcher) { protoDataStoreRepository.setOnboardingCompleted() }
+    viewModelScope.launch(ioDispatcher) {
+      try {
+        protoDataStoreRepository.setOnboardingCompleted()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Failed to save that onboarding is complete", e)
+      }
+    }
   }
 
   /**

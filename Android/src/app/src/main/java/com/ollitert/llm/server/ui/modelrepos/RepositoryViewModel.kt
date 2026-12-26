@@ -39,6 +39,7 @@ import com.ollitert.llm.server.data.allowlist.ModelListImportManager
 import com.ollitert.llm.server.di.IoDispatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -141,7 +142,17 @@ class RepositoryViewModel @Inject constructor(
       )
     }
     viewModelScope.launch(ioDispatcher) {
-      protoDataStoreRepository.toggleRepositoryEnabled(id, enabled)
+      // An uncaught storage error here would end the process, and the server with it.
+      try {
+        protoDataStoreRepository.toggleRepositoryEnabled(id, enabled)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Failed to change repository '$id'", e)
+        _uiState.update { state ->
+          state.copy(selectedRepo = state.selectedRepo?.let { if (it.id == id) it.copy(enabled = !enabled) else it })
+        }
+      }
       loadRepositories()
     }
   }
@@ -156,10 +167,16 @@ class RepositoryViewModel @Inject constructor(
 
   fun deleteRepo(id: String) {
     viewModelScope.launch(ioDispatcher) {
-      protoDataStoreRepository.removeRepository(id)
-      val dir = context.getExternalFilesDir(null)
-      if (dir != null) {
-        java.io.File(dir, repoCacheFilename(id)).delete()
+      try {
+        protoDataStoreRepository.removeRepository(id)
+        val dir = context.getExternalFilesDir(null)
+        if (dir != null) {
+          java.io.File(dir, repoCacheFilename(id)).delete()
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Failed to delete repository '$id'", e)
       }
       loadRepositories()
     }
@@ -222,7 +239,14 @@ class RepositoryViewModel @Inject constructor(
   fun addRepository(url: String, onResult: (AddRepoResult) -> Unit) {
     viewModelScope.launch {
       _uiState.update { it.copy(isAdding = true, addDialogError = null) }
-      val result = withContext(ioDispatcher) { addRepositoryInternal(url) }
+      val result = try {
+        withContext(ioDispatcher) { addRepositoryInternal(url) }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Failed to add repository", e)
+        AddRepoResult.Error(context.getString(R.string.repo_error_save_failed))
+      }
       _uiState.update {
         it.copy(
           isAdding = false,

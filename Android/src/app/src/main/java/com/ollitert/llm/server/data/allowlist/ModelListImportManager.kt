@@ -25,6 +25,7 @@ import android.util.Log
 import com.ollitert.llm.server.R
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 
 private const val TAG = "OlliteRT.ListImport"
 
@@ -121,21 +122,30 @@ class ModelListImportManager(
     val repoName = allowlist.sourceName.ifEmpty {
       context.getString(R.string.import_model_list_default_name)
     }
-    protoDataStoreRepository.addRepository(
-      Repository(
-        id = repoId,
-        url = repoUrl,
-        enabled = true,
-        isBuiltIn = false,
-        contentVersion = allowlist.contentVersion,
-        lastRefreshMs = System.currentTimeMillis(),
-        lastError = "",
-        name = repoName,
-        description = allowlist.sourceDescription,
-        iconUrl = allowlist.sourceIconUrl,
-        modelCount = allowlist.models.size,
+    try {
+      protoDataStoreRepository.addRepository(
+        Repository(
+          id = repoId,
+          url = repoUrl,
+          enabled = true,
+          isBuiltIn = false,
+          contentVersion = allowlist.contentVersion,
+          lastRefreshMs = System.currentTimeMillis(),
+          lastError = "",
+          name = repoName,
+          description = allowlist.sourceDescription,
+          iconUrl = allowlist.sourceIconUrl,
+          modelCount = allowlist.models.size,
+        )
       )
-    )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      // An uncaught storage error would end the process, and the server with it.
+      Log.e(TAG, "Failed to save the imported model list", e)
+      context.getExternalFilesDir(null)?.let { java.io.File(it, cacheFilename).delete() }
+      return context.getString(R.string.import_model_list_error_read)
+    }
     Log.d(TAG, "Imported model list as repo '$repoName' ($repoId) with ${allowlist.models.size} models")
     return null
   }
