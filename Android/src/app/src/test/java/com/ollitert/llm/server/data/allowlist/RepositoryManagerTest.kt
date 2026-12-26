@@ -15,6 +15,7 @@
  */
 
 package com.ollitert.llm.server.data.allowlist
+import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.Repository
 import com.ollitert.llm.server.data.model.UnsupportedModelVariant
@@ -102,6 +103,29 @@ class RepositoryManagerTest {
 
     assertEquals(listOf("Gemma"), models.map { it.name })
     assertEquals(listOf(UnsupportedModelVariant("tensor g6", 6)), models.single().unsupportedVariants)
+  }
+
+  @Test
+  fun loadAllSkipsOnlyTheEntriesWithoutAUsableAccelerator() = runTest {
+    fun entry(name: String, accelerators: String) =
+      makeAllowedModel(name, modelId = "test/$name").copy(defaultConfig = DefaultConfig(accelerators = accelerators))
+    val repository = Repository(
+      id = "custom", url = "http://test/list.json", enabled = true, isBuiltIn = false,
+      contentVersion = 1, lastRefreshMs = 0L, lastError = "",
+    )
+    val dataStore = mockk<ProtoDataStoreRepository> { coEvery { readRepositories() } returns listOf(repository) }
+    val loader = mockk<AllowlistLoader> {
+      every { readFromDiskCache(repository.cacheFilename) } returns ModelAllowlist(
+        models = listOf(entry("Empty", ""), entry("Unknown", "vulkan"), entry("Upper", "GPU"), entry("Spaced", "cpu, gpu")),
+      )
+    }
+
+    val models = RepositoryManager(dataStore, mockk(relaxed = true)).loadAll(appVersion = null, loader).models
+
+    assertEquals(
+      mapOf("Upper" to setOf(Accelerator.GPU), "Spaced" to setOf(Accelerator.CPU, Accelerator.GPU)),
+      models.associate { it.name to it.accelerators.toSet() },
+    )
   }
 
   @Test

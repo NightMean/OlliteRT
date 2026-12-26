@@ -154,8 +154,8 @@ class ModelCatalogMerger internal constructor(
         bestContentVersion = decoded.contentVersion
       }
 
-      // Filter first: an entry for another app version or chip must not hide the entry for this one.
-      allModels.addAll(merger.accept(decoded.compatible().models.filter(isSupported)))
+      // Filter first: an entry that this app or phone cannot use must not hide the entry for this one.
+      allModels.addAll(merger.accept(decoded.compatible().models.filter(isSupported).withUsableAccelerator()))
     }
 
     lastSource = "external:${filesToProcess.first().absolutePath}"

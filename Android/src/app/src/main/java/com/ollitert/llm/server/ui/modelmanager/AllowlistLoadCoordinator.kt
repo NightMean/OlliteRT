@@ -43,6 +43,7 @@ import com.ollitert.llm.server.data.model.Repository
 import com.ollitert.llm.server.data.allowlist.RepositoryManager
 import com.ollitert.llm.server.data.allowlist.isSupportedOnDevice
 import com.ollitert.llm.server.data.allowlist.unsupportedVariantsOf
+import com.ollitert.llm.server.data.allowlist.withUsableAccelerator
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.SOC
 import com.ollitert.llm.server.data.repository.DefaultPreferencesRepository
@@ -196,6 +197,7 @@ class AllowlistLoadCoordinator internal constructor(
     val appVersion = SemVer.parse(BuildConfig.VERSION_NAME)
     val models = allowlist.models
       .filter(::isModelSupportedOnDevice)
+      .withUsableAccelerator()
       .map {
         it.toModel(appVersion = appVersion).copy(unsupportedVariants = unsupportedVariantsOf(it, allowlist.models))
       }

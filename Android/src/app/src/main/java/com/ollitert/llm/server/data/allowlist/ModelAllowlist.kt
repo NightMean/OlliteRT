@@ -45,6 +45,7 @@ import com.ollitert.llm.server.common.GitHubConfig
 import com.ollitert.llm.server.common.SemVer
 import com.ollitert.llm.server.common.isPixel10
 import com.ollitert.llm.server.common.isPixelDevice
+import java.util.Locale
 
 private const val TAG = "OlliteRT.Allowlist"
 
@@ -70,12 +71,25 @@ data class SocModelFile(
   @SerialName("maxContextLength") val maxContextLength: Int? = null,
 )
 
-private fun parseAccelerator(value: String): Accelerator? = when (value) {
+/** Third-party lists are written by hand, so case and spaces are ignored. */
+private fun parseAccelerator(value: String): Accelerator? = when (value.trim().lowercase(Locale.ROOT)) {
   "cpu" -> Accelerator.CPU
   "gpu" -> Accelerator.GPU
   "npu" -> Accelerator.NPU
   "tpu" -> Accelerator.TPU
   else -> null
+}
+
+internal fun parseAccelerators(value: String): List<Accelerator> =
+  value.split(",").mapNotNull(::parseAccelerator).distinct()
+
+/** The accelerators this phone can use for the model. Empty when the list names none that it can use. */
+internal fun AllowedModel.acceleratorsOnDevice(): List<Accelerator> {
+  val listed = parseAccelerators(defaultConfig.accelerators ?: return DEFAULT_ACCELERATORS)
+  return listed
+    .filterNot { it == Accelerator.GPU && isPixel10() }
+    .map { if (it == Accelerator.NPU && isPixelDevice()) Accelerator.TPU else it }
+    .distinct()
 }
 
 /** A model in the model allowlist. */
@@ -180,29 +194,17 @@ data class AllowedModel(
     val defaultTopK: Int = defaultConfig.topK ?: DEFAULT_TOPK
     val defaultTopP: Float = defaultConfig.topP ?: DEFAULT_TOPP
     val defaultTemperature: Float = defaultConfig.temperature ?: DEFAULT_TEMPERATURE
-    var accelerators: List<Accelerator> = DEFAULT_ACCELERATORS
+    val accelerators = acceleratorsOnDevice()
     var visionAccelerator: Accelerator = DEFAULT_VISION_ACCELERATOR
 
     var finalDescription = description
-    var acceleratorsStr = defaultConfig.accelerators
 
     if (isPixelDevice()) {
       finalDescription = description.replace(Regex("\\bNPU\\b"), "TPU")
-      acceleratorsStr = acceleratorsStr?.replace(Regex("\\bnpu\\b"), "tpu")
     }
 
-    if (acceleratorsStr != null) {
-      accelerators = acceleratorsStr.split(",").mapNotNull { parseAccelerator(it) }.toMutableList()
-      if (isPixel10()) {
-        accelerators.remove(Accelerator.GPU)
-      }
-    }
-    if (defaultConfig.visionAccelerator != null) {
-      var visionAccStr = defaultConfig.visionAccelerator
-      if (isPixelDevice()) {
-        visionAccStr = visionAccStr.replace(Regex("\\bnpu\\b"), "tpu")
-      }
-      parseAccelerator(visionAccStr)?.let { visionAccelerator = it }
+    defaultConfig.visionAccelerator?.let(::parseAccelerator)?.let {
+      visionAccelerator = if (it == Accelerator.NPU && isPixelDevice()) Accelerator.TPU else it
     }
     val npuOnly = accelerators.isNpuOnly
     // An NPU file always uses its full context size, so a smaller default does not apply to it.

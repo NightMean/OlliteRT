@@ -16,17 +16,29 @@
 
 package com.ollitert.llm.server.data.allowlist
 
+import android.util.Log
 import com.ollitert.llm.server.common.SOC
+import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.UnsupportedModelVariant
 import com.ollitert.llm.server.data.model.modelStorageDirectoryName
 
 /** True for a model that only runs on the NPU of the chips listed in its [AllowedModel.socToModelFiles]. */
 internal val AllowedModel.isNpuOnly: Boolean
-  get() = defaultConfig.accelerators?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } == listOf("npu")
+  get() = defaultConfig.accelerators?.let(::parseAccelerators) == listOf(Accelerator.NPU)
 
 /** False for an NPU model without a file for this phone's chip. */
 internal fun AllowedModel.isSupportedOnDevice(soc: String = SOC): Boolean =
   !isNpuOnly || socToModelFiles?.containsKey(soc) == true
+
+/**
+ * Leaves out entries without a usable accelerator. [AllowedModel.toModel] fails for them, and one
+ * such entry in a third-party list would otherwise hide the models of all sources.
+ */
+internal fun List<AllowedModel>.withUsableAccelerator(): List<AllowedModel> = filter {
+  val usable = it.acceleratorsOnDevice().isNotEmpty()
+  if (!usable) Log.w("OlliteRT.Allowlist", "Skipping '${it.name}': no usable accelerator in '${it.defaultConfig.accelerators}'")
+  usable
+}
 
 /**
  * Merges the model lists of several sources. The first source that lists a [AllowedModel.modelId] wins.

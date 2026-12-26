@@ -141,6 +141,7 @@ class RepositoryManager @Inject constructor(
       compatibleModels[entry.id] = filtered.models.take(MAX_MODELS_PER_REPO)
       val validModels = filtered.models
         .filter { isValidDownloadFileName(it.modelFile) && modelFilter(it) }
+        .withUsableAccelerator()
         .take(MAX_MODELS_PER_REPO)
 
       repositories.add(

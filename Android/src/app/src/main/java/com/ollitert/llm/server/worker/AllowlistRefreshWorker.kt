@@ -40,6 +40,7 @@ import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.allowlist.MAX_MODELS_PER_REPO
 import com.ollitert.llm.server.data.allowlist.ModelListMerger
 import com.ollitert.llm.server.data.allowlist.RepositoryManager
+import com.ollitert.llm.server.data.allowlist.withUsableAccelerator
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.repository.RequestLogStore
@@ -88,7 +89,7 @@ class AllowlistRefreshWorker @AssistedInject constructor(
 
     for (refreshed in refreshResult.refreshed) {
       val models = appVersion?.let { refreshed.allowlist.filterCompatible(it) } ?: refreshed.allowlist
-      for (allowedModel in merger.accept(models.models.take(MAX_MODELS_PER_REPO))) {
+      for (allowedModel in merger.accept(models.models.take(MAX_MODELS_PER_REPO).withUsableAccelerator())) {
         val model = allowedModel.toModel()
         if (modelStorageRepository.isModelDownloaded(model)) {
           if (model.updatable) {
