@@ -41,8 +41,8 @@ class RequestLogDatabaseWriterTest {
       entities.forEach { upsert(it) }
     }
 
-    override suspend fun getRecent(limit: Int): List<RequestLogEntity> =
-      rows.values.sortedByDescending { it.timestamp }.take(limit)
+    override suspend fun getRecentSizes(limit: Int): List<RequestLogSize> = error("not used")
+    override suspend fun getByIds(ids: List<String>): List<RequestLogEntity> = error("not used")
 
     override suspend fun clearOversizedExtras(maxBytes: Int) = Unit
 

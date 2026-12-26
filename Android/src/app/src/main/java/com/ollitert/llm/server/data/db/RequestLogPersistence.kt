@@ -20,6 +20,7 @@ import android.content.Context
 import android.util.Log
 import com.ollitert.llm.server.data.prefs.DEFAULT_IN_MEMORY_LOG_CAP
 import com.ollitert.llm.server.data.prefs.HARD_MAX_PERSISTED_LOG_ENTRIES
+import com.ollitert.llm.server.data.prefs.HARD_MAX_RETAINED_LOG_BODY_CHARS
 import com.ollitert.llm.server.data.prefs.MAX_PRUNE_INTERVAL_MS
 import com.ollitert.llm.server.data.prefs.MIN_PRUNE_INTERVAL_MS
 import com.ollitert.llm.server.data.prefs.STARTUP_LOAD_MAX_ENTRIES
@@ -151,10 +152,9 @@ class RequestLogPersistence @Inject constructor(
     databaseWriter.enqueue("load persisted entries") {
       // One row that is too large makes the whole query fail, and the history stays empty.
       clearOversizedExtras(RequestLogEntity.MAX_READABLE_EXTRAS_BYTES)
-      val entities = getRecent(dbLimit)
-      if (entities.isNotEmpty()) {
-        RequestLogStore.loadEntries(entities.map { it.toEntry() })
-      }
+      val ids = newestWithinBudget(getRecentSizes(dbLimit), HARD_MAX_RETAINED_LOG_BODY_CHARS)
+      val entries = ids.chunked(LOAD_CHUNK_ENTRIES).flatMap { chunk -> getByIds(chunk).map { it.toEntry() } }
+      if (entries.isNotEmpty()) RequestLogStore.loadEntries(entries)
     }
   }
 
@@ -207,6 +207,18 @@ class RequestLogPersistence @Inject constructor(
   companion object {
     private const val TAG = "OlliteRT.LogPersist"
     private const val DEFAULT_IN_MEMORY_CAP = DEFAULT_IN_MEMORY_LOG_CAP
+
+    /** Each entry is in memory twice while it is read, so only a few are read together. */
+    private const val LOAD_CHUNK_ENTRIES = 8
+
+    /**
+     * The newest entries that fit into [budgetChars] together. Loading all rows first would
+     * stop the app with an out-of-memory error at every start, because it runs in onCreate.
+     */
+    internal fun newestWithinBudget(newestFirst: List<RequestLogSize>, budgetChars: Long): List<String> {
+      var chars = 0L
+      return newestFirst.takeWhile { chars += it.extrasChars; chars <= budgetChars }.map { it.id }
+    }
 
     /**
      * Entries loaded into RAM at startup. The "no limit" setting (0) previously

@@ -27,6 +27,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/** Reads the entries as the app does it at start: first the ids, then the entries of these ids. */
+internal suspend fun RequestLogDao.getRecent(limit: Int): List<RequestLogEntity> =
+  getByIds(getRecentSizes(limit).map { it.id })
+
 @RunWith(AndroidJUnit4::class)
 class RequestLogDaoTest {
 

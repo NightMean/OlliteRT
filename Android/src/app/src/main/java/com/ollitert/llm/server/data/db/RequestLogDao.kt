@@ -21,6 +21,9 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 
+/** Size of one entry, to decide how many entries fit into memory. */
+data class RequestLogSize(val id: String, val extrasChars: Long)
+
 /** Room DAO for persisted request log entries. */
 @Dao
 interface RequestLogDao {
@@ -33,9 +36,15 @@ interface RequestLogDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertAll(entities: List<RequestLogEntity>)
 
-  /** Load the most recent [limit] entries, newest first. */
-  @Query("SELECT * FROM request_logs ORDER BY timestamp DESC, id DESC LIMIT :limit")
-  suspend fun getRecent(limit: Int): List<RequestLogEntity>
+  /** The most recent [limit] entries without their content, newest first. */
+  @Query(
+    "SELECT id, length(extras) AS extrasChars FROM request_logs ORDER BY timestamp DESC, id DESC LIMIT :limit"
+  )
+  suspend fun getRecentSizes(limit: Int): List<RequestLogSize>
+
+  /** Load entries by id, newest first. */
+  @Query("SELECT * FROM request_logs WHERE id IN (:ids) ORDER BY timestamp DESC, id DESC")
+  suspend fun getByIds(ids: List<String>): List<RequestLogEntity>
 
   /** Removes the details of rows that are too large to read. The rest of the entry stays. */
   @Query("UPDATE request_logs SET extras = '{}' WHERE length(CAST(extras AS BLOB)) > :maxBytes")

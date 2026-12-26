@@ -54,8 +54,10 @@ class RequestLogPersistenceTest {
     override suspend fun upsertAll(entities: List<RequestLogEntity>) {
       entities.forEach { rows[it.id] = it }
     }
-    override suspend fun getRecent(limit: Int): List<RequestLogEntity> =
+    fun getRecent(limit: Int): List<RequestLogEntity> =
       rows.values.sortedByDescending { it.timestamp }.take(limit)
+    override suspend fun getRecentSizes(limit: Int): List<RequestLogSize> = error("not used")
+    override suspend fun getByIds(ids: List<String>): List<RequestLogEntity> = error("not used")
     override suspend fun clearOversizedExtras(maxBytes: Int) = Unit
 
     override suspend fun deleteAll() { rows.clear(); deleteAllCount++ }
@@ -333,6 +335,13 @@ class RequestLogPersistenceTest {
     assertEquals("db-1", RequestLogStore.entries.value[0].id) // newest first
     assertEquals("db-2", RequestLogStore.entries.value[1].id)
     assertEquals("body1", RequestLogStore.entries.value[0].requestBody)
+  }
+
+  @Test
+  fun startupLoadsOnlyTheNewestEntriesThatFitInMemory() {
+    val sizes = listOf(RequestLogSize("new", 40), RequestLogSize("huge", 100), RequestLogSize("old", 1))
+    assertEquals(listOf("new"), RequestLogPersistence.newestWithinBudget(sizes, 100))
+    assertEquals(listOf("new", "huge", "old"), RequestLogPersistence.newestWithinBudget(sizes, 141))
   }
 
   // --- Event entries ---
