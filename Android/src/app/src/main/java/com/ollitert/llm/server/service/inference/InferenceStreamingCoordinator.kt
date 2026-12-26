@@ -22,6 +22,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.google.ai.edge.litertlm.Contents
+import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
@@ -96,10 +97,12 @@ internal class InferenceStreamingCoordinator(
     val supportAudio = model.llmSupportAudio
 
     val cancellationBridge = RequestCancellationBridge()
+    val cancelSource = AtomicReference<CancelSource?>(null)
     val channelRef = AtomicReference<Channel<StreamEvent>?>(null)
     val inferenceControl = AtomicReference<InferenceGateway.InferenceControl?>(null)
     if (logId != null) {
-      RequestLogStore.registerCancellation(logId) {
+      RequestLogStore.registerCancellation(logId) { source ->
+        cancelSource.compareAndSet(null, source)
         when (cancellationBridge.request()) {
           CancellationRequestStatus.PENDING,
           CancellationRequestStatus.ACCEPTED -> {
@@ -237,7 +240,8 @@ internal class InferenceStreamingCoordinator(
             channel.trySend(StreamEvent.Token(partial, done, thought))
           },
           onError = { error ->
-            channel.trySend(StreamEvent.Error(error))
+            // A cancel closes the channel and has its own ending. Its error can arrive before the close.
+            if (!cancellationBridge.cancellationWasAccepted()) channel.trySend(StreamEvent.Error(error))
           },
           onInferenceFinished = {
             state.markMetricsCompleted()
@@ -297,7 +301,11 @@ internal class InferenceStreamingCoordinator(
         if (!state.inferenceCompleted) {
           state.markCompleted()
           state.logCancellation()
-          try { format.emitCancellation(writer, state.headerWritten) } catch (e: Exception) { Log.w(TAG, "emitCancellation failed during cleanup", e) }
+          try {
+            format.emitCutOff(writer, state.headerWritten, cancelSource.get())
+          } catch (e: Exception) {
+            Log.w(TAG, "The end of a cancelled stream was not sent", e)
+          }
         }
       } finally {
         state.markCompleted()

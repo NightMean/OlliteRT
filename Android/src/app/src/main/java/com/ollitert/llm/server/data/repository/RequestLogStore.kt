@@ -15,6 +15,7 @@
  */
 
 package com.ollitert.llm.server.data.repository
+import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.RequestLogEntry
@@ -128,7 +129,7 @@ object RequestLogStore {
    * Both streaming and blocking callbacks route through the request-scoped cancellation
    * bridge and report whether that exact request still accepted cancellation.
    */
-  private val pendingCancellations = ConcurrentHashMap<String, () -> Boolean>()
+  private val pendingCancellations = ConcurrentHashMap<String, (CancelSource) -> Boolean>()
 
   private val _entries = MutableStateFlow<List<RequestLogEntry>>(emptyList())
   val entries: StateFlow<List<RequestLogEntry>> = _entries.asStateFlow()
@@ -199,7 +200,7 @@ object RequestLogStore {
   }
 
   /** Register a cancellation callback for an in-flight request. */
-  fun registerCancellation(id: String, onCancel: () -> Boolean) {
+  fun registerCancellation(id: String, onCancel: (CancelSource) -> Boolean) {
     pendingCancellations[id] = onCancel
   }
 
@@ -221,25 +222,26 @@ object RequestLogStore {
    */
   fun cancelRequest(id: String) {
     val callback = pendingCancellations.remove(id)
-    if (callback?.invoke() == true) {
+    if (callback?.invoke(CancelSource.USER) == true) {
       update(id) { it.copy(cancelledByUser = true) }
     }
   }
 
   /**
    * Marks all in-flight (isPending=true) entries as cancelled and invokes their
-   * inference callbacks. Called when the server stops or restarts so that pending
-   * "Generating…" cards do not stay stuck forever if the service is killed mid-inference.
+   * inference callbacks. Called when the server stops or restarts, or when the user stops all
+   * requests in the Logs screen, so that pending "Generating…" cards do not stay stuck
+   * forever if the service is killed mid-inference.
    *
    * Unlike [cancelRequest] (user-initiated), this sets [RequestLogEntry.isCancelled] without
    * [RequestLogEntry.cancelledByUser], so the card renders as server-cancelled rather than
    * user-cancelled.
    */
-  fun cancelAllPending() {
+  fun cancelAllPending(source: CancelSource) {
     // Invoke all registered inference callbacks first (signals the running inference to stop).
     val callbacks = pendingCancellations.values.toList()
     pendingCancellations.clear()
-    callbacks.forEach { it.invoke() }
+    callbacks.forEach { it.invoke(source) }
 
     // Finalize all still-pending entries in the list and persist the terminal state —
     // without the callback, the DB keeps isPending=true rows forever (the startup

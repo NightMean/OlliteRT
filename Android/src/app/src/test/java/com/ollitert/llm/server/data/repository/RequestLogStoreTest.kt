@@ -15,6 +15,7 @@
  */
 
 package com.ollitert.llm.server.data.repository
+import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.RequestLogEntry
@@ -84,7 +85,7 @@ class RequestLogStoreTest {
     RequestLogStore.add(entry("done"))
     RequestLogStore.add(entry("flying", isPending = true))
 
-    RequestLogStore.cancelAllPending()
+    RequestLogStore.cancelAllPending(CancelSource.SERVER)
 
     // The still-pending entry must reach persistence as a terminal cancellation —
     // otherwise the DB row stays isPending=true forever.
@@ -535,6 +536,17 @@ class RequestLogStoreTest {
     // No registerCancellation — cancelRequest should be a no-op (nothing to cancel)
     RequestLogStore.cancelRequest("y")
     assertFalse("cancelledByUser should NOT be set when no callback was registered", RequestLogStore.entries.value[0].cancelledByUser)
+  }
+
+  @Test
+  fun cancellationTellsTheRequestWhoStoppedIt() {
+    val sources = mutableListOf<CancelSource>()
+    RequestLogStore.registerCancellation("one") { sources.add(it) }
+    RequestLogStore.cancelRequest("one")
+    RequestLogStore.registerCancellation("two") { sources.add(it) }
+    RequestLogStore.cancelAllPending(CancelSource.SERVER)
+
+    assertEquals(listOf(CancelSource.USER, CancelSource.SERVER), sources)
   }
 
   @Test

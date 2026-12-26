@@ -32,6 +32,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.RequestLogEntry
 import com.ollitert.llm.server.data.repository.RequestLogStore
 
@@ -125,7 +126,7 @@ internal fun ClearActiveLogsDialog(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Button(
             onClick = {
-              RequestLogStore.cancelAllPending()
+              RequestLogStore.cancelAllPending(CancelSource.USER)
               viewModel.clearLogs()
               viewModel.clearAllFilters()
               viewModel.setShowClearActiveDialog(false)

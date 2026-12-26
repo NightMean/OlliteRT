@@ -19,6 +19,7 @@ package com.ollitert.llm.server.service.formats
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
+import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.ErrorKind
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -319,6 +320,46 @@ class StreamingFormatsTest {
     assertTrue(output.contains("event: error"))
     assertTrue(output.contains("invalid_request_error"))
     assertTrue(output.contains("Context length exceeded"))
+  }
+
+  @Test
+  fun onlyAServerStopEndsTheStreamWithAnError() = runBlocking {
+    val (chatOutput, chatWriter) = createWriter()
+    val chat = ChatCompletionsFormat(
+      modelName = "test-model",
+      now = 1234567890L,
+      stopSequences = null,
+      tools = null,
+      json = json,
+      includeUsage = false,
+    )
+    chat.emitHeader(chatWriter)
+    chat.emitContentDelta(chatWriter, "Partial")
+    chat.emitCutOff(chatWriter, headerWritten = true, source = CancelSource.SERVER)
+
+    assertTrue(chatOutput.toString().contains("data: {\"error\":{"))
+    assertFalse(chatOutput.toString().contains("\"finish_reason\":\"stop\""))
+
+    val (userStopOutput, userStopWriter) = createWriter()
+    chat.emitCutOff(userStopWriter, headerWritten = true, source = CancelSource.USER)
+
+    assertTrue(userStopOutput.toString().contains("\"finish_reason\":\"stop\""))
+    assertFalse(userStopOutput.toString().contains("\"error\""))
+
+    val (anthropicOutput, anthropicWriter) = createWriter()
+    val anthropic = AnthropicMessagesFormat(
+      modelName = "test-model",
+      requestModelId = "test-model",
+      stopSequences = null,
+      tools = null,
+      hasSchemaInjection = false,
+    )
+    anthropic.emitHeader(anthropicWriter)
+    anthropic.emitContentDelta(anthropicWriter, "Partial")
+    anthropic.emitCutOff(anthropicWriter, headerWritten = true, source = CancelSource.SERVER)
+
+    assertTrue(anthropicOutput.toString().contains("event: error"))
+    assertFalse(anthropicOutput.toString().contains("event: message_stop"))
   }
 
   @Test

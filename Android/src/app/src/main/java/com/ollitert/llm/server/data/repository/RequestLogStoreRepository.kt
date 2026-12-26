@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.repository
 
+import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.RequestLogEntry
@@ -44,10 +45,10 @@ interface RequestLogStoreRepository {
     category: EventCategory = EventCategory.GENERAL,
     body: String? = null,
   )
-  fun registerCancellation(id: String, onCancel: () -> Boolean)
+  fun registerCancellation(id: String, onCancel: (CancelSource) -> Boolean)
   fun unregisterCancellation(id: String)
   fun cancelRequest(id: String)
-  fun cancelAllPending()
+  fun cancelAllPending(source: CancelSource)
   fun clear()
   fun setMaxEntries(max: Int)
   fun loadEntries(entries: List<RequestLogEntry>)
@@ -76,10 +77,10 @@ class DefaultRequestLogStoreRepository @Inject constructor() : RequestLogStoreRe
     body: String?,
   ) = RequestLogStore.addEvent(message, level, modelName, category, body)
 
-  override fun registerCancellation(id: String, onCancel: () -> Boolean) = RequestLogStore.registerCancellation(id, onCancel)
+  override fun registerCancellation(id: String, onCancel: (CancelSource) -> Boolean) = RequestLogStore.registerCancellation(id, onCancel)
   override fun unregisterCancellation(id: String) = RequestLogStore.unregisterCancellation(id)
   override fun cancelRequest(id: String) = RequestLogStore.cancelRequest(id)
-  override fun cancelAllPending() = RequestLogStore.cancelAllPending()
+  override fun cancelAllPending(source: CancelSource) = RequestLogStore.cancelAllPending(source)
   override fun clear() = RequestLogStore.clear()
   override fun setMaxEntries(max: Int) = RequestLogStore.setMaxEntries(max)
   override fun loadEntries(entries: List<RequestLogEntry>) = RequestLogStore.loadEntries(entries)

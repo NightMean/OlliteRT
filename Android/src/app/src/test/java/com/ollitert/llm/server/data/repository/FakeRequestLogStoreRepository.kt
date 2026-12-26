@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.repository
 
+import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.RequestLogEntry
@@ -77,7 +78,7 @@ class FakeRequestLogStoreRepository : RequestLogStoreRepository {
     )
   }
 
-  override fun registerCancellation(id: String, onCancel: () -> Boolean) = Unit
+  override fun registerCancellation(id: String, onCancel: (CancelSource) -> Boolean) = Unit
 
   override fun unregisterCancellation(id: String) = Unit
 
@@ -86,7 +87,7 @@ class FakeRequestLogStoreRepository : RequestLogStoreRepository {
     update(id) { it.copy(isPending = false, isCancelled = true, cancelledByUser = true) }
   }
 
-  override fun cancelAllPending() {
+  override fun cancelAllPending(source: CancelSource) {
     _entries.update { current ->
       current.map { if (it.isPending) it.copy(isPending = false, isCancelled = true) else it }
     }

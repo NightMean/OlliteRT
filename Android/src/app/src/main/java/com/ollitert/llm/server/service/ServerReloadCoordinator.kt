@@ -18,6 +18,7 @@ package com.ollitert.llm.server.service
 
 import com.ollitert.llm.server.common.ServerMetrics
 import android.util.Log
+import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
@@ -97,7 +98,7 @@ object ServerReloadCoordinator {
       modelName = previousModelName,
       category = EventCategory.MODEL,
     )
-    RequestLogStore.cancelAllPending()
+    RequestLogStore.cancelAllPending(CancelSource.SERVER)
     stopKtorServerBounded(server)
     modelLifecycle.defaultModel?.let { ServerLlmModelHelper.stopResponse(it) }
     loadJob?.cancel()

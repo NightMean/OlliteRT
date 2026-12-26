@@ -41,6 +41,7 @@ import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ErrorCategory
 import com.ollitert.llm.server.data.prefs.ClientIpAccessPolicy
 import com.ollitert.llm.server.data.prefs.DATASTORE_READ_TIMEOUT_MS
+import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.allowlist.MODEL_ALLOWLIST_FILENAME
@@ -692,7 +693,7 @@ class ServerService : Service() {
     previousLoadJob?.cancel()
     loadJob = null
     // Signal request-scoped controls first so native done callbacks cannot win success.
-    RequestLogStore.cancelAllPending()
+    RequestLogStore.cancelAllPending(CancelSource.SERVER)
     ServerReloadCoordinator.stopKtorServerBounded(server)
     // Cancel any in-flight inference so the native JNI call returns quickly.
     // Without this, shutdownNow() only calls Thread.interrupt() which has no

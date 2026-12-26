@@ -19,6 +19,7 @@ package com.ollitert.llm.server.service.formats
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
+import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.ErrorKind
 
 /**
@@ -108,6 +109,27 @@ internal sealed interface StreamingFormat {
   ) {
     writer.emit("data: $oaiErrorJson\n\n")
     writer.emit(ResponseRenderer.SSE_DONE)
+  }
+
+  /**
+   * Ends a stream before the answer is complete. After a server stop, a reload or a model
+   * switch this is an error, because a normal end tells the client that the answer is complete.
+   */
+  suspend fun emitCutOff(writer: SseWriter, headerWritten: Boolean, source: CancelSource?) {
+    if (source != CancelSource.SERVER) {
+      emitCancellation(writer, headerWritten)
+      return
+    }
+    val kind = ErrorKind.UNKNOWN
+    emitError(
+      writer,
+      InferenceRunner.SERVER_STOPPED_MESSAGE,
+      suggestion = null,
+      kind = kind,
+      oaiErrorJson = ResponseRenderer.renderJsonError(InferenceRunner.SERVER_STOPPED_MESSAGE, kind = kind),
+      headerWritten = headerWritten,
+    )
+    writer.finish()
   }
 
   /**

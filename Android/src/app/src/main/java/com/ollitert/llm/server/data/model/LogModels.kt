@@ -45,6 +45,15 @@ enum class ErrorKind(val category: ErrorCategory) {
   UNKNOWN(ErrorCategory.SYSTEM),
 }
 
+/** Who stopped a request that was still running. */
+enum class CancelSource {
+  /** A stop in the Logs screen. */
+  USER,
+
+  /** A server stop, a reload or a model switch. */
+  SERVER,
+}
+
 /**
  * A single API request/response pair displayed in the Logs screen and persisted in Room.
  */

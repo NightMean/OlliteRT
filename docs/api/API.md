@@ -182,6 +182,8 @@ data: {"id":"chatcmpl-...","choices":[{"index":0,"delta":{},"finish_reason":"sto
 data: [DONE]
 ```
 
+If the server stops or changes the model during a stream, the stream ends with an `error` object and no `finish_reason`. The text before it is not complete, so send the request again. This also applies to `/v1/completions`, `/v1/responses` and `/v1/messages` (`event: error`). Without streaming, the response is a `500` with the same error message. If you stop one request in the Logs screen, its stream ends normally.
+
 When `stream_options: {"include_usage": true}` is set, a usage chunk is emitted before `[DONE]`:
 
 ```
@@ -652,7 +654,7 @@ Returns server identity, version, status, update availability, and the full list
 | `500` | Internal server error |
 | `503` | Model not loaded or server not ready |
 
-A `500` after a timeout or after a stop in the app has the header `x-should-retry: false`, so that client libraries do not start the same generation again.
+A `500` after a timeout, a stop in the app, or a server stop, reload or model switch has the header `x-should-retry: false`, so that client libraries do not start the same generation again.
 
 See [Troubleshooting → Connection Issues](../TROUBLESHOOTING.md#connection-issues) for detailed explanations of each error code.
 

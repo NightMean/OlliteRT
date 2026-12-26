@@ -32,6 +32,7 @@ import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.prefs.BLOCKING_TIMEOUT_SECONDS
 import com.ollitert.llm.server.data.prefs.CHAT_COMPLETIONS_TIMEOUT_SECONDS
+import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.ErrorKind
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
@@ -63,6 +64,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Result of a blocking run. [text] is null when the run failed, and [error] tells why.
@@ -185,10 +187,12 @@ class InferenceRunner(
     val supportAudio = model.llmSupportAudio
 
     val cancellationBridge = RequestCancellationBridge()
+    val cancelSource = AtomicReference<CancelSource?>(null)
     val inferenceActuallyStarted = AtomicBoolean(false)
     // Register cancel callback before any lock acquisition so queued requests are cancellable.
     if (logId != null) {
-      RequestLogStore.registerCancellation(logId) {
+      RequestLogStore.registerCancellation(logId) { source ->
+        cancelSource.compareAndSet(null, source)
         cancellationBridge.request() != CancellationRequestStatus.REJECTED
       }
     }
@@ -255,7 +259,12 @@ class InferenceRunner(
     }
 
     if (cancellationBridge.cancellationWasAccepted()) {
-      return handleCancellation(result, logId, requestId, endpoint, prefs, logSuffix = "user_stopped=true", returnMessage = USER_STOPPED_MESSAGE)
+      val byServer = cancelSource.get() == CancelSource.SERVER
+      return handleCancellation(
+        result, logId, requestId, endpoint, prefs,
+        logSuffix = if (byServer) "server_stopped=true" else "user_stopped=true",
+        returnMessage = if (byServer) SERVER_STOPPED_MESSAGE else USER_STOPPED_MESSAGE,
+      )
     }
 
     return if (result.error != null) {
@@ -548,6 +557,10 @@ class InferenceRunner(
     private const val TAG = "OlliteRT.Inference"
 
     internal const val USER_STOPPED_MESSAGE = "Generation stopped by user in OlliteRT"
+
+    /** For a server stop, a reload or a model switch. */
+    internal const val SERVER_STOPPED_MESSAGE =
+      "The server stopped or changed the model before the answer was complete. Send the request again."
 
     /**
      * Truncates model output at the first occurrence of any stop sequence.

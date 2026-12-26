@@ -71,8 +71,10 @@ internal fun handleBlockingInferenceError(
   val isClientError = kind == ErrorKind.CONTEXT_OVERFLOW
   val response = httpJsonError(if (isClientError) 400 else 500, errorMsg, suggestion, kind)
   // The OpenAI and Anthropic libraries send a request again after a 500. After a stop by the
-  // user or a timeout, the phone would generate the same answer up to two more times.
-  val mustNotRepeat = llmError == InferenceRunner.USER_STOPPED_MESSAGE || kind == ErrorKind.TIMEOUT
+  // user or a timeout, the phone would generate the same answer up to two more times. After a
+  // server stop, a quick repeat usually fails, because the model is not loaded yet, and hides the reason.
+  val mustNotRepeat = llmError == InferenceRunner.USER_STOPPED_MESSAGE ||
+    llmError == InferenceRunner.SERVER_STOPPED_MESSAGE || kind == ErrorKind.TIMEOUT
   return if (mustNotRepeat) response.copy(extraHeaders = mapOf("x-should-retry" to "false")) else response
 }
 
