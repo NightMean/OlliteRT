@@ -77,6 +77,8 @@ class ImportedModelCoordinator(
         withContext(NonCancellable) {
           handedToRepository = true
           protoDataStoreRepository.finalizeImportedModel(saved, previous, stagedFile)
+          // Saved values of an earlier model with this file name would replace the ones chosen now.
+          preferencesRepository.clearInferenceConfig(name)
         }
         return saved
       } finally {
