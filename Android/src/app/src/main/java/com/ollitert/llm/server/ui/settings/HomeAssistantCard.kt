@@ -166,7 +166,7 @@ internal fun HomeAssistantCard(vm: SettingsViewModel, context: Context) {
         }
         appendLine("    sensor:")
         appendLine("      - name: \"OlliteRT Configured Seed\"")
-        appendLine("        value_template: \"{{ value_json.default_seed | default('random') }}\"")
+        appendLine("        value_template: \"{{ value_json.default_seed if value_json.default_seed is number else 'random' }}\"")
         appendLine("      - name: \"OlliteRT Configured Accelerator\"")
         appendLine("        value_template: \"{{ value_json.accelerator | default('unknown') }}\"")
         appendLine()

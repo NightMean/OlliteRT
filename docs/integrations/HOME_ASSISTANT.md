@@ -151,7 +151,7 @@ rest:
     #   Authorization: "Bearer your-token"
     sensor:
       - name: "OlliteRT Configured Seed"
-        value_template: "{{ value_json.default_seed | default('random') }}"
+        value_template: "{{ value_json.default_seed if value_json.default_seed is number else 'random' }}"
       - name: "OlliteRT Active Accelerator"
         value_template: "{{ value_json.accelerator | default('unknown') }}"
 
