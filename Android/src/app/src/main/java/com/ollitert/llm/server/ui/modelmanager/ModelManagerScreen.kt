@@ -330,7 +330,8 @@ fun ModelManagerScreen(
         .align(Alignment.TopCenter)
         .padding(horizontal = 16.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
-      contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
+      // Lets the user scroll the last card above the import button (56 dp high, 16 dp from the bottom).
+      contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
     ) {
       // Search bar
       item(key = "search_bar") {
