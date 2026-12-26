@@ -479,7 +479,7 @@ class InferenceGatewayTest {
 
     InferenceGateway.executeStreaming(
       prompt = "timeout",
-      timeoutSeconds = 1,
+      timeoutSeconds = 0,
       executor = directExecutor,
       inferenceLock = lock,
       resetConversation = { prepareCount.incrementAndGet() },
@@ -602,10 +602,7 @@ class InferenceGatewayTest {
           executor = threadPool,
           inferenceLock = lock,
           resetConversation = {},
-          runInference = { _, _, _ ->
-            inferenceStarted.countDown()
-            Thread.sleep(5000)
-          },
+          runInference = { _, _, _ -> inferenceStarted.countDown() },
           cancelInference = { cancelled = true },
           elapsedMs = { tick() },
         )
@@ -625,20 +622,15 @@ class InferenceGatewayTest {
     try {
       val result = InferenceGateway.execute(
         prompt = "race",
-        timeoutSeconds = 1,
+        timeoutSeconds = 0,
         executor = threadPool,
         inferenceLock = lock,
         resetConversation = {},
-        runInference = { _, _, onError ->
-          onError("inference_failed")
-          // Don't signal done — let the latch timeout
-          Thread.sleep(3000)
-        },
+        runInference = { _, _, onError -> onError("inference_failed") },
         cancelInference = {},
         elapsedMs = { tick() },
       )
-      // The onError callback fires first with "inference_failed", then the
-      // terminal wait times out. The first error must win.
+      // The time limit is over when the wait starts, but the error came first.
       assertEquals("inference_failed", result.error)
     } finally {
       threadPool.shutdownNow()
@@ -658,10 +650,7 @@ class InferenceGatewayTest {
           executor = threadPool,
           inferenceLock = lock,
           resetConversation = {},
-          runInference = { _, _, _ ->
-            inferenceStarted.countDown()
-            Thread.sleep(5000)
-          },
+          runInference = { _, _, _ -> inferenceStarted.countDown() },
           cancelInference = {},
           elapsedMs = { tick() },
         )
@@ -957,13 +946,12 @@ class InferenceGatewayTest {
     assertTrue("onInferenceFinished must be called on exception path", finishedCalled)
   }
 
-  // Uses 1s real-time wait — CountDownLatch.await() can't use virtual time (Java blocking primitive).
   @Test
   fun streamingOnInferenceFinishedCalledOnTimeout() {
     var finishedCalled = false
     InferenceGateway.executeStreaming(
       prompt = "p",
-      timeoutSeconds = 1,
+      timeoutSeconds = 0,
       executor = directExecutor,
       inferenceLock = lock,
       resetConversation = {},
