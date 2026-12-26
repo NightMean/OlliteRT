@@ -184,6 +184,8 @@ android {
   }
   testOptions {
     unitTests.isReturnDefaultValues = true
+    // Each process has its own memory, so tests that replace static methods cannot affect each other.
+    unitTests.all { it.maxParallelForks = Runtime.getRuntime().availableProcessors().coerceIn(1, 4) }
   }
 }
 
