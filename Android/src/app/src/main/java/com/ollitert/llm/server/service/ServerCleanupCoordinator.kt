@@ -95,28 +95,31 @@ internal object ServerCleanupCoordinator {
     }, threadName).start()
   }
 
-  /** Waits for every previously queued native cleanup to finish. */
-  fun awaitPreviousCleanup() {
-    cleanupLatch.get()?.let { latch ->
-      if (latch.count > 0) {
-        Log.i(TAG, "Waiting for previous model cleanup to finish...")
-        var wasInterrupted = false
-        while (latch.count > 0) {
-          try {
-            latch.await()
-          } catch (_: InterruptedException) {
-            wasInterrupted = true
-          }
-        }
-        if (wasInterrupted) Thread.currentThread().interrupt()
-        Log.i(TAG, "Previous cleanup finished, proceeding with model load")
+  /** The last queued native cleanup. A new load must wait for it. */
+  fun lastCleanup(): CountDownLatch? = cleanupLatch.get()
+
+  /**
+   * Waits until [cleanup] and all cleanups before it have finished. Read [lastCleanup] before
+   * the load job starts: a later cleanup waits for that job, so the job must not wait for it.
+   */
+  fun awaitCleanup(cleanup: CountDownLatch?) {
+    if (cleanup == null || cleanup.count == 0L) return
+    Log.i(TAG, "Waiting for previous model cleanup to finish...")
+    var wasInterrupted = false
+    while (cleanup.count > 0) {
+      try {
+        cleanup.await()
+      } catch (_: InterruptedException) {
+        wasInterrupted = true
       }
     }
+    if (wasInterrupted) Thread.currentThread().interrupt()
+    Log.i(TAG, "Previous cleanup finished, proceeding with model load")
   }
 
   /**
    * Shared teardown sequence for service destruction and reload: collect the
-   * loaded/cached models under [ModelLifecycle.keepAliveLock], clear lifecycle
+   * loaded/cached models, clear lifecycle
    * references, and enqueue a chained background cleanup that waits for idle
    * cleanup, the in-flight load job, and executor termination before closing
    * native engines. Previously duplicated in `ServerService.onDestroy` and
@@ -131,19 +134,14 @@ internal object ServerCleanupCoordinator {
     inferenceExecutor: java.util.concurrent.ExecutorService?,
     source: String,
   ) {
-    val modelsToCleanUp = linkedSetOf<com.ollitert.llm.server.data.model.Model>()
-    synchronized(modelLifecycle.keepAliveLock) {
-      modelLifecycle.defaultModel?.let(modelsToCleanUp::add)
-      modelLifecycle.defaultModel = null
-      modelsToCleanUp.addAll(modelLifecycle.modelCache.values.filter { it.instance != null })
-      modelLifecycle.modelCache.clear()
-    }
+    val modelsToCleanUp = modelLifecycle.takeModelsForCleanup()
     if (
       loadJob != null || inferenceExecutor != null || modelsToCleanUp.isNotEmpty() ||
-      modelLifecycle.hasActiveIdleCleanup()
+      modelLifecycle.hasActiveIdleCleanup() || modelLifecycle.hasActiveIdleReload()
     ) {
       enqueueCleanup("OlliteRT-$source") {
         modelLifecycle.awaitIdleCleanup()
+        modelLifecycle.awaitIdleReload()
         loadJob?.let { job -> kotlinx.coroutines.runBlocking { job.join() } }
         if (inferenceExecutor?.awaitTermination(15, java.util.concurrent.TimeUnit.SECONDS) == false) {
           Log.w(TAG, "Inference executor did not terminate during $source")

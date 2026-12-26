@@ -56,6 +56,7 @@ import com.ollitert.llm.server.data.model.llmSupportImage
 import com.ollitert.llm.server.data.model.llmSupportThinking
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -298,6 +299,7 @@ class ServerService : Service() {
 
     // ── Model resolution + initialization (off main thread) ─────────────────
     val thisGeneration = loadGeneration.incrementAndGet()
+    val previousCleanup = ServerCleanupCoordinator.lastCleanup()
     loadJob?.cancel()
     loadJob = serviceScope.launch {
       try {
@@ -374,7 +376,7 @@ class ServerService : Service() {
         ServerMetrics.setActiveModelSize(model.totalBytes)
         RequestLogStore.addEvent("Loading model: ${model.name}", modelName = model.name, category = EventCategory.MODEL)
 
-        loadModelOnThread(model, thisGeneration, notifState)
+        loadModelOnThread(model, thisGeneration, notifState, previousCleanup)
       } catch (e: ImportedModelRecoveryException) {
         currentCoroutineContext().ensureActive()
         if (loadGeneration.get() != thisGeneration) return@launch
@@ -501,8 +503,9 @@ class ServerService : Service() {
     model: Model,
     thisGeneration: Long,
     notifState: LoadNotificationState,
+    previousCleanup: CountDownLatch?,
   ) {
-    modelLoader.loadModelOnThread(model, thisGeneration, notifState)
+    modelLoader.loadModelOnThread(model, thisGeneration, notifState, previousCleanup)
   }
 
   @Suppress("DEPRECATION") // onTrimMemory deprecated in API 34, but onTrimMemory is still called by the framework

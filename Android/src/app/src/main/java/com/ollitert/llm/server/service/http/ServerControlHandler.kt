@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -98,7 +99,9 @@ class ServerControlHandler(
    * Handles POST /v1/server/reload — triggers a model reload.
    */
   fun handleServerReload(defaultModel: Model?, keepAliveUnloadedModelName: String?): HttpResponse {
-    val modelName = defaultModel?.name ?: keepAliveUnloadedModelName
+    // After a failed load no model is active, but a reload is exactly what the client needs.
+    val failedModelName = ServerMetrics.activeModelName.value.takeIf { ServerMetrics.status.value == ServerStatus.ERROR }
+    val modelName = defaultModel?.name ?: keepAliveUnloadedModelName ?: failedModelName
       ?: return httpBadRequest("No model loaded")
     val reloadPort = ServerMetrics.port.value
     ServerService.reload(serviceContext, reloadPort, modelName)

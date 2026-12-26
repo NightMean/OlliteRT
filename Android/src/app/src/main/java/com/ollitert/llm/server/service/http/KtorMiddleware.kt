@@ -521,8 +521,8 @@ private suspend fun withRequestLoggingBody(
       // Route through ModelLifecycle: the previous direct `defaultModel = null`
       // write from this coroutine bypassed keepAliveLock and could close the
       // engine underneath a concurrently inferring request.
-      modelLifecycle.emergencyUnloadOnOom()
-      ServerMetrics.onServerError(t.message ?: "Out of memory")
+      val isRecoverable = modelLifecycle.emergencyUnloadOnOom()
+      if (!isRecoverable) ServerMetrics.onServerError(t.message ?: "Out of memory")
     }
     val errorCategory = if (t is OutOfMemoryError) ErrorCategory.INFERENCE else ErrorCategory.SYSTEM
     ServerMetrics.incrementErrorCount(errorCategory)

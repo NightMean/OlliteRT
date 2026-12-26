@@ -79,6 +79,7 @@ class ModelLifecycle(
 
   companion object {
     private const val TAG = "OlliteRT.Lifecycle"
+    private const val IDLE_RELOAD_RETRY_SECONDS = 30
   }
 
   // ── State ──────────────────────────────────────────────────────────────────
@@ -123,11 +124,28 @@ class ModelLifecycle(
    * the request thread to use a Model whose native Engine is being destroyed concurrently.
    *
    * Lock ordering (to prevent deadlock):
-   * 1. keepAliveLock — outermost, for model lifecycle transitions (load, unload, idle reload, select)
-   * 2. inferenceLock (in ServerService) — innermost, for serializing inference and config writes
+   * 1. idleReloadLock — outermost, for a complete reload from idle
+   * 2. keepAliveLock — for model lifecycle transitions (load, unload, publish, select)
+   * 3. inferenceLock (in ServerService) — innermost, for serializing inference
    * Never acquire keepAliveLock while holding inferenceLock.
    */
   val keepAliveLock = Any()
+
+  /**
+   * Held for a complete reload from idle, so that only one runs. The engine load takes
+   * 10-60 s, and [keepAliveLock] is free during it: Stop and Reload take that lock on the
+   * main thread. Take this lock before [keepAliveLock], never while holding it.
+   */
+  private val idleReloadLock = Any()
+
+  /** Guarded by [keepAliveLock]. Changes when Stop or Reload takes all models. */
+  private var modelOwnership = 0
+
+  /** Guarded by [keepAliveLock]. */
+  private var isIdleReloadRunning = false
+
+  /** After a failed reload, requests fail fast until this time instead of loading again. */
+  @Volatile private var nextIdleReloadAtMs = 0L
 
   private var activeRequestAdmissions = 0
   private var isDestroyed = false
@@ -158,7 +176,7 @@ class ModelLifecycle(
   /**
    * Called when the keep-alive idle timer fires on the main thread.
    * Posts the actual work (lock acquisition + native cleanup) to IO dispatcher to avoid
-   * blocking the main thread if the lock is held by a reload (10-60s → ANR risk).
+   * blocking the main thread.
    */
   private fun onKeepAliveTimeout() {
     lifecycleScope.launch {
@@ -272,11 +290,14 @@ class ModelLifecycle(
    * request admissions keep their lease and finish without concurrent teardown;
    * one process-wide cleanup starts after the last lease releases. New admissions
    * receive a retryable rejection until cleanup completes.
+   *
+   * Returns true when the next request loads the model again, so the server still works.
    */
-  fun emergencyUnloadOnOom() {
+  fun emergencyUnloadOnOom(): Boolean {
     val emergency = synchronized(keepAliveLock) {
-      if (isDestroyed || emergencyUnloadState != null) return
-      val model = defaultModel ?: return
+      if (isDestroyed) return false
+      if (emergencyUnloadState != null) return true
+      val model = defaultModel ?: return keepAliveUnloadedModelName != null
       Log.w(TAG, "OOM: emergency-unloading model ${model.name}")
       keepAliveUnloadedRef.set(model.name to model.prefsKey)
       defaultModel = null
@@ -306,6 +327,7 @@ class ModelLifecycle(
         emergency.cleanupFinished.countDown()
       }
     }
+    return true
   }
 
   private fun awaitLatchUninterruptibly(latch: CountDownLatch) {
@@ -374,72 +396,108 @@ class ModelLifecycle(
    * Blocks the calling thread (request handler thread) until the model is ready.
    * Returns the loaded model, or null if reload fails.
    *
-   * Intentionally holds [keepAliveLock] for the full 10-60s model init. Releasing
-   * the lock during init would allow concurrent double-reloads (crashing the
-   * non-thread-safe native SDK) and keep-alive timer interference. Concurrent
-   * requests block on the lock and get a successful response once the model is ready.
+   * Concurrent requests wait on [idleReloadLock] and get the same model. If Stop or Reload
+   * takes over in the meantime, the loaded model is closed again and not published.
    */
-  fun reloadModelFromIdle(): Model? {
+  private fun reloadModelFromIdle(): Model? = synchronized(idleReloadLock) {
+    val modelName: String
+    val ownership: Int
     synchronized(keepAliveLock) {
-      // Double-check: another thread may have already reloaded
-      if (defaultModel != null) return defaultModel
-      val modelName = keepAliveUnloadedModelName ?: return null
+      // Another request may have reloaded the model already.
+      defaultModel?.let { return it }
+      // The cleanup after an out-of-memory error waits for all admitted requests. This is
+      // one of them, so it must not wait for that cleanup.
+      if (isDestroyed || emergencyUnloadState != null || SystemClock.elapsedRealtime() < nextIdleReloadAtMs) return null
+      modelName = keepAliveUnloadedModelName ?: return null
+      ownership = modelOwnership
+      isIdleReloadRunning = true
+    }
+    var published: Model? = null
+    try {
       awaitIdleCleanup()
       Log.i(TAG, "Keep-alive: reloading model $modelName (waking from idle)")
       ServerMetrics.onKeepAliveReloadStarted()
-      try {
+      RequestLogStore.addEvent(
+        "Auto-reloading model: $modelName (keep_alive wake-up)",
+        modelName = modelName,
+        category = EventCategory.MODEL,
+      )
+      ServerMetrics.onModelReloadedFromIdle()
+
+      val loadStart = SystemClock.elapsedRealtime()
+      // pickModelByName already restores persisted inference config via restoreInferenceConfig
+      val model = pickModelByName(modelName)
+      val initErr = if (model == null) "model not found" else initializeEngine(model)
+      if (model == null || initErr.isNotEmpty()) {
+        Log.e(TAG, "Keep-alive: model reload failed: $initErr")
         RequestLogStore.addEvent(
-          "Auto-reloading model: $modelName (keep_alive wake-up)",
+          "Keep-alive reload failed: $initErr",
+          level = LogLevel.ERROR,
           modelName = modelName,
           category = EventCategory.MODEL,
         )
-        ServerMetrics.onModelReloadedFromIdle()
-
-        // pickModelByName already restores persisted inference config via restoreInferenceConfig
-        val model = pickModelByName(modelName) ?: run {
-          Log.e(TAG, "Keep-alive: model '$modelName' not found during reload")
-          // Clear unloaded state to prevent infinite retry on every subsequent request
-          // (e.g. model file was deleted while idle-unloaded)
-          keepAliveUnloadedRef.set(null to null)
-          ServerMetrics.onModelReloadedFromIdle()
-          return null
-        }
-
-        val loadStart = SystemClock.elapsedRealtime()
-        val initErr = initializeEngine(model)
-        if (initErr.isNotEmpty()) {
-          Log.e(TAG, "Keep-alive: model reload failed: $initErr")
-          RequestLogStore.addEvent(
-            "Keep-alive reload failed: $initErr",
-            level = LogLevel.ERROR,
-            modelName = modelName,
-            category = EventCategory.MODEL,
-          )
-          // Clear unloaded state to prevent infinite retry on every subsequent request
-          keepAliveUnloadedRef.set(null to null)
-          ServerMetrics.onModelReloadedFromIdle()
-          return null
-        }
-        defaultModel = model
-        modelCache[model.name] = model
-        retireOlderVersionsAfterLoad(model)
-        keepAliveUnloadedRef.set(null to null)
-        val loadMs = SystemClock.elapsedRealtime() - loadStart
-        ServerMetrics.recordModelLoadTime(loadMs)
-        RequestLogStore.addEvent(
-          "Model reloaded: ${model.name} (${loadMs}ms, keep_alive wake-up)",
-          modelName = model.name,
-          category = EventCategory.MODEL,
-        )
-        // Reset keep-alive timer for the next idle period
-        resetKeepAliveTimer()
-        return model
-      } finally {
-        // The Logs timer must stop on success, failure, early return, or exception.
-        ServerMetrics.onKeepAliveReloadFinished()
+        return null
       }
+      synchronized(keepAliveLock) {
+        if (!isDestroyed && ownership == modelOwnership) {
+          defaultModel = model
+          modelCache[model.name] = model
+          keepAliveUnloadedRef.set(null to null)
+          published = model
+        }
+      }
+      if (published == null) {
+        Log.i(TAG, "Keep-alive: server was stopped or reloaded — discarding model $modelName")
+        ServerLlmModelHelper.safeCleanup(model)
+        return null
+      }
+      retireOlderVersionsAfterLoad(model)
+      val loadMs = SystemClock.elapsedRealtime() - loadStart
+      ServerMetrics.recordModelLoadTime(loadMs)
+      RequestLogStore.addEvent(
+        "Model reloaded: ${model.name} (${loadMs}ms, keep_alive wake-up)",
+        modelName = model.name,
+        category = EventCategory.MODEL,
+      )
+      // Reset keep-alive timer for the next idle period
+      resetKeepAliveTimer()
+      return model
+    } finally {
+      synchronized(keepAliveLock) {
+        isIdleReloadRunning = false
+        // Keep the idle state after a failure, for example when memory was short for a
+        // moment. Without it, every later request would fail until a manual restart.
+        if (published == null && !isDestroyed && ownership == modelOwnership) {
+          nextIdleReloadAtMs = SystemClock.elapsedRealtime() + IDLE_RELOAD_RETRY_SECONDS * 1000L
+          ServerMetrics.onModelIdleUnloaded()
+        }
+      }
+      // The Logs timer must stop on success, failure, early return, or exception.
+      ServerMetrics.onKeepAliveReloadFinished()
     }
   }
+
+  /**
+   * Hands all loaded models to the caller for cleanup and clears the lifecycle references.
+   * A reload from idle that still runs drops its result, see [awaitIdleReload].
+   */
+  internal fun takeModelsForCleanup(): Set<Model> = synchronized(keepAliveLock) {
+    modelOwnership++
+    nextIdleReloadAtMs = 0L
+    // Otherwise a request to the next server would load this model next to the new one.
+    keepAliveUnloadedRef.set(null to null)
+    val models = linkedSetOf<Model>()
+    defaultModel?.let(models::add)
+    defaultModel = null
+    models.addAll(modelCache.values.filter { it.instance != null })
+    modelCache.clear()
+    models
+  }
+
+  internal fun hasActiveIdleReload(): Boolean = synchronized(keepAliveLock) { isIdleReloadRunning }
+
+  /** Waits off the main thread until a reload from idle has published or closed its model. */
+  internal fun awaitIdleReload() = synchronized(idleReloadLock) {}
 
   // ── Model lookup ───────────────────────────────────────────────────────────
 
@@ -629,18 +687,21 @@ class ModelLifecycle(
    * active model, and returns a descriptive error if there's a mismatch.
    */
   fun selectModel(requestedModel: String?): ModelSelection {
+    // If model was unloaded due to keep_alive idle timeout, auto-reload it.
+    // After reload, fall through to the name-matching check below — don't return Ok
+    // blindly, since the client may have requested a different model than what was
+    // idle-unloaded.
+    if (defaultModel == null && keepAliveUnloadedModelName != null && reloadModelFromIdle() == null) {
+      return ModelSelection.Error(
+        503,
+        "Failed to reload model after idle timeout — check logs for details",
+        retryAfterSeconds = IDLE_RELOAD_RETRY_SECONDS,
+      )
+    }
+
     // The HTTP layer holds RequestAdmission across this call and the complete response.
     // This lock makes selection atomic with unload/reload lifecycle transitions.
     synchronized(keepAliveLock) {
-      // If model was unloaded due to keep_alive idle timeout, auto-reload it.
-      // After reload, fall through to the name-matching check below — don't return Ok
-      // blindly, since the client may have requested a different model than what was
-      // idle-unloaded.
-      if (defaultModel == null && ServerMetrics.isIdleUnloaded.value) {
-        reloadModelFromIdle()
-          ?: return ModelSelection.Error(503, "Failed to reload model after idle timeout — check logs for details")
-      }
-
       val active = defaultModel
         ?: return ModelSelection.Error(503, "No model is currently loaded")
 

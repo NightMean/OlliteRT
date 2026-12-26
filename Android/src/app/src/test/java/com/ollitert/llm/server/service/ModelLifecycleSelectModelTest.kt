@@ -89,6 +89,31 @@ class ModelLifecycleSelectModelTest {
     recoveredAdmission?.close()
   }
 
+  @Test(timeout = 10_000)
+  fun requestThatIsAdmittedDuringEmergencyUnloadFailsInsteadOfWaitingForItself() {
+    lifecycle.defaultModel = testModel
+    val failedRequest = requireNotNull(lifecycle.tryAcquireRequestAdmission())
+    val secondRequest = requireNotNull(lifecycle.tryAcquireRequestAdmission())
+    assertTrue(lifecycle.emergencyUnloadOnOom())
+    failedRequest.close()
+
+    val selection = lifecycle.selectModel(null) as ModelLifecycle.ModelSelection.Error
+
+    assertEquals(503, selection.statusCode)
+    secondRequest.close()
+    lifecycle.awaitIdleCleanup()
+  }
+
+  @Test
+  fun modelsTakenForCleanupAreNotReloadedByALaterRequest() {
+    lifecycle.defaultModel = testModel
+    lifecycle.emergencyUnloadOnOom()
+
+    lifecycle.takeModelsForCleanup()
+
+    assertNull(lifecycle.keepAliveUnloadedModelName)
+  }
+
   @Test
   fun selectModel_returnsOk_whenModelLoadedAndNoModelRequested() {
     lifecycle.defaultModel = testModel

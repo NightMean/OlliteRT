@@ -36,6 +36,7 @@ import com.ollitert.llm.server.data.model.llmSupportThinking
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.inference.ModelLifecycle
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.buildJsonObject
@@ -70,11 +71,13 @@ internal class ServerModelLoader(
     model: Model,
     thisGeneration: Long,
     notifState: LoadNotificationState,
+    previousCleanup: CountDownLatch?,
   ) {
     try {
       ServerCleanupCoordinator.checkStorageBeforeLoad(context)
-      ServerCleanupCoordinator.awaitPreviousCleanup()
+      ServerCleanupCoordinator.awaitCleanup(previousCleanup)
       modelLifecycle.awaitIdleCleanup()
+      if (loadGeneration.get() != thisGeneration) return
 
       val loadStart = SystemClock.elapsedRealtime()
       initializeOrWarmUp(model)
@@ -90,6 +93,9 @@ internal class ServerModelLoader(
           false
         } else {
           onModelPublished(model)
+          // In the same lock: Stop and Reload take the model under it before they set their
+          // own status, so "running" cannot replace a later "stopped".
+          ServerMetrics.onServerRunning(notifState.advertisedHost, notifState.isLoopbackOnly)
           true
         }
       }
@@ -105,7 +111,6 @@ internal class ServerModelLoader(
       ServerMetrics.setThinkingEnabled(model.isThinkingEnabled)
       ServerMetrics.setSpeculativeDecodingEnabled(model.isSpeculativeDecodingEnabled)
       ServerMetrics.setInferenceSettings(model.configValues)
-      ServerMetrics.onServerRunning(notifState.advertisedHost, notifState.isLoopbackOnly)
       modelLifecycle.resetKeepAliveTimer()
       RequestLogStore.addEvent(
         "Model ready: ${model.name} (${SystemClock.elapsedRealtime() - loadStart}ms)",
@@ -115,7 +120,7 @@ internal class ServerModelLoader(
       logVerboseModelConfig(model)
       if (handleQueuedReload(model)) return
       logActiveSystemPrompt(model)
-      notificationManager.updateToRunning(model, notifState)
+      if (loadGeneration.get() == thisGeneration) notificationManager.updateToRunning(model, notifState)
     } catch (t: Throwable) {
       handleModelLoadFailure(t, model, thisGeneration, notifState)
     }
