@@ -72,12 +72,12 @@ fun MarkdownText(
       markdownAnnotator { content, child ->
         if (child.type == MarkdownTokenTypes.TEXT) {
           val nodeText = child.getTextInNode(content).toString()
-          val nodeTextLower = nodeText.lowercase()
           val ranges = mutableListOf<IntRange>()
           for (word in searchWords) {
             var start = 0
             while (true) {
-              val idx = nodeTextLower.indexOf(word, start)
+              // Search the text itself: lowercase() can change its length.
+              val idx = nodeText.indexOf(word, start, ignoreCase = true)
               if (idx < 0) break
               ranges.add(idx until idx + word.length)
               start = idx + 1

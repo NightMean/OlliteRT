@@ -48,12 +48,12 @@ fun highlightSearchMatches(
   if (query.isBlank()) return AnnotatedString(text)
   val words = query.trim().lowercase().split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
   if (words.isEmpty()) return AnnotatedString(text)
-  val textLower = text.lowercase()
   val ranges = mutableListOf<IntRange>()
   for (word in words) {
     var start = 0
     while (true) {
-      val idx = textLower.indexOf(word, start)
+      // Search the text itself: lowercase() can change its length ("İ" becomes two characters).
+      val idx = text.indexOf(word, start, ignoreCase = true)
       if (idx < 0) break
       ranges.add(idx until idx + word.length)
       start = idx + 1

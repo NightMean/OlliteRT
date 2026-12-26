@@ -124,10 +124,9 @@ internal fun buildHighlightedString(
 ): AnnotatedString = buildAnnotatedString {
   if (baseColor != null) pushStyle(SpanStyle(color = baseColor))
   var start = 0
-  val lowerText = text.lowercase()
-  val lowerQuery = query.lowercase()
   while (start < text.length) {
-    val idx = lowerText.indexOf(lowerQuery, start)
+    // Search the text itself: lowercase() can change its length ("İ" becomes two characters).
+    val idx = text.indexOf(query, start, ignoreCase = true)
     if (idx < 0) { append(text.substring(start)); break }
     append(text.substring(start, idx))
     withStyle(SpanStyle(background = SearchHighlightColor)) {
@@ -148,12 +147,10 @@ internal fun overlaySearchHighlights(
   query: String,
 ): AnnotatedString {
   val text = base.text
-  val lowerText = text.lowercase()
-  val lowerQuery = query.lowercase()
   val matches = mutableListOf<IntRange>()
   var searchFrom = 0
   while (searchFrom < text.length) {
-    val idx = lowerText.indexOf(lowerQuery, searchFrom)
+    val idx = text.indexOf(query, searchFrom, ignoreCase = true)
     if (idx < 0) break
     matches.add(idx until (idx + query.length))
     searchFrom = idx + query.length
