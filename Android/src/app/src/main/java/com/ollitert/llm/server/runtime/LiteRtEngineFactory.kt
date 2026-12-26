@@ -341,8 +341,11 @@ object LiteRtEngineFactory {
     } catch (e: Exception) {
       Log.e(TAG, "Engine init failed for '${model.name}' with ${preferredBackend::class.simpleName}: " +
         "[${e::class.simpleName}] ${e.message}", e)
-      // Safety-net: retry with CPU fallback if GPU init failed
-      if (preferredBackend is Backend.GPU && canFallbackToCpu) {
+      // Safety-net: retry with CPU fallback if GPU init failed. A model on the CPU can also use the
+      // GPU, for its vision or audio part.
+      val mediaUsedGpu = (supportImage && visionBackend is Backend.GPU) || (supportAudio && audioBackend is Backend.GPU)
+      val usedGpu = preferredBackend is Backend.GPU || (preferredBackend is Backend.CPU && mediaUsedGpu)
+      if (usedGpu && canFallbackToCpu) {
         Log.w(TAG, "GPU initialization failed, retrying with CPU backend")
         ServerMetrics.onCpuFallbackStarted()
         RequestLogStore.addEvent(
@@ -358,9 +361,12 @@ object LiteRtEngineFactory {
         }
         try {
           model.instance = initEngineWithConversation(
-            // CPU fallback also forces the vision backend to CPU — a GPU that just failed
-            // for the main backend is unlikely to succeed for vision either.
-            engineConfig = engineConfigFor(Backend.CPU(), Backend.CPU(), audioBackend, false),
+            // CPU fallback also forces the vision and audio backends to CPU — a GPU that
+            // just failed for one part is unlikely to succeed for the others.
+            engineConfig = engineConfigFor(
+              Backend.CPU(), Backend.CPU(), Backend.CPU(),
+              speculativeDecoding = enableSpeculativeDecoding && preferredBackend is Backend.CPU,
+            ),
             enableConversationConstrainedDecoding = enableConversationConstrainedDecoding,
             topK = topK,
             topP = topP,
