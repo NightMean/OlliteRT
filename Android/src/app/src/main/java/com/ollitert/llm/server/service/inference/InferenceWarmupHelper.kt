@@ -58,6 +58,8 @@ internal object InferenceWarmupHelper {
     if (error != null && error.startsWith("model_init_failed:")) {
       throw RuntimeException(error.removePrefix("model_init_failed: "))
     }
+    // An Error, such as running out of memory, arrives without the prefix of a failed load.
+    if (model.instance == null) throw RuntimeException(error ?: "The model did not load")
     val snippet = result?.take(LOG_ERROR_PREVIEW_SHORT_CHARS)?.replace("\n", " ") ?: "no response"
     RequestLogStore.addEvent(
       "Sending a warmup message: \"$WARMUP_MESSAGE\" → \"$snippet\" (${elapsedMs}ms)",
