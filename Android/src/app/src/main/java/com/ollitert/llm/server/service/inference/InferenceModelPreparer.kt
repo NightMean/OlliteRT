@@ -21,6 +21,7 @@ import android.util.Log
 import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.runtime.LiteRtEngineFactory
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 
 internal data class ConversationPreparation(
@@ -52,6 +53,8 @@ internal object InferenceModelPreparer {
     if (!needsReinit) return null
 
     if (model.instance != null) {
+      // Checked before the working engine is closed, so that text requests still work afterwards.
+      LiteRtEngineFactory.storageErrorForReload(context, model)?.let { return it }
       Log.i(TAG, "Re-initializing model for vision/audio support")
       ServerLlmModelHelper.safeCleanup(model)
     }

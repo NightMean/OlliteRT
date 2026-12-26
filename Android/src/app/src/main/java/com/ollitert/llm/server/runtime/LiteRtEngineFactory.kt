@@ -156,6 +156,17 @@ object LiteRtEngineFactory {
     return null
   }
 
+  /** Returns an error text when the storage is too small to load the running [model] again with its media parts. */
+  fun storageErrorForReload(context: Context, model: Model): String? {
+    val modelFile = File(model.getPath(context = context))
+    val backend = if (model.loadedAccelerator == Accelerator.CPU.label) Backend.CPU() else Backend.GPU()
+    return CpuWeightCache.storageError(context, backend, modelFile, cacheDirFor(context, modelFile.path), hasMediaParts = true)
+  }
+
+  /** The runtime stores its caches next to the model by default. */
+  private fun cacheDirFor(context: Context, modelPath: String): File? =
+    if (modelPath.startsWith("/data/local/tmp")) context.getExternalFilesDir(null) else null
+
   data class BackendResolution(
     val preferredBackend: Backend,
     val visionBackend: Backend,
@@ -270,8 +281,7 @@ object LiteRtEngineFactory {
     val visionBackend = backendResolution.visionBackend
     val canFallbackToCpu = backendResolution.canFallbackToCpu
     val modelPath = model.getPath(context = context)
-    // The runtime stores its caches next to the model by default.
-    val cacheDir = if (modelPath.startsWith("/data/local/tmp")) context.getExternalFilesDir(null) else null
+    val cacheDir = cacheDirFor(context, modelPath)
 
     fun storageErrorFor(backend: Backend) = CpuWeightCache.storageError(
       context, backend, File(modelPath), cacheDir, hasMediaParts = supportImage || supportAudio,
