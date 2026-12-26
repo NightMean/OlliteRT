@@ -247,7 +247,8 @@ internal class AnthropicMessagesFormat(
         emitSse(writer, "content_block_delta", payload)
         closeCurrentBlock(writer)
       }
-      if (fullText.isNotEmpty()) {
+      // Tool calls that come from the text are sent as tool_use blocks, not as raw text too.
+      if (fullText.isNotEmpty() && (parsedToolCalls.isEmpty() || nativeToolCalls.isNotEmpty())) {
         openBlockIfNeeded(writer, "text")
         val esc = BridgeUtils.escapeSseText(fullText)
         val payload = """{"type":"content_block_delta","index":$currentBlockIndex,"delta":{"type":"text_delta","text":"$esc"}}"""

@@ -166,7 +166,7 @@ internal class InferenceStreamingCoordinator(
 
       val capturedNativeToolCalls = session.capturedNativeToolCalls
 
-      if (!format.bufferAllTokens && format.emitsHeaderEarly && !writer.isCancelled) {
+      if (format.emitsHeaderEarly && !writer.isCancelled) {
         try {
           format.emitHeader(writer)
           state.headerWritten = true
