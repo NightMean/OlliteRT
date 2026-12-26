@@ -66,6 +66,13 @@ import com.ollitert.llm.server.floatingmonitor.resolveFloatingMonitorEnabled
 
 private const val TAG = "OlliteRT.SettingsVM"
 
+/** Switches to the setting that the screen shows only together with them. */
+private val dependentSettingKeys = mapOf(
+  KEEP_ALIVE.key to KEEP_ALIVE_TIMEOUT.key,
+  AUTO_UPDATE_CHECK.key to CHECK_FREQUENCY.key,
+  STT_TRANSCRIPTION_PROMPT.key to STT_TRANSCRIPTION_PROMPT_TEXT.key,
+)
+
 /**
  * ViewModel for the Settings screen. Owns all settings state, validation,
  * change detection, search filtering, and save/reset logic.
@@ -254,9 +261,15 @@ class SettingsViewModel @Inject constructor(
     }
   }
 
-  /** Returns true if an individual setting matches the current search query. */
+  /** Returns true if an individual setting, or a setting that is part of its row, matches the current search query. */
   fun settingVisible(settingKey: String): Boolean {
     if (searchQuery.isBlank()) return true
+    if (matchesSearch(settingKey)) return true
+    val dependentKey = dependentSettingKeys[settingKey] ?: return false
+    return matchesSearch(dependentKey)
+  }
+
+  private fun matchesSearch(settingKey: String): Boolean {
     val searchable = searchableTextByKey[settingKey] ?: return true
     return matchesSearchQuery(searchable, searchQuery)
   }
