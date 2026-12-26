@@ -13,12 +13,12 @@ OlliteRT bundles Google's [LiteRT LM](https://github.com/google-ai-edge/LiteRT-L
 
 ## Google Tensor NPU Runtime
 
-The app includes Google's NPU runtime for Tensor chips (Pixel). To use it, import a `.litertlm` model that was compiled for the exact chip, such as Tensor G5, and select **NPU** as a compatible accelerator.
+The app includes Google's NPU runtime for Tensor chips (Pixel). To use it, import a `.litertlm` model that was compiled for the exact chip, such as Tensor G5. The app detects such files during import and selects the NPU, which Pixel devices show as **TPU**. For the settings of these models, see [Model Variants](MODELS.md#model-variants).
 
-- Temperature, Top-K, Top-P, and seed settings have no effect on the NPU.
-- The maximum context size is fixed when the model is compiled. Set **Max Tokens** to that size, not higher.
+- **Temperature**, **Top-K**, and **Top-P** are disabled, and a `seed` in API requests has no effect.
+- The context size is fixed when the model is compiled. The app reads it from the file and locks **Max Tokens** to it. If the file does not show its size, enter the size from the model card.
 - If loading on the NPU fails, the app does not try the CPU or GPU.
-- A model that was not compiled for the NPU can run slowly on the CPU, even when **NPU** is selected.
+- A model that was not compiled for the NPU can run slowly on the CPU, even when the NPU is selected.
 - Image and audio parts run on the NPU when they were compiled for it. Otherwise, they run on the GPU or CPU.
 
 When you update LiteRT LM, update `litertNpuRuntime` in `Android/src/gradle/libs.versions.toml` in the same change. Use the `com.google.ai.edge.litert` version listed in the POM of the new `litertlm-android` release. If the versions do not match, model loading can fail with `Failed to allocate tensors`.
