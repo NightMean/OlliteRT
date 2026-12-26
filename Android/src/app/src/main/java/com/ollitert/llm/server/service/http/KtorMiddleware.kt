@@ -56,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.serialization.json.Json
 
 private const val TAG = "OlliteRT.Middleware"
 
@@ -253,6 +254,15 @@ fun Application.configureCors(serviceContext: Context) {
     allowHeader("User-Agent")
     allowHeader("Accept")
     allowHeader("X-Requested-With")
+    // The OpenAI and Anthropic SDKs send these from a browser. Without them the preflight fails.
+    allowHeader("x-api-key")
+    allowHeader("anthropic-version")
+    allowHeader("anthropic-beta")
+    allowHeader("anthropic-dangerous-direct-browser-access")
+    allowHeadersPrefixed("x-stainless-")
+    allowHeadersPrefixed("openai-")
+    exposeHeader(HttpHeaders.RetryAfter)
+    exposeHeader("x-request-id")
     maxAgeInSeconds = CORS_PREFLIGHT_MAX_AGE_SECONDS
 
     if (allowedOrigins == "*") {
@@ -411,15 +421,21 @@ private suspend fun withRequestLoggingBody(
   var requestBodySnapshot: String? = null
   var responseBodySnapshot: String? = null
 
+  // Anthropic SDKs do not accept the OpenAI error format.
+  fun errorInClientFormat(error: HttpResponse.Json) =
+    if (anthropicRequest) toAnthropicError(Json, error) else error
+
   val response: HttpResponse = try {
     val contentLength = call.request.headers["Content-Length"]?.toLongOrNull()
     if (contentLength == null && call.request.headers[HttpHeaders.TransferEncoding] != null) {
       // Chunked transfer-encoding cannot be bounded before
       // receiveText() materializes the whole body as a String — on a low-RAM
       // device that is an OOM/model-eviction DoS. Fail loud instead.
-      val noLengthResponse = httpJsonError(
-        413,
-        "Request must declare Content-Length. Chunked transfer-encoding is not supported by this server.",
+      val noLengthResponse = errorInClientFormat(
+        httpJsonError(
+          413,
+          "Request must declare Content-Length. Chunked transfer-encoding is not supported by this server.",
+        ),
       )
       requestBodySnapshot = "[No Content-Length declared]"
       finalizeLogEntry(logId, startMs, noLengthResponse, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
@@ -428,7 +444,9 @@ private suspend fun withRequestLoggingBody(
       return
     }
     if (contentLength != null && contentLength > MAX_FILE_SIZE_BYTES) {
-      val tooLargeResponse = httpPayloadTooLarge("Request body too large (${contentLength / 1_000_000}MB). Maximum: ${MAX_FILE_SIZE_BYTES / 1_000_000}MB.")
+      val tooLargeResponse = errorInClientFormat(
+        httpPayloadTooLarge("Request body too large (${contentLength / 1_000_000}MB). Maximum: ${MAX_FILE_SIZE_BYTES / 1_000_000}MB."),
+      )
       requestBodySnapshot = "[Content-Length exceeded: $contentLength]"
       finalizeLogEntry(logId, startMs, tooLargeResponse, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
       call.response.headers.append("x-request-id", logId)
@@ -441,8 +459,7 @@ private suspend fun withRequestLoggingBody(
       withTimeoutOrNull(REQUEST_BODY_READ_TIMEOUT_MS) { withContext(Dispatchers.IO) { call.receiveText() } }
         ?: run {
           val message = "Request body took too long to receive"
-          val response = if (anthropicRequest) httpAnthropicError(408, "invalid_request_error", message)
-            else httpJsonError(408, message)
+          val response = errorInClientFormat(httpJsonError(408, message))
           finalizeLogEntry(logId, startMs, response, "[Request body read timed out]", response.body, defaultModel?.name)
           call.response.headers.append("x-request-id", logId)
           call.respondHttpResponse(response)
@@ -452,8 +469,8 @@ private suspend fun withRequestLoggingBody(
       System.gc()
       Log.w(TAG, "receiveText() OOM — returning HTTP 413 to client")
       ServerMetrics.incrementErrorCount(ErrorCategory.NETWORK)
-      val oomResponse = httpPayloadTooLarge(
-        "Request body too large — server ran out of memory parsing the request",
+      val oomResponse = errorInClientFormat(
+        httpPayloadTooLarge("Request body too large — server ran out of memory parsing the request"),
       )
       requestBodySnapshot = "[OOM during body read]"
       finalizeLogEntry(logId, startMs, oomResponse, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
@@ -475,8 +492,10 @@ private suspend fun withRequestLoggingBody(
 
     // Control and token-count requests do not use the model, so they work also while it is busy.
     if (admitModelRequest && prefs.rejectWhenBusy && ServerMetrics.isInferring.value) {
-      val busyResponse = httpServiceUnavailable(
-        "Server is busy processing another request. Disable \"Reject Requests When Busy\" in settings to queue instead.",
+      val busyResponse = errorInClientFormat(
+        httpServiceUnavailable(
+          "Server is busy processing another request. Disable \"Reject Requests When Busy\" in settings to queue instead.",
+        ),
       )
       // Apply the same image-compaction as captureBody — the raw body can hold
       // multi-MB base64 payloads that must not sit in the log ring verbatim.
@@ -488,7 +507,7 @@ private suspend fun withRequestLoggingBody(
     }
 
     if (!beforeHandler()) {
-      val recoveryResponse = httpServiceUnavailable(MODEL_RECOVERY_IN_PROGRESS_MESSAGE)
+      val recoveryResponse = errorInClientFormat(httpServiceUnavailable(MODEL_RECOVERY_IN_PROGRESS_MESSAGE))
       requestBodySnapshot = "[Request rejected during model OOM recovery]"
       finalizeLogEntry(
         logId,
@@ -522,7 +541,7 @@ private suspend fun withRequestLoggingBody(
     responseBodySnapshot = t.message
     val errorMsg = if (t is OutOfMemoryError) "out_of_memory" else "internal_error"
     val suggestion = if (t is OutOfMemoryError) "Try a smaller model or reduce max_tokens" else null
-    httpInternalError(errorMsg, suggestion)
+    errorInClientFormat(httpInternalError(errorMsg, suggestion))
   }
 
   finalizeLogEntry(logId, startMs, response, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)

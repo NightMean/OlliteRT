@@ -100,10 +100,10 @@ class KtorServer(
       install(ContentNegotiation) { json(json) }
       install(StatusPages) {
         exception<PayloadTooLargeException> { call, _ ->
-          call.respondHttpResponse(httpPayloadTooLarge("Request body exceeds the 50MB limit"))
+          call.respondHttpResponse(errorForPath(call, httpPayloadTooLarge("Request body exceeds the 50MB limit")))
         }
         status(HttpStatusCode.MethodNotAllowed) { call, _ ->
-          withGetLogging(call) { httpMethodNotAllowed() }
+          withGetLogging(call) { errorForPath(call, httpMethodNotAllowed()) }
         }
         status(HttpStatusCode.NotFound) { _ ->
           // A handler that found its route but not the item has already written its answer.
@@ -112,7 +112,7 @@ class KtorServer(
           val unsupportedMsg = RouteResolver.getUnsupportedEndpointMessage(uri)
           val response = if (unsupportedMsg != null) httpJsonError(404, unsupportedMsg)
           else httpNotFound()
-          withGetLogging(call) { response }
+          withGetLogging(call) { errorForPath(call, response) }
         }
       }
       install(HttpRequestLifecycle) {
@@ -138,6 +138,10 @@ class KtorServer(
   fun updateClientIpAccessPolicy(policy: ClientIpAccessPolicy) {
     clientIpAccessPolicy.set(policy)
   }
+
+  // Anthropic SDKs do not accept the OpenAI error format.
+  private fun errorForPath(call: ApplicationCall, error: HttpResponse.Json): HttpResponse.Json =
+    if (RouteResolver.isAnthropicApiPath(call.request.uri)) toAnthropicError(json, error) else error
 
   internal suspend fun requireAuth(call: ApplicationCall): Boolean =
     requireAuth(call, serviceContext)
@@ -202,9 +206,8 @@ class KtorServer(
     val gate = if (inferenceRequest) requestBodyAdmission else controlBodyAdmission
     val admission = gate.tryAcquire() ?: run {
       val message = "Too many in-flight requests. Retry later."
-      val response = if (anthropicRequest) {
-        httpAnthropicError(503, "overloaded_error", message).copy(extraHeaders = mapOf("Retry-After" to "5"))
-      } else httpServiceUnavailable(message)
+      val busy = httpServiceUnavailable(message)
+      val response = if (anthropicRequest) toAnthropicError(json, busy) else busy
       withGetLogging(call) { response }
       return
     }

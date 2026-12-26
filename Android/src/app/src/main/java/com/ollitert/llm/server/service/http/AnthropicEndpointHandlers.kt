@@ -23,6 +23,8 @@ import com.ollitert.llm.server.service.inference.*
 
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Wire-up for the Anthropic Messages API endpoints.
@@ -200,22 +202,24 @@ internal fun reshapeAnthropicJsonResponse(
     }
     return response.copy(body = body)
   }
-  // Map OAI error envelope → Anthropic. Best-effort message extraction.
+  return toAnthropicError(json, response)
+}
+
+/** Changes an OpenAI error answer to the Anthropic format and keeps its headers, such as Retry-After. */
+internal fun toAnthropicError(json: Json, response: HttpResponse.Json): HttpResponse.Json {
   val message = try {
-    val obj = json.parseToJsonElement(response.body)
-    val errObj = (obj as? kotlinx.serialization.json.JsonObject)?.get("error")
-    (errObj as? kotlinx.serialization.json.JsonObject)?.get("message")?.toString()?.removeSurrounding("\"")
-      ?: response.body
+    json.parseToJsonElement(response.body).jsonObject.getValue("error").jsonObject.getValue("message").jsonPrimitive.content
   } catch (_: Exception) {
     response.body
   }
   val errorType = when (response.statusCode) {
-    400 -> "invalid_request_error"
+    400, 405, 408, 415 -> "invalid_request_error"
     401 -> "authentication_error"
+    403 -> "permission_error"
     404 -> "not_found_error"
     413 -> "request_too_large"
     503 -> "overloaded_error"
     else -> "api_error"
   }
-  return httpAnthropicError(response.statusCode, errorType, message)
+  return response.copy(body = ResponseRenderer.renderAnthropicError(errorType, message))
 }
