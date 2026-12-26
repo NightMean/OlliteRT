@@ -393,7 +393,9 @@ class SettingsViewModel @Inject constructor(
     for (def in allSettingDefs) {
       if (def.key in networkPolicy.settingKeys || def.key == "bearer_token" || def.key == "default_model" || def.card == CardId.HF_TOKEN) continue // managed separately
       val entry = entryByKey[def.key] ?: continue
-      persistViaDefinition(def, entry)
+      // The REST API can change a setting while this screen is open. Keep that value
+      // when the user did not edit the setting here, and show it.
+      if (entry.isChanged) persistViaDefinition(def, entry) else reloadViaDefinition(def, entry)
     }
 
     // ── Side effects ──
@@ -443,6 +445,20 @@ class SettingsViewModel @Inject constructor(
       SaveResult.NeedsRestart(keepScreenOn = keepScreenOnEntry.current)
     } else {
       SaveResult.Success
+    }
+  }
+
+  /** Replaces a setting that has no edits with the stored value. */
+  @Suppress("UNCHECKED_CAST")
+  private fun reloadViaDefinition(def: SettingDef, entry: SettingEntry<*>) {
+    when (def) {
+      is SettingDef.Toggle -> (entry as SettingEntry<Boolean>).reset(def.read(preferencesRepository))
+      is SettingDef.TextInput -> (entry as SettingEntry<String>).reset(def.read(preferencesRepository))
+      is SettingDef.NumericInput -> (entry as SettingEntry<Int>).reset(def.read(preferencesRepository))
+      is SettingDef.NumericWithUnit -> (entry as SettingEntry<Long>).reset(def.read(preferencesRepository))
+      is SettingDef.NumericPlain -> (entry as SettingEntry<Int>).reset(def.read(preferencesRepository))
+      is SettingDef.Dropdown -> (entry as SettingEntry<String?>).reset(def.read(preferencesRepository))
+      is SettingDef.Custom -> {}
     }
   }
 
@@ -527,8 +543,15 @@ class SettingsViewModel @Inject constructor(
     for (def in allSettingDefs) {
       val entry = entryByKey[def.key] ?: continue
       when (def) {
-        is SettingDef.Toggle -> (entry as SettingEntry<Boolean>).reset(def.resetDefault)
-        is SettingDef.TextInput -> (entry as SettingEntry<String>).reset(def.resetDefault)
+        // The cleared preference reads as the fresh-install default. Store the reset default where it differs.
+        is SettingDef.Toggle -> {
+          (entry as SettingEntry<Boolean>).reset(def.resetDefault)
+          if (def.resetDefault != def.default) persistViaDefinition(def, entry)
+        }
+        is SettingDef.TextInput -> {
+          (entry as SettingEntry<String>).reset(def.resetDefault)
+          if (def.resetDefault != def.default) persistViaDefinition(def, entry)
+        }
         is SettingDef.NumericInput -> (entry as SettingEntry<Int>).reset(def.default)
         is SettingDef.NumericWithUnit -> (entry as SettingEntry<Long>).reset(def.defaultValue)
         is SettingDef.NumericPlain -> (entry as SettingEntry<Int>).reset(def.default)
@@ -580,6 +603,7 @@ class SettingsViewModel @Inject constructor(
 
   fun syncCrossChannelNotify() {
     preferencesRepository.setCrossChannelNotifyEnabled(crossChannelNotifyEntry.current)
+    crossChannelNotifyEntry.apply() // This value is stored now, so a later change back is an edit.
   }
 
   // ─── Validation ──────────────────────────────────────────────────────────

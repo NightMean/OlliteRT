@@ -87,6 +87,16 @@ class SettingsViewModelTest {
     assertEquals("newer", vm.defaultModelEntry.current)
   }
 
+  @Test fun savingOneSettingKeepsAndShowsOtherSettingsChangedByTheApi() {
+    fakePreferences.setKeepAliveEnabled(!vm.keepAliveEnabledEntry.saved)
+    val fromApi = fakePreferences.isKeepAliveEnabled()
+    vm.verboseDebugEnabledEntry.update(!vm.verboseDebugEnabledEntry.saved)
+    assertTrue(vm.save(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.Success)
+    assertEquals(fromApi, fakePreferences.isKeepAliveEnabled())
+    assertEquals(fromApi, vm.keepAliveEnabledEntry.current)
+    assertEquals(vm.verboseDebugEnabledEntry.current, fakePreferences.isVerboseDebugEnabled())
+  }
+
   private val testDispatcher = StandardTestDispatcher()
   private val mockContext: Context = mockk(relaxed = true)
   private val mockPersistence: RequestLogRepository = mockk(relaxed = true)
