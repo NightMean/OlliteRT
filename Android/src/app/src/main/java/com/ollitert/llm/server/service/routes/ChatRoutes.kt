@@ -72,7 +72,7 @@ internal fun Routing.chatRoutes(server: KtorServer) {
           val accept = redacted["Accept"] ?: redacted["accept"] ?: ""
           val cl = redacted["Content-Length"] ?: redacted["content-length"] ?: ""
           val hasApiKey = (redacted["x-api-key"] != null || redacted["X-Api-Key"] != null).toString()
-          Log.i("OlliteRT.Server", "ANTHROPIC_REQ headers: ua=\"$ua\" anthropic-version=\"$av\" accept=\"$accept\" content-length=$cl x-api-key=$hasApiKey body_chars=${body.length} body_head=\"${body.take(200).replace("\n", "\\n")}\"")
+          Log.i("OlliteRT.Server", "ANTHROPIC_REQ headers: ua=\"$ua\" anthropic-version=\"$av\" accept=\"$accept\" content-length=$cl x-api-key=$hasApiKey body_chars=${body.length}")
         }
         anthropicEndpointHandlers.handleMessages(body, captureBody, captureResponse, logId, prefs)
       }
