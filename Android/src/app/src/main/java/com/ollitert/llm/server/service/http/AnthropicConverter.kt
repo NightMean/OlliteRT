@@ -179,7 +179,9 @@ object AnthropicConverter {
       }
     }
 
+    // Tool results answer the assistant turn before this one, so they come before new user text.
     val messages = mutableListOf<ChatMessage>()
+    messages.addAll(toolResultMessages)
     if (parts.isNotEmpty() || toolCalls.isNotEmpty()) {
       // Build the primary message. text="" + parts so the multimodal pipeline
       // sees image_url parts; the existing serializer handles parts-only content.
@@ -199,7 +201,6 @@ object AnthropicConverter {
         )
       )
     }
-    messages.addAll(toolResultMessages)
     return messages
   }
 
@@ -466,6 +467,7 @@ object AnthropicConverter {
     return when (choice.type) {
       "auto" -> JsonPrimitive("auto")
       "any" -> JsonPrimitive("required")
+      "none" -> JsonPrimitive("none")
       "tool" -> {
         val name = choice.name ?: throw AnthropicConversionError(
           "invalid_request_error",

@@ -247,6 +247,31 @@ Let me know if you need more."""
     assertEquals("get_weather", result!!.function.name)
   }
 
+  @Test
+  fun unwrapsArgumentsThatAreAJsonString() {
+    val output = """{"name": "get_weather", "arguments": "{\"location\": \"Boston\"}"}"""
+
+    assertEquals("""{"location": "Boston"}""", ToolCallParser.parse(output, tools)!!.function.arguments)
+  }
+
+  @Test
+  fun parseAllReturnsEachDifferentJsonObject() {
+    val weather = """{"name": "get_weather", "arguments": {"location": "Boston"}}"""
+    val search = """{"name": "search_docs", "arguments": {"query": "forecast"}}"""
+
+    val calls = ToolCallParser.parseAll("$weather\n$search\n```json\n$weather\n```", tools)
+
+    assertEquals(listOf("get_weather", "search_docs"), calls.map { it.function.name })
+  }
+
+  @Test
+  fun normalizeGemmaArgsKeepsTheTextInsideStrings() {
+    assertEquals(
+      """{"text":"Buy milk, bread: two {size: big}","n":1}""",
+      ToolCallParser.normalizeGemmaArgs("""{text:<|"|>Buy milk, bread: two {size: big}<|"|>,n:1}"""),
+    )
+  }
+
   // ── parseAll: Multiple tool calls (parallel calling) ─────────────────────
 
   @Test

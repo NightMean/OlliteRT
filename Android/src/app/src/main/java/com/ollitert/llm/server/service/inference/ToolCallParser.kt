@@ -26,8 +26,9 @@ import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 private const val TAG = "OlliteRT.ToolCallParser"
 
@@ -59,7 +60,12 @@ object ToolCallParser {
    *  Gemma models trained with native tool calling emit this format instead of JSON wrappers.
    *  Group 1 = function name, Group 2 = JSON arguments (may be empty `{}`).
    *  Note: `\|` escapes the pipe, `\}` escapes the brace for ICU regex. */
-  private val nativeToolCallRegex = Regex("""<\|tool_call>call:(\w+)\s*(\{[\s\S]*?\})?\s*<tool_call\|>""", RegexOption.DOT_MATCHES_ALL)
+  private val nativeToolCallRegex = Regex("""<\|tool_call>call:([\w.-]+)\s*(\{[\s\S]*?\})?\s*<tool_call\|>""", RegexOption.DOT_MATCHES_ALL)
+
+  /** Matches a complete string literal first, so that `{text: "a, b: c"}` keeps its string.
+   *  Only a match with group 2 is an unquoted key. */
+  private val stringOrUnquotedKeyRegex =
+    Regex(""""[^"\\]*+(?:\\.[^"\\]*+)*+"|([\{,]\s*)([a-zA-Z_][\w-]*)\s*:""")
 
   /**
    * Normalizes Gemma 4 pseudo-JSON argument strings, resolving `<|"|>` quote tokens
@@ -90,12 +96,10 @@ object ToolCallParser {
     }
 
     // 2. Normalize unquoted keys: e.g. {data: "..."} -> {"data": "..."}
-    val unquotedKeyRegex = Regex("""([\{,]\s*)([a-zA-Z_]\w*)\s*:""")
-    normalized = unquotedKeyRegex.replace(normalized) { match ->
-      "${match.groupValues[1]}\"${match.groupValues[2]}\":"
+    return stringOrUnquotedKeyRegex.replace(normalized) { match ->
+      if (match.groupValues[2].isEmpty()) match.value
+      else "${match.groupValues[1]}\"${match.groupValues[2]}\":"
     }
-
-    return normalized
   }
 
   /**
@@ -130,21 +134,22 @@ object ToolCallParser {
     tryJsonArray(trimmed, toolNames).let { if (it.isNotEmpty()) return it }
 
     // Fall back to single-call patterns (return as single-element list)
-    val single = tryToolCallWrapper(trimmed, toolNames)
-      ?: tryXmlWrapped(trimmed, toolNames)
-      ?: tryNativeGemmaCall(trimmed, toolNames)
-      ?: tryFunctionWrapper(trimmed, toolNames)
-      ?: tryBareCall(trimmed, toolNames)
-    return listOfNotNull(single)
+    val single = tryXmlWrapped(trimmed, toolNames) ?: tryNativeGemmaCall(trimmed, toolNames)
+    return if (single != null) listOf(single) else parseJsonCalls(trimmed, toolNames)
   }
 
-  /** Pattern 1: `{"tool_call": {"name": "fn", "arguments": {...}}}` */
-  private fun tryToolCallWrapper(text: String, toolNames: Set<String>): ToolCall? {
-    val jsonStr = extractFirstJsonObject(text) ?: return null
-    val obj = parseJsonObjectSafe(jsonStr) ?: return null
-    val inner = obj["tool_call"]?.takeIf { it is JsonObject }?.jsonObject ?: return null
-    return extractCall(inner, toolNames)
-  }
+  /**
+   * Patterns 1, 4 and 5: every JSON object in the text, bare or in a `tool_call` or `function`
+   * wrapper. Small models often repeat the same object, for example as a code block, so an
+   * equal second call is dropped.
+   */
+  private fun parseJsonCalls(text: String, toolNames: Set<String>): List<ToolCall> =
+    jsonObjectsIn(text).mapNotNull { jsonStr ->
+      val normalized = if (jsonStr.contains("<|\"|>")) normalizeGemmaArgs(jsonStr) else jsonStr
+      val obj = parseJsonObjectSafe(normalized) ?: return@mapNotNull null
+      val call = obj["tool_call"] as? JsonObject ?: obj["function"] as? JsonObject ?: obj
+      extractCall(call, toolNames)
+    }.distinctBy { it.function.name to it.function.arguments }.toList()
 
   /** Pattern 2: `<tool_call>{"name": "fn", "arguments": {...}}</tool_call>` */
   private fun tryXmlWrapped(text: String, toolNames: Set<String>): ToolCall? {
@@ -169,24 +174,6 @@ object ToolCallParser {
       id = BridgeUtils.generateToolCallId(),
       function = ToolCallFunction(name = name, arguments = argsStr),
     )
-  }
-
-  /** Pattern 5: `{"function": {"name": "fn", "arguments": {...}}}` */
-  private fun tryFunctionWrapper(text: String, toolNames: Set<String>): ToolCall? {
-    val jsonStr = extractFirstJsonObject(text) ?: return null
-    val obj = parseJsonObjectSafe(jsonStr) ?: return null
-    val inner = obj["function"]?.takeIf { it is JsonObject }?.jsonObject ?: return null
-    return extractCall(inner, toolNames)
-  }
-
-  /** Pattern 4 (renumbered): `{"name": "fn", "arguments": {...}}` — bare call, validated against tool list */
-  private fun tryBareCall(text: String, toolNames: Set<String>): ToolCall? {
-    val jsonStr = extractFirstJsonObject(text) ?: return null
-    val normalizedJson = if (jsonStr.contains("<|\"|>")) normalizeGemmaArgs(jsonStr) else jsonStr
-    val obj = parseJsonObjectSafe(normalizedJson) ?: return null
-    // Must have both "name" and "arguments" to be treated as a tool call
-    if ("name" !in obj || "arguments" !in obj) return null
-    return extractCall(obj, toolNames)
   }
 
   // ── Multi-call parsers ───────────────────────────────────────────────────
@@ -264,11 +251,13 @@ object ToolCallParser {
    * name against the available tool list.
    */
   private fun extractCall(obj: JsonObject, toolNames: Set<String>): ToolCall? {
-    val name = obj["name"]?.jsonPrimitive?.content ?: return null
+    val name = (obj["name"] as? JsonPrimitive)?.contentOrNull ?: return null
     if (name !in toolNames) return null
     val arguments = obj["arguments"] ?: return null
-    val argsStr = if (arguments is JsonObject) json.encodeToString(JsonObject.serializer(), arguments)
-    else arguments.toString()
+    // Some models copy the API format, where the arguments are a string with a JSON object.
+    val argumentsText = (arguments as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+    val argsStr = argumentsText?.takeIf { it.startsWith("{") && parseJsonObjectSafe(it) != null }
+      ?: arguments.toString()
     return ToolCall(
       id = BridgeUtils.generateToolCallId(),
       function = ToolCallFunction(name = name, arguments = argsStr),
@@ -276,38 +265,38 @@ object ToolCallParser {
   }
 
   /**
-   * Finds the first balanced JSON object `{...}` in the text.
+   * Finds the balanced top-level JSON objects `{...}` in the text.
    * Manual bracket balancing because models embed tool call JSON in prose text —
    * a standard JSON parser would choke on the surrounding non-JSON content.
    */
-  private fun extractFirstJsonObject(text: String): String? {
-    val start = text.indexOf('{')
-    if (start == -1) return null
+  private fun jsonObjectsIn(text: String): Sequence<String> = sequence {
+    var start = -1
     var depth = 0
     var inString = false
     var escape = false
-    for (i in start until text.length) {
-      val c = text[i]
+    for ((i, c) in text.withIndex()) {
+      if (depth == 0) {
+        // Quotes and closing braces in the prose between objects have no meaning.
+        if (c == '{') { start = i; depth = 1; inString = false; escape = false }
+        continue
+      }
       if (escape) { escape = false; continue }
       if (c == '\\' && inString) { escape = true; continue }
       if (c == '"') { inString = !inString; continue }
       if (inString) continue
       when (c) {
         '{' -> depth++
-        '}' -> {
-          depth--
-          if (depth == 0) return text.substring(start, i + 1)
-        }
+        '}' -> if (--depth == 0) yield(text.substring(start, i + 1))
       }
     }
-    return null // Unbalanced braces
   }
 
   private fun parseJsonObjectSafe(str: String): JsonObject? =
     try {
       json.parseToJsonElement(str).jsonObject
     } catch (e: Exception) {
-      Log.w(TAG, "tool-call JSON object parse failed: ${str.take(LOG_ERROR_PREVIEW_SHORT_CHARS)}", e)
+      // Expected for code and other text in braces, so there is no stack trace.
+      Log.w(TAG, "tool-call JSON object parse failed: ${str.take(LOG_ERROR_PREVIEW_SHORT_CHARS)} (${e.javaClass.simpleName})")
       null
     }
 }

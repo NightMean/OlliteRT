@@ -138,6 +138,21 @@ class SchemaInjectionBridgeTest {
   }
 
   @Test
+  fun toolResultsBeforeNewUserTextAreSentAsText() {
+    val call = ToolCall(id = "call-1", function = ToolCallFunction("lookup", "{}"))
+    val msgs = listOf(
+      ChatMessage("user", ChatContent("Look it up")),
+      ChatMessage("assistant", tool_calls = listOf(call)),
+      ChatMessage("tool", ChatContent("42"), tool_call_id = "call-1"),
+      ChatMessage("user", ChatContent("Answer in one word")),
+    )
+
+    assertEquals(2, SchemaInjectionBridge.buildInitialMessages(msgs).size)
+    val input = SchemaInjectionBridge.buildLastUserInput(msgs)
+    assertTrue(input, input.contains("lookup: 42") && input.endsWith("Answer in one word"))
+  }
+
+  @Test
   fun buildLastUserInput_normalMessage() {
     val msgs = listOf(
       ChatMessage(role = "user", content = ChatContent("Hello")),

@@ -168,6 +168,17 @@ class AnthropicConverterTest {
   }
 
   @Test
+  fun toolResultsComeBeforeNewUserText() {
+    val req = parse(
+      """{"model":"x","max_tokens":1,"messages":[{"role":"user","content":[
+        {"type":"tool_result","tool_use_id":"toolu_1","content":"sunny"},
+        {"type":"text","text":"And tomorrow?"}
+      ]}]}"""
+    )
+    assertEquals(listOf("tool", "user"), AnthropicConverter.toInternalChatRequest(req).messages.map { it.role })
+  }
+
+  @Test
   fun toolResultArrayContentJoinsTextBlocks() {
     val req = parse(
       """{"model":"x","max_tokens":1,"messages":[{"role":"user","content":[

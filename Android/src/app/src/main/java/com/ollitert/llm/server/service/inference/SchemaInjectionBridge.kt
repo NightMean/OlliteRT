@@ -117,9 +117,15 @@ object SchemaInjectionBridge {
   internal fun conversationMessages(messages: List<ChatMessage>): List<ChatMessage> =
     messages.filterNot(::isInstruction).ifEmpty { messages.takeLast(1) }
 
+  /** The tool results that the model did not answer yet. A new user text can follow them. */
+  private fun openToolResults(msgs: List<ChatMessage>): List<ChatMessage> =
+    (if (msgs.last().role == "tool") msgs else msgs.dropLast(1)).takeLastWhile { it.role == "tool" }
+
+  /** The history for the runtime: all messages that are not in [buildLastUserInput]. */
   fun buildInitialMessages(msgs: List<ChatMessage>): List<Message> {
     if (msgs.size <= 1) return emptyList()
-    return msgs.dropLast(1)
+    val newUserText = if (msgs.last().role == "tool") 0 else 1
+    return msgs.dropLast(openToolResults(msgs).size + newUserText)
       .filter { msg ->
         // System messages are handled separately via systemInstruction; drop here.
         if (msg.role == "system") return@filter false
@@ -161,21 +167,14 @@ object SchemaInjectionBridge {
 
   fun buildLastUserInput(msgs: List<ChatMessage>): String {
     if (msgs.isEmpty()) return ""
-    val last = msgs.last()
-
     // Native tool-response messages are not yet reliable in the LiteRT SDK, so
-    // trailing tool results are re-rendered into a plain-text instruction block.
-    if (last.role != "tool") {
-      return last.content.text
-    }
+    // open tool results are re-rendered into a plain-text instruction block.
+    val toolResults = openToolResults(msgs)
+    val newUserText = msgs.last().takeIf { it.role != "tool" }?.content?.text
+    if (toolResults.isEmpty()) return newUserText.orEmpty()
 
-    val toolResults = mutableListOf<ChatMessage>()
-    for (i in msgs.indices.reversed()) {
-      if (msgs[i].role == "tool") toolResults.add(0, msgs[i])
-      else break
-    }
-
-    val assistantMsg = msgs.getOrNull(msgs.size - 1 - toolResults.size)
+    val firstResult = msgs.indexOfFirst { it === toolResults.first() }
+    val assistantMsg = msgs.getOrNull(firstResult - 1)
     val sb = StringBuilder()
     sb.appendLine("After the tool is invoked, it can now answer the user's question.")
     sb.appendLine("Below is the function's return value.")
@@ -185,6 +184,7 @@ object SchemaInjectionBridge {
         ?.firstOrNull { it.id == callId }?.function?.name ?: callId
       sb.appendLine("$callId:$fnName: ${toolMsg.content.text}")
     }
+    if (!newUserText.isNullOrBlank()) sb.appendLine().appendLine(newUserText)
     return sb.toString().trim()
   }
 
