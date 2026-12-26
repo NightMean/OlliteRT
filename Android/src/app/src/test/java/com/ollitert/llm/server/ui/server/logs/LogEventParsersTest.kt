@@ -416,11 +416,11 @@ class LogEventParsersTest {
 
   @Test
   fun audioTranscriptionFlacFormat() {
-    val result = parseEventType("Audio transcription: TinyModel (lang=ja, flac, 1.2MB, 10.0s)")
+    val result = parseEventType("Audio transcription: TinyModel (lang=ja-JP, flac, 1.2MB, 10.0s)")
     assertTrue(result is ParsedEventType.AudioTranscription)
     val at = result as ParsedEventType.AudioTranscription
     assertEquals("TinyModel", at.modelName)
-    assertEquals("ja", at.language)
+    assertEquals("ja-JP", at.language)
     assertEquals("flac", at.audioFormat)
     assertEquals("1.2MB", at.fileSize)
     assertEquals("10.0s", at.durationSec)
