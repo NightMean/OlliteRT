@@ -406,7 +406,7 @@ object LiteRtEngineFactory {
         enableConversationConstrainedDecoding
       // NPU backends reject custom sampler configs, so only non-NPU gets one.
       val useSampler = engineConfig.backend !is Backend.NPU
-      val conversation = initializedEngine.createConversation(
+      fun newConversation(chatTemplate: String?) = initializedEngine.createConversation(
         ConversationConfig(
           // Flag only gates whether per-message ResponseFormat is permitted —
           // it has no effect unless a request actually passes one. Always-on
@@ -427,9 +427,12 @@ object LiteRtEngineFactory {
           tools = tools,
           initialMessages = initialMessages,
           automaticToolCalling = false,
+          chatTemplate = chatTemplate,
         ),
       )
-      LlmModelInstance(engine = initializedEngine, conversation = conversation)
+      val (conversation, chatTemplate) =
+        ChatTemplateCompatibility.createConversation(File(engineConfig.modelPath), create = ::newConversation)
+      LlmModelInstance(initializedEngine, conversation, chatTemplate)
     } catch (failure: Throwable) {
       try { engine?.close() } catch (closeEx: Exception) {
         Log.w(TAG, "Engine.close() failed during init cleanup", closeEx)
@@ -442,6 +445,7 @@ object LiteRtEngineFactory {
   @OptIn(ExperimentalApi::class)
   fun createConversation(
     engine: Engine,
+    chatTemplate: String?,
     model: Model,
     systemInstruction: Contents?,
     tools: List<ToolProvider>,
@@ -482,6 +486,7 @@ object LiteRtEngineFactory {
           tools = tools,
           initialMessages = initialMessages,
           automaticToolCalling = false,
+          chatTemplate = chatTemplate,
         )
       )
     }
