@@ -38,6 +38,12 @@ object ServerReloadCoordinator {
   internal const val SERVER_STOP_JOIN_TIMEOUT_MS = 2_000L
 
   /**
+   * How long Ktor waits for its connections and its listening socket to close. With 0 it
+   * returns before the socket is closed, and the next bind of the same port can fail.
+   */
+  private const val SERVER_STOP_TIMEOUT_MS = 1_500L
+
+  /**
    * Stops the embedded Ktor server without blocking the caller's thread for an
    * unbounded time. `engine.stop()` tears down connections synchronously and can
    * stall while LAN clients hold open requests; reload/start/destroy run on the
@@ -52,7 +58,7 @@ object ServerReloadCoordinator {
     val stopped = java.util.concurrent.CountDownLatch(1)
     Thread {
       try {
-        server.stop(gracePeriodMillis = 0, timeoutMillis = 0)
+        server.stop(gracePeriodMillis = 0, timeoutMillis = SERVER_STOP_TIMEOUT_MS)
       } catch (e: Exception) {
         Log.w(TAG, "Ktor server stop failed", e)
       } finally {

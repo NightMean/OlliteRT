@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.service
 
 import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 import com.ollitert.llm.server.data.prefs.isClearLogsOnStop
@@ -233,6 +234,23 @@ class ServerService : Service() {
     notificationManager.startForegroundPlaceholder(this)
     acquireWakeLocks()
 
+    // Boot and app launch both auto-start the server. The second one must not restart
+    // a server that already loads or runs.
+    val status = ServerMetrics.status.value
+    if (
+      server != null && isAutoStartSource(intent.getStringExtra(EXTRA_START_SOURCE)) &&
+      (status == ServerStatus.LOADING || status == ServerStatus.RUNNING)
+    ) {
+      Log.i(TAG, "Auto-start ignored: the server is already active")
+      // The placeholder has replaced the notification of the active server.
+      val loadingModelName = ServerMetrics.activeModelName.value
+      if (status == ServerStatus.LOADING && loadingModelName != null) {
+        notificationManager.showLoading(loadingModelName)
+      }
+      notificationManager.refreshRunning()
+      return START_STICKY
+    }
+
     // Claim request-scoped config before launching asynchronous model resolution.
     // A later reload cannot overwrite or consume this intent's values.
     val reloadConfigOverrides =
@@ -241,7 +259,9 @@ class ServerService : Service() {
     // Handle reload action: clean up current model first, then proceed with normal start.
     // Unlike a full stop, reload emits "Model restart requested" + "Unloading model" instead
     // of "Server stopped", because the server will immediately start again.
-    if (intent.action == ACTION_RELOAD) {
+    // A start needs the same cleanup when a failed model load left the HTTP server
+    // running, because that server still holds the port.
+    if (intent.action == ACTION_RELOAD || server != null) {
       handleReloadCleanup()
     }
 
@@ -272,13 +292,7 @@ class ServerService : Service() {
 
     val notifState = notificationManager.buildNotificationIntents(networkConfig.advertisedHost, networkConfig.isLoopbackOnly, port)
 
-    NotificationHelper.update(
-      context = this,
-      title = getString(R.string.notif_loading_model_title, requestedModelName),
-      text = getString(R.string.notif_loading_model_body),
-      contentIntent = notifState.contentIntent,
-      showProgress = true,
-    )
+    notificationManager.showLoading(requestedModelName)
 
     if (!startHttpServer(port, networkConfig.bindHost, networkConfig.accessPolicy, requestedModelName)) return START_NOT_STICKY
 
@@ -472,6 +486,7 @@ class ServerService : Service() {
       loadJob = loadJob,
       inferenceExecutor = inferenceExecutor,
     )
+    server = null
     loadJob = null
     inferenceExecutor = null
   }

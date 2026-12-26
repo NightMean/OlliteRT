@@ -73,6 +73,16 @@ class ServerNotificationManager(private val context: Context) {
     runningNotificationState = null
   }
 
+  fun showLoading(modelName: String) = NotificationHelper.update(
+    context = context,
+    title = context.getString(R.string.notif_loading_model_title, modelName),
+    text = context.getString(R.string.notif_loading_model_body),
+    contentIntent = PendingIntent.getActivity(
+      context, 0, MainActivity.openIntent(context), PendingIntent.FLAG_IMMUTABLE,
+    ),
+    showProgress = true,
+  )
+
   /** Starts the foreground service with a minimal placeholder notification to meet the Android 10s deadline. */
   fun startForegroundPlaceholder(service: Service) {
     val placeholderContentIntent = PendingIntent.getActivity(
