@@ -62,7 +62,7 @@ internal class ServerModelLoader(
   }
 
   /**
-   * Loads a model on a background thread: storage check, cleanup latch wait,
+   * Loads a model on a background thread: cleanup latch wait,
    * warmup/initialize, metrics, notification update.
    *
    * Must NOT be called from the main thread — contains blocking I/O and native SDK calls.
@@ -74,7 +74,6 @@ internal class ServerModelLoader(
     previousCleanup: CountDownLatch?,
   ) {
     try {
-      ServerCleanupCoordinator.checkStorageBeforeLoad(context)
       ServerCleanupCoordinator.awaitCleanup(previousCleanup)
       modelLifecycle.awaitIdleCleanup()
       if (loadGeneration.get() != thisGeneration) return

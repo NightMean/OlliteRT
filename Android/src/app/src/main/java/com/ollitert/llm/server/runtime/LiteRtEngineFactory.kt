@@ -18,8 +18,6 @@
 package com.ollitert.llm.server.runtime
 
 import android.content.Context
-import android.os.Environment
-import android.os.StatFs
 import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
@@ -49,7 +47,6 @@ import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_LONG_CHARS
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
 import com.ollitert.llm.server.data.model.LogLevel
-import com.ollitert.llm.server.data.prefs.MIN_STORAGE_FOR_MODEL_INIT_BYTES
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.repository.RequestLogStore
@@ -58,7 +55,6 @@ import com.ollitert.llm.server.data.prefs.configTemperature
 import com.ollitert.llm.server.data.prefs.configTopK
 import com.ollitert.llm.server.data.prefs.configTopP
 import com.ollitert.llm.server.data.prefs.ServerPrefs
-import com.ollitert.llm.server.data.prefs.bytesToMb
 import com.ollitert.llm.server.data.prefs.configSpeculativeDecodingEnabled
 import java.io.File
 import kotlin.random.Random
@@ -106,8 +102,8 @@ object LiteRtEngineFactory {
   }
 
 
-  /** Validates model file integrity and preflight storage before native engine instantiation. */
-  fun validateModelFileAndStorage(context: Context, model: Model): String? {
+  /** Validates model file integrity before native engine instantiation. */
+  private fun validateModelFile(context: Context, model: Model): String? {
     val modelPath = model.getPath(context = context)
     val modelFile = File(modelPath)
     if (!modelFile.exists()) {
@@ -123,18 +119,6 @@ object LiteRtEngineFactory {
     if (isLatest && !model.isZip && model.sizeInBytes > 0 && actualBytes != model.sizeInBytes) {
       Log.e(TAG, "Model file size mismatch: on-disk=$actualBytes, expected=${model.sizeInBytes}")
       return context.getString(R.string.error_model_file_size_mismatch, actualBytes, model.sizeInBytes)
-    }
-
-    try {
-      val stat = StatFs(Environment.getDataDirectory().path)
-      val availableBytes = stat.availableBlocksLong * stat.blockSizeLong
-      if (availableBytes < MIN_STORAGE_FOR_MODEL_INIT_BYTES) {
-        val availableMb = availableBytes.bytesToMb()
-        val requiredMb = MIN_STORAGE_FOR_MODEL_INIT_BYTES.bytesToMb()
-        return context.getString(R.string.error_storage_insufficient, availableMb.toString(), requiredMb.toString())
-      }
-    } catch (e: Exception) {
-      Log.w(TAG, "Failed to check storage before engine creation: ${e.message}")
     }
     return null
   }
@@ -227,7 +211,7 @@ object LiteRtEngineFactory {
     enableConversationConstrainedDecoding: Boolean,
     onDone: (String) -> Unit,
   ) {
-    val validationError = validateModelFileAndStorage(context, model)
+    val validationError = validateModelFile(context, model)
     if (validationError != null) {
       onDone(validationError)
       return
@@ -244,6 +228,17 @@ object LiteRtEngineFactory {
     val visionBackend = backendResolution.visionBackend
     val canFallbackToCpu = backendResolution.canFallbackToCpu
     val modelPath = model.getPath(context = context)
+    // The runtime stores its caches next to the model by default.
+    val cacheDir = if (modelPath.startsWith("/data/local/tmp")) context.getExternalFilesDir(null) else null
+
+    fun storageErrorFor(backend: Backend) = CpuWeightCache.storageError(
+      context, backend, File(modelPath), cacheDir, hasMediaParts = supportImage || supportAudio,
+    )
+    val storageError = storageErrorFor(preferredBackend)
+    if (storageError != null) {
+      onDone(storageError)
+      return
+    }
 
     fun engineConfigFor(backend: Backend, vision: Backend, speculativeDecoding: Boolean) = EngineConfig(
       modelPath = modelPath,
@@ -258,10 +253,7 @@ object LiteRtEngineFactory {
       },
       maxNumTokens = maxTokens,
       speculativeDecodingConfig = speculativeDecodingConfig(speculativeDecoding),
-      cacheDir =
-        if (modelPath.startsWith("/data/local/tmp"))
-          context.getExternalFilesDir(null)?.absolutePath
-        else null,
+      cacheDir = cacheDir?.absolutePath,
     )
 
     val supportsSpeculativeDecoding = try {
@@ -315,6 +307,11 @@ object LiteRtEngineFactory {
           modelName = model.name,
           category = EventCategory.MODEL,
         )
+        val cpuStorageError = storageErrorFor(Backend.CPU())
+        if (cpuStorageError != null) {
+          onDone(cpuStorageError)
+          return
+        }
         try {
           model.instance = initEngineWithConversation(
             // CPU fallback also forces the vision backend to CPU — a GPU that just failed

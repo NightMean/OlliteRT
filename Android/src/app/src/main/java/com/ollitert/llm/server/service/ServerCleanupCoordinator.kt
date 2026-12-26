@@ -16,21 +16,14 @@
 
 package com.ollitert.llm.server.service
 
-import android.content.Context
-import android.os.Environment
-import android.os.StatFs
 import android.util.Log
-import com.ollitert.llm.server.R
-import com.ollitert.llm.server.data.prefs.MIN_STORAGE_FOR_MODEL_INIT_BYTES
-import com.ollitert.llm.server.data.prefs.bytesToMb
 import java.util.concurrent.CountDownLatch
 import com.ollitert.llm.server.data.storage.ModelDownloadLocks
 
 private const val TAG = "OlliteRT.Service"
 
 /**
- * Coordinates native LiteRT engine cleanup synchronization across service lifecycles
- * and validates storage headroom before engine allocation.
+ * Coordinates native LiteRT engine cleanup synchronization across service lifecycles.
  */
 internal object ServerCleanupCoordinator {
 
@@ -50,27 +43,6 @@ internal object ServerCleanupCoordinator {
    * counted down, it stays counted-down and await() returns immediately.
    */
   val cleanupLatch get() = ModelDownloadLocks.cleanupLatch
-
-  /** Checks available storage before native model init to avoid SIGABRT from LiteRT. */
-  fun checkStorageBeforeLoad(context: Context) {
-    try {
-      val stat = StatFs(Environment.getDataDirectory().path)
-      if (stat.availableBytes < MIN_STORAGE_FOR_MODEL_INIT_BYTES) {
-        val availMb = stat.availableBytes.bytesToMb()
-        throw RuntimeException(
-          context.getString(
-            R.string.error_storage_low_model_init,
-            availMb.toString(),
-            MIN_STORAGE_FOR_MODEL_INIT_BYTES.bytesToMb().toString(),
-          )
-        )
-      }
-    } catch (e: RuntimeException) {
-      throw e
-    } catch (_: Exception) {
-      // StatFs failed — proceed and let native code decide
-    }
-  }
 
   /** Waits for the previous service instance's native cleanup to finish. */
   fun enqueueCleanup(threadName: String, cleanup: () -> Unit) {

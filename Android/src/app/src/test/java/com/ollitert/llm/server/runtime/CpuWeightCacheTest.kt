@@ -1,0 +1,69 @@
+/*
+ * Copyright 2025-2026 @NightMean (https://github.com/NightMean)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.ollitert.llm.server.runtime
+
+import java.io.File
+import java.util.Base64
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class CpuWeightCacheTest {
+  @get:Rule val folder = TemporaryFolder()
+
+  /** The first 656 bytes of the Qwen2-0.5B model. It has an embedder of 140 MB next to the main part. */
+  private val header = Base64.getDecoder().decode(
+    "TElURVJUTE0BAAAABQAAAAAAAAAAAAAAkAIAAAAAAAAQAAAAAAAAAAgADAAIAAQACAAAAAgAAABMAQAA0v3//wQAAAAEAAAAGAEA" +
+    "AOQAAAB4AAAABAAAAJz///8AAAADsDOWJgAAAAAAQEEeAAAAAAQAAAABAAAABAAAAIb+//8MAAAAAAAACSQAAAAi/v//BAAAABAA" +
+    "AAB0Zl9saXRlX2VtYmVkZGVyAAAAAAoAAABtb2RlbF90eXBlAAAMABwAGAAQAAgABwAMAAAAAAAAA1AjQR4AAAAAAEAhAAAAAAAE" +
+    "AAAAAQAAAAQAAAD2/v//DAAAAAAAAAkoAAAAkv7//wQAAAAWAAAAdGZfbGl0ZV9wcmVmaWxsX2RlY29kZQAACgAAAG1vZGVsX3R5" +
+    "cGUAANz///8AAAAG2i4hAAAAAAAAgAAAAAAAAAAAAAAEAAAAAAAAAAwAIAAcABAACAAHAAwAAAAAAAAFZEEAAAAAAAAAQAAAAAAA" +
+    "AAAAAAAEAAAAAAAAABr///8EAAAAAwAAAMgAAABsAAAABAAAAKb///8MAAAAAAAACTQAAABC////BAAAACAAAAAyMDI2LTA2LTI2" +
+    "VDEwOjI4OjA4LjEzMTkyMiswMDowMAAAAAASAAAAY3JlYXRpb25fdGltZXN0YW1wAAAAAAoAEAAMAAsABAAKAAAADAAAAAAAAAk4" +
+    "AAAApv///wQAAAAkAAAAMzAyZDYzNzItNzYwOC00Yzc4LThiMDctMjQxNWM3MjhmNjc0AAAAAAQAAAB1dWlkAAAKABIADAALAAQA" +
+    "CgAAABQAAAAAAAAJIAAAAAAABgAIAAQABgAAAAQAAAAEAAAAT0RNTAAAAAAHAAAAQXV0aG9ycwA=",
+  )
+
+  @Test
+  fun readsMainPartWithoutEmbedder() {
+    assertEquals(505_406_288L, CpuWeightCache.mainPartBytes(header))
+  }
+
+  @Test
+  fun subtractsExistingCacheOfSameModelFile() {
+    val model = File(folder.root, "model.litertlm").apply {
+      writeBytes(header)
+      setLastModified(1_798_262_849_000)
+    }
+    assertEquals(505_406_288L, CpuWeightCache.missingBytes(model, folder.root))
+
+    File(folder.root, "model.litertlm_1798262849_656.xnnpack_cache").writeBytes(ByteArray(288))
+
+    assertEquals(505_406_000L, CpuWeightCache.missingBytes(model, folder.root))
+  }
+
+  @Test
+  fun returnsNullForDamagedOrOtherFiles() {
+    assertNull(CpuWeightCache.mainPartBytes(ByteArray(656)))
+    for (size in 8 until header.size step 8) CpuWeightCache.mainPartBytes(header.copyOf(size))
+    for (index in 32 until header.size) {
+      CpuWeightCache.mainPartBytes(header.copyOf().also { it[index] = 0x7f })
+    }
+  }
+}

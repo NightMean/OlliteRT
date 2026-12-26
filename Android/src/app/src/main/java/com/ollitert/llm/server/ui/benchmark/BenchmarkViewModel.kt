@@ -35,6 +35,7 @@ import com.ollitert.llm.server.proto.BenchmarkResult
 import com.ollitert.llm.server.proto.LlmBenchmarkBasicInfo
 import com.ollitert.llm.server.proto.LlmBenchmarkResult
 import com.ollitert.llm.server.proto.LlmBenchmarkStats
+import com.ollitert.llm.server.runtime.CpuWeightCache
 import com.ollitert.llm.server.runtime.LiteRtEngineFactory
 import com.ollitert.llm.server.runtime.speculativeDecodingConfig
 import com.ollitert.llm.server.proto.ValueSeries
@@ -43,6 +44,7 @@ import com.ollitert.llm.server.data.repository.ServerStateRepository
 
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -181,6 +183,8 @@ constructor(
           else -> Backend.CPU()
         }
       val modelPath = model.getPath(context = appContext)
+      CpuWeightCache.storageError(appContext, backend, File(modelPath), File(cacheDirPath), hasMediaParts = false)
+        ?.let { throw IOException(it) }
       for (i in 0 until runCount) {
         Log.d(TAG, "Start running #$i...")
         val benchmarkInfo =
