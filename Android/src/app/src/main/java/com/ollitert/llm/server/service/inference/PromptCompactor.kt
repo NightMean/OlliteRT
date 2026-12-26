@@ -51,8 +51,23 @@ object PromptCompactor {
     val trimmedChars: Int = 0,
   ) {
     /** Removes the same amount from [input], the part that goes to the runtime as text. */
-    fun trimmed(input: String): String = if (trimmedChars < input.length) input.drop(trimmedChars) else input
+    fun trimmed(input: String): String =
+      if (trimmedChars < input.length) input.drop(trimmedChars).withoutHalfCharacter() else input
+
+    /**
+     * Trimming also removes the marks that show where the first images belong. Without this,
+     * the runtime would put the oldest images at the marks of the newest ones.
+     * [sentText] is the text for the runtime. It has no tool definitions if the runtime adds them.
+     */
+    fun remainingImages(images: List<ByteArray>, sentText: String = prompt): List<ByteArray> {
+      if (trimmedChars == 0) return images
+      val marks = sentText.split(PromptBuilder.IMAGE_PLACEHOLDER).size - 1
+      return if (marks in 1 until images.size) images.takeLast(marks) else images
+    }
   }
+
+  /** An emoji has two chars. The second one alone is not valid text. */
+  private fun String.withoutHalfCharacter(): String = if (firstOrNull()?.isLowSurrogate() == true) drop(1) else this
 
   /** A prompt that fills the context leaves no tokens for the answer, so 1/4 stays free. */
   internal fun promptLimit(maxContext: Int): Int = maxContext - maxContext / 4
@@ -125,7 +140,7 @@ object PromptCompactor {
 
     // --- Strategy 1: Conversation history truncation ---
     // Keep system/developer messages at their original positions + last N non-system messages
-    if (truncateHistory && messages.size > 2) {
+    if (truncateHistory) {
       val systemMsgs = messages.filter { it.role == "system" || it.role == "developer" }
       val nonSystemMsgs = messages.filter { it.role != "system" && it.role != "developer" }
 
@@ -174,7 +189,7 @@ object PromptCompactor {
       val currentPrompt = tailPrompt ?: fullPrompt
 
       if (estimateTokens(currentPrompt) > maxContext) {
-        val trimmed = currentPrompt.takeLast(promptLimit(maxContext) * 4)
+        val trimmed = currentPrompt.takeLast(promptLimit(maxContext) * 4).withoutHalfCharacter()
         strategies.add("trimmed")
         return CompactionResult(trimmed, true, strategies, currentMessages, currentPrompt.length - trimmed.length)
       }
@@ -202,7 +217,7 @@ object PromptCompactor {
     if (maxContext == null || !trimPrompts || estimateTokens(prompt) <= maxContext) {
       return CompactionResult(prompt, false, emptyList())
     }
-    val trimmed = prompt.takeLast(promptLimit(maxContext) * 4)
+    val trimmed = prompt.takeLast(promptLimit(maxContext) * 4).withoutHalfCharacter()
     return CompactionResult(trimmed, true, listOf("trimmed"))
   }
 }

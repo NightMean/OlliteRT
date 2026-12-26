@@ -91,8 +91,8 @@ internal class MultimodalPayloadDecoder(
       if (index > lastAnswer) return@mapIndexed message
       val parts = message.content.parts.map { part ->
         val isUsable = try {
-          if (hasImages && part.type == "image_url") part.image_url?.let { imageBytes(it.url) }
-          if (hasAudio && part.type == "input_audio") part.input_audio?.let { audioBytes(it.data) }
+          if (hasImages && part.type == "image_url") imageBytes(part.image_url?.url.orEmpty())
+          if (hasAudio && part.type == "input_audio") audioBytes(part.input_audio?.data.orEmpty())
           true
         } catch (e: IllegalArgumentException) {
           Log.w(TAG, "Unusable ${part.type} in an earlier message", e)

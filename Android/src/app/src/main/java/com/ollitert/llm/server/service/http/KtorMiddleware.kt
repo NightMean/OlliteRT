@@ -278,6 +278,7 @@ fun Application.configureCors(serviceContext: Context) {
     allowHeadersPrefixed("openai-")
     exposeHeader(HttpHeaders.RetryAfter)
     exposeHeader("x-request-id")
+    exposeHeader("x-should-retry")
     maxAgeInSeconds = CORS_PREFLIGHT_MAX_AGE_SECONDS
 
     if (allowedOrigins == "*") {

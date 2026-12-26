@@ -69,7 +69,11 @@ internal fun handleBlockingInferenceError(
   }
   // The request itself is the problem here. With a 500, clients send the same request again.
   val isClientError = kind == ErrorKind.CONTEXT_OVERFLOW
-  return httpJsonError(if (isClientError) 400 else 500, errorMsg, suggestion, kind)
+  val response = httpJsonError(if (isClientError) 400 else 500, errorMsg, suggestion, kind)
+  // The OpenAI and Anthropic libraries send a request again after a 500. After a stop by the
+  // user or a timeout, the phone would generate the same answer up to two more times.
+  val mustNotRepeat = llmError == InferenceRunner.USER_STOPPED_MESSAGE || kind == ErrorKind.TIMEOUT
+  return if (mustNotRepeat) response.copy(extraHeaders = mapOf("x-should-retry" to "false")) else response
 }
 
 internal fun resolveSamplerOverrides(
@@ -131,6 +135,10 @@ internal fun buildPerRequestConfig(
   seed?.let { overridden[SAMPLER_SEED_CONFIG_KEY] = it }
   return overridden.toMap()
 }
+
+/** Seeds in the OpenAI API have 64 bits, but the runtime takes 32 bits. */
+internal fun Long.toSamplerSeed(): Int =
+  if (this in Int.MIN_VALUE..Int.MAX_VALUE) toInt() else (this and Int.MAX_VALUE.toLong()).toInt()
 
 /**
  * The client's output limit for the runtime. The model's own Max Tokens setting is the

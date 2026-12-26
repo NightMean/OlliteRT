@@ -114,7 +114,7 @@ data class LlmHttpModelList(val `object`: String = "list", val data: List<LlmHtt
   val temperature: Double? = null,
   val top_p: Double? = null,
   val top_k: Int? = null,
-  val seed: Int? = null,
+  val seed: Long? = null,
   val max_output_tokens: Int? = null,      // Responses API uses max_output_tokens
   val tools: List<JsonObject>? = null,
   val tool_choice: JsonElement? = null,    // String or Object, same as ChatRequest
@@ -362,7 +362,7 @@ object StopDeserializer : KSerializer<List<String>> {
   val max_completion_tokens: Int? = null,  // Newer replacement for max_tokens
   @Serializable(with = StopDeserializer::class)
   val stop: List<String> = emptyList(),
-  val seed: Int? = null,
+  val seed: Long? = null,
   val frequency_penalty: Double? = null,   // Honored via native RepetitionPenaltyConfig
   val presence_penalty: Double? = null,    // Honored via native RepetitionPenaltyConfig
   val response_format: ResponseFormat? = null,
@@ -414,7 +414,7 @@ object StopDeserializer : KSerializer<List<String>> {
   val stop: List<String> = emptyList(),
   val suffix: String? = null,
   val echo: Boolean? = null,
-  val seed: Int? = null,
+  val seed: Long? = null,
   val user: String? = null,
   val frequency_penalty: Double? = null,
   val presence_penalty: Double? = null,

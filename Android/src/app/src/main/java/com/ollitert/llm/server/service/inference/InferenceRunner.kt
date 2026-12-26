@@ -255,7 +255,7 @@ class InferenceRunner(
     }
 
     if (cancellationBridge.cancellationWasAccepted()) {
-      return handleCancellation(result, logId, requestId, endpoint, prefs, logSuffix = "user_stopped=true", returnMessage = "Generation stopped by user in OlliteRT")
+      return handleCancellation(result, logId, requestId, endpoint, prefs, logSuffix = "user_stopped=true", returnMessage = USER_STOPPED_MESSAGE)
     }
 
     return if (result.error != null) {
@@ -547,6 +547,7 @@ class InferenceRunner(
   companion object {
     private const val TAG = "OlliteRT.Inference"
 
+    internal const val USER_STOPPED_MESSAGE = "Generation stopped by user in OlliteRT"
 
     /**
      * Truncates model output at the first occurrence of any stop sequence.

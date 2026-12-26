@@ -86,7 +86,7 @@ internal class CompletionsHandler(
       topP = req.top_p,
       topK = null,
       maxTokens = req.max_tokens,
-      seed = req.seed,
+      seed = req.seed?.toSamplerSeed(),
       logId = logId,
     )
     val maxOutputTokens = resolveMaxOutputTokens(prefs, req.max_tokens)

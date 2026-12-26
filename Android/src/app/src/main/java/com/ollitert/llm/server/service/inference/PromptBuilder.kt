@@ -25,8 +25,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 object PromptBuilder {
   private val json = Json { ignoreUnknownKeys = true }
@@ -66,7 +64,7 @@ object PromptBuilder {
           "tool" -> {
             val callId = msg.tool_call_id?.let { " (call_id: $it)" } ?: ""
             val name = msg.name?.let { " [$it]" } ?: ""
-            "Tool Result$name$callId: ${msg.content.text}"
+            "Tool Result$name$callId: ${extractChatContent(msg, interleaveImagePlaceholders)}"
           }
           else -> {
             // Build text from content + any tool_calls on assistant messages.
@@ -123,7 +121,10 @@ object PromptBuilder {
       }
     }
 
-    val choiceInstruction = when (toolChoice) {
+    val forcedFunction = tools.firstOrNull { it.function.name == toolChoice }?.function?.name
+    val choiceInstruction = if (forcedFunction != null) {
+      "\nYou MUST call the function $forcedFunction. Do not respond with plain text."
+    } else when (toolChoice) {
       "required" -> "\nYou MUST call one of the available tools. Do not respond with plain text."
       "none" -> "" // Shouldn't reach here — caller should skip tool injection for "none"
       else -> "\nIf you don't need to call a tool, respond normally with text."
@@ -154,10 +155,9 @@ $toolSchemas"""
     return when (toolChoice) {
       is JsonPrimitive -> toolChoice.content
       is JsonObject -> {
-        toolChoice.jsonObject["function"]?.let { fn ->
-          if (fn is JsonObject) fn.jsonObject["name"]?.jsonPrimitive?.content
-          else null
-        } ?: "auto"
+        // The Responses API has the name directly in the object.
+        val function = toolChoice["function"] as? JsonObject ?: toolChoice
+        (function["name"] as? JsonPrimitive)?.content ?: "auto"
       }
       else -> null
     }
@@ -174,19 +174,19 @@ $toolSchemas"""
     return msgs.flatMap { msg ->
       msg.content.parts
         .filter { it.type == "image_url" }
-        .mapNotNull { it.image_url?.url }
+        .map { it.image_url?.url.orEmpty() }
     }
   }
 
   /**
    * Extracts base64 audio data strings from `input_audio` content parts in all messages.
-   * Returns only non-blank data values, in message order.
+   * Missing data gives an empty value, so that decoding reports it to the client.
    */
   fun extractAudioData(msgs: List<ChatMessage>): List<String> {
     return msgs.flatMap { msg ->
       msg.content.parts
         .filter { it.type == "input_audio" }
-        .mapNotNull { it.input_audio?.data?.takeIf { d -> d.isNotBlank() } }
+        .map { it.input_audio?.data.orEmpty() }
     }
   }
 

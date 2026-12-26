@@ -449,7 +449,7 @@ class PromptBuilderTest {
   }
 
   @Test
-  fun extractAudioDataFiltersBlankData() {
+  fun extractAudioDataKeepsBlankDataForTheDecoderToReject() {
     val msgs = listOf(
       ChatMessage("user", ChatContent("", parts = listOf(
         ContentPart(type = "input_audio", input_audio = InputAudio(data = "  ", format = "wav")),
@@ -457,19 +457,18 @@ class PromptBuilderTest {
       )))
     )
     val result = PromptBuilder.extractAudioData(msgs)
-    assertEquals(1, result.size)
-    assertEquals("validdata", result[0])
+    assertEquals(listOf("  ", "validdata"), result)
   }
 
   @Test
-  fun extractAudioDataFiltersNullInputAudio() {
+  fun extractAudioDataKeepsMissingAudioForTheDecoderToReject() {
     val msgs = listOf(
       ChatMessage("user", ChatContent("", parts = listOf(
         ContentPart(type = "input_audio", input_audio = null),
       )))
     )
     val result = PromptBuilder.extractAudioData(msgs)
-    assertTrue(result.isEmpty())
+    assertEquals(listOf(""), result)
   }
 
   @Test

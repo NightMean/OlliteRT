@@ -206,7 +206,7 @@ class ApiModelsTest {
     assertEquals(0.5, req.temperature!!, 0.001)
     assertEquals(0.9, req.top_p!!, 0.001)
     assertEquals(false, req.stream)
-    assertEquals(42, req.seed)
+    assertEquals(42L, req.seed)
   }
 
   @Test

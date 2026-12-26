@@ -203,8 +203,12 @@ class KtorServer(
       prefs: RequestPrefsSnapshot,
     ) -> HttpResponse,
   ) {
-    val gate = if (inferenceRequest) requestBodyAdmission else controlBodyAdmission
-    val admission = gate.tryAcquire() ?: run {
+    val permit = if (inferenceRequest) {
+      requestBodyAdmission.tryAcquire()
+    } else {
+      controlBodyAdmission.acquire(CONTROL_REQUEST_WAIT_MS)
+    }
+    val admission = permit ?: run {
       val message = "Too many in-flight requests. Retry later."
       val busy = httpServiceUnavailable(message)
       val response = if (anthropicRequest) toAnthropicError(json, busy) else busy

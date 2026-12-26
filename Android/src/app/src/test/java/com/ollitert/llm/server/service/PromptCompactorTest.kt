@@ -241,5 +241,22 @@ class PromptCompactorTest {
       assertEquals("assistant", result.messages.first().role)
       assertEquals(messages.takeLast(3), result.messages.takeLast(3))
     }
+
+    // Some clients send the start of the answer. The question must stay with it.
+    val prefilled = listOf(message("user", "x".repeat(400)), message("assistant", "{"))
+    val result = PromptCompactor.compactChatPrompt(
+      messages = prefilled, tools = null, toolChoice = null, chatTemplate = null,
+      maxContext = 60, truncateHistory = true, trimPrompts = false,
+    )
+    assertEquals(prefilled, result.messages)
+  }
+
+  @Test
+  fun trimmingRemovesTheImagesOfRemovedText() {
+    val images = listOf(byteArrayOf(1), byteArrayOf(2))
+    val mark = PromptBuilder.IMAGE_PLACEHOLDER
+    val trimmed = PromptCompactor.CompactionResult("text $mark question", true, listOf("trimmed"), trimmedChars = 10)
+    assertEquals(images.takeLast(1), trimmed.remainingImages(images))
+    assertEquals(images, trimmed.copy(trimmedChars = 0).remainingImages(images))
   }
 }

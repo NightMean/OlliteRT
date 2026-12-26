@@ -16,11 +16,14 @@
 
 package com.ollitert.llm.server.service.http
 
-import java.util.concurrent.Semaphore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val MAX_IN_FLIGHT_INFERENCE_REQUESTS = 2
 internal const val MAX_IN_FLIGHT_CONTROL_REQUESTS = 1
+internal const val CONTROL_REQUEST_WAIT_MS = 5_000L
 internal const val REQUEST_BODY_READ_TIMEOUT_MS = 120_000L
 
 /** Bounds request bodies held during parsing, queueing, inference and streaming. */
@@ -29,6 +32,27 @@ internal class RequestBodyAdmission(maxRequests: Int = MAX_IN_FLIGHT_INFERENCE_R
 
   fun tryAcquire(): AutoCloseable? {
     if (!permits.tryAcquire()) return null
+    return permit()
+  }
+
+  /** Waits for a free place. Control requests are short, so two at the same time must both work. */
+  suspend fun acquire(timeoutMs: Long): AutoCloseable? {
+    // The timeout can also come after the permit was taken, so its result is not used.
+    var acquired = false
+    try {
+      withTimeoutOrNull(timeoutMs) {
+        permits.acquire()
+        acquired = true
+      }
+    } catch (e: CancellationException) {
+      // The client can also leave between the permit and the return of this function.
+      if (acquired) permits.release()
+      throw e
+    }
+    return if (acquired) permit() else null
+  }
+
+  private fun permit(): AutoCloseable {
     val released = AtomicBoolean(false)
     return AutoCloseable {
       if (released.compareAndSet(false, true)) permits.release()

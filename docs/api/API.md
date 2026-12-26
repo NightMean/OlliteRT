@@ -652,6 +652,8 @@ Returns server identity, version, status, update availability, and the full list
 | `500` | Internal server error |
 | `503` | Model not loaded or server not ready |
 
+A `500` after a timeout or after a stop in the app has the header `x-should-retry: false`, so that client libraries do not start the same generation again.
+
 See [Troubleshooting → Connection Issues](../TROUBLESHOOTING.md#connection-issues) for detailed explanations of each error code.
 
 ## Prometheus Metrics — `GET /metrics`

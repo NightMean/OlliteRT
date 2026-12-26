@@ -17,6 +17,9 @@
 package com.ollitert.llm.server.service
 
 import com.ollitert.llm.server.service.http.RequestBodyAdmission
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -71,5 +74,18 @@ class RequestBodyAdmissionTest {
     replacement!!.close()
     second.close()
     assertNotNull(admission.tryAcquire())
+  }
+
+  @Test
+  fun waitingRequestGetsThePlaceOfAFinishedOne() = runTest {
+    val admission = RequestBodyAdmission(1)
+    val first = admission.tryAcquire()!!
+    assertNull(admission.acquire(timeoutMs = 100))
+
+    val waiting = async { admission.acquire(timeoutMs = 5_000) }
+    runCurrent()
+    first.close()
+    assertNotNull(waiting.await())
+    assertNull(admission.tryAcquire())
   }
 }

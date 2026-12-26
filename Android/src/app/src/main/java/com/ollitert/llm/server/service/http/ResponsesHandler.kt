@@ -97,7 +97,11 @@ internal class ResponsesHandler(
       countedPrompt
     }
     val images = try {
-      if (model.llmSupportImage) modelLifecycle.decodeImageDataUris(compactionResultResp.messages) else emptyList()
+      if (model.llmSupportImage) {
+        compactionResultResp.remainingImages(modelLifecycle.decodeImageDataUris(compactionResultResp.messages), prompt)
+      } else {
+        emptyList()
+      }
     } catch (e: InvalidMediaException) {
       return httpBadRequest(e.message.orEmpty())
     }
@@ -112,7 +116,7 @@ internal class ResponsesHandler(
 
     val schemaInjectionProvidersResp = if (useSchemaInjectionResp) SchemaInjectionBridge.toolSpecsToProviders(tools) else emptyList()
 
-    val sampler = resolveSamplerOverrides(model, prefs, req.temperature, req.top_p, req.top_k, req.max_output_tokens, req.seed, logId)
+    val sampler = resolveSamplerOverrides(model, prefs, req.temperature, req.top_p, req.top_k, req.max_output_tokens, req.seed?.toSamplerSeed(), logId)
 
     val maxOutputTokens = resolveMaxOutputTokens(prefs, req.max_output_tokens)
 

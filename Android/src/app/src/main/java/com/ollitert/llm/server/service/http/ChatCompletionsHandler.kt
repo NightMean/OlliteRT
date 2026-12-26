@@ -169,7 +169,11 @@ internal class ChatCompletionsHandler(
     recordContextUtilization(logId, countedPrompt, maxContext)
     // Extract images for multimodal models (before blank-prompt check so image-only requests work).
     val images = try {
-      if (model.llmSupportImage) modelLifecycle.decodeImageDataUris(compactionResult.messages) else emptyList()
+      if (model.llmSupportImage) {
+        compactionResult.remainingImages(modelLifecycle.decodeImageDataUris(compactionResult.messages))
+      } else {
+        emptyList()
+      }
     } catch (e: InvalidMediaException) {
       return ChatCompletionExecution(httpBadRequest(e.message.orEmpty()))
     }
@@ -193,6 +197,8 @@ internal class ChatCompletionsHandler(
 
     if (prompt.isBlank() && images.isEmpty() && audioClips.isEmpty()) {
       logEvent("request_empty id=$requestId endpoint=$endpoint")
+      // The Anthropic API also rejects this, and an empty answer is not valid in its format.
+      if (endpoint == "/v1/messages") return ChatCompletionExecution(httpBadRequest("messages: text content must not be empty"))
       return ChatCompletionExecution(
         emptyChatResponse(model.name, stream = req.stream == true, logId = logId)
       )
@@ -216,7 +222,7 @@ internal class ChatCompletionsHandler(
     val requestedMaxTokens = req.max_completion_tokens ?: req.max_tokens
     val maxOutputTokens = resolveMaxOutputTokens(prefs, requestedMaxTokens)
 
-    val sampler = resolveSamplerOverrides(model, prefs, req.temperature, req.top_p, req.top_k, requestedMaxTokens, req.seed, logId)
+    val sampler = resolveSamplerOverrides(model, prefs, req.temperature, req.top_p, req.top_k, requestedMaxTokens, req.seed?.toSamplerSeed(), logId)
 
     val stopSeqs = req.stop.ifEmpty { null }
     // Stage the user turns now, but publish them only after inference and response
