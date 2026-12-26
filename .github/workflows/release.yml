@@ -100,6 +100,17 @@ jobs:
             fi
             git checkout "$INPUT_TAG"
           elif [ "$CREATE_TAG" = "true" ]; then
+            # Check before the push: a wrong tag stays on the remote when a later step fails.
+            if ! [[ "$INPUT_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-(beta|dev)\.[0-9]+)?$ ]]; then
+              echo "::error::Unrecognized tag format: $INPUT_TAG (expected vX.Y.Z, vX.Y.Z-beta.N, or vX.Y.Z-dev.N)"
+              exit 1
+            fi
+            TAG_BASE="${BASH_REMATCH[1]}"
+            GRADLE_VERSION=$(grep -oP '(?<=^APP_VERSION_NAME=).+' Android/src/gradle.properties)
+            if [ "$TAG_BASE" != "$GRADLE_VERSION" ]; then
+              echo "::error::Tag base version ($TAG_BASE) does not match gradle.properties APP_VERSION_NAME ($GRADLE_VERSION). No tag was created."
+              exit 1
+            fi
             git tag "$INPUT_TAG"
             git push origin "$INPUT_TAG"
             echo "Created and pushed tag $INPUT_TAG"
