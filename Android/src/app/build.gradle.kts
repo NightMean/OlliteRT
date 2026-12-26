@@ -29,7 +29,8 @@ plugins {
 
 // Short git hash for BuildConfig — enables traceability in bug reports and Settings footer.
 // Falls back to "unknown" when building outside a git repo (e.g. downloaded source archive).
-val gitHash: String = providers.exec {
+// CI checks pass a fixed value via -PGIT_HASH=... because a new hash makes Gradle compile everything again.
+val gitHash: String = findProperty("GIT_HASH") as String? ?: providers.exec {
   commandLine("git", "rev-parse", "--short", "HEAD")
 }.standardOutput.asText.map { it.trim() }.getOrElse("unknown")
 
@@ -185,7 +186,13 @@ android {
   testOptions {
     unitTests.isReturnDefaultValues = true
     // Each process has its own memory, so tests that replace static methods cannot affect each other.
-    unitTests.all { it.maxParallelForks = Runtime.getRuntime().availableProcessors().coerceIn(1, 4) }
+    unitTests.all {
+      it.maxParallelForks = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+      // Tests read these files directly. As inputs, a change to them makes Gradle run the tests again
+      // instead of reusing an earlier result.
+      it.inputs.dir(rootProject.file("fastlane/metadata")).withPathSensitivity(PathSensitivity.RELATIVE)
+      it.inputs.dir(file("schemas")).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
   }
 }
 

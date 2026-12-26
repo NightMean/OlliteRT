@@ -18,8 +18,20 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  build-and-test:
+  # Tests and lint run on separate machines at the same time, because each one keeps a machine busy for minutes.
+  check:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: tests
+            name: Unit tests
+            task: testStableDebugUnitTest
+          - check: lint
+            name: Lint
+            task: lintStableDebug
     defaults:
       run:
         working-directory: Android/src
@@ -27,39 +39,60 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          # Needed for git rev-list --count (auto versionCode)
-          fetch-depth: 0
 
       - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '25'
-          cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+      # Two caches: the downloads change only with the Gradle files, the task results with each commit.
+      # Only main saves them, and all other runs read them.
+      - name: Restore Gradle downloads
+        id: downloads
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-downloads-${{ matrix.check }}-${{ hashFiles('Android/src/**/*.gradle*', 'Android/src/gradle/**') }}
+          restore-keys: gradle-downloads-${{ matrix.check }}-
 
-      - name: Install Android SDK packages
-        run: |
-          sdkmanager --licenses < /dev/null > /dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - name: Restore Gradle task results
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: gradle-results-${{ matrix.check }}-${{ github.sha }}
+          restore-keys: gradle-results-${{ matrix.check }}-
 
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 
-      - name: Compile stableDebug
-        run: ./gradlew --no-daemon :app:compileStableDebugKotlin
+      # A fixed version and commit hash keep the build inputs equal between commits, so Gradle can
+      # reuse the results of everything that a commit did not change.
+      - name: Run ${{ matrix.name }}
+        env:
+          TASK: ${{ matrix.task }}
+        run: ./gradlew --no-daemon ":app:$TASK" -PAPP_VERSION_CODE=1 -PGIT_HASH=ci
 
-      - name: Run JVM unit tests
-        run: ./gradlew --no-daemon :app:testStableDebugUnitTest
+      - name: Save Gradle downloads
+        if: ${{ github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
 
-      - name: Run lint
-        run: ./gradlew --no-daemon :app:lintStableDebug
+      - name: Save Gradle task results
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: gradle-results-${{ matrix.check }}-${{ github.sha }}
 
       - name: Upload test reports
-        if: always()
+        if: ${{ always() && matrix.check == 'tests' }}
         uses: actions/upload-artifact@v7
         with:
           name: test-reports-${{ github.sha }}
@@ -70,7 +103,7 @@ jobs:
           retention-days: 14
 
       - name: Upload lint report
-        if: always()
+        if: ${{ always() && matrix.check == 'lint' }}
         uses: actions/upload-artifact@v7
         with:
           name: lint-report-${{ github.sha }}
@@ -81,6 +114,7 @@ jobs:
       - name: Job summary
         if: always()
         env:
+          CHECK: ${{ matrix.check }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
@@ -109,7 +143,24 @@ jobs:
           fi
           PASSED=$((TOTAL - FAILED - ERRORS - SKIPPED))
 
-          if [ "$FAILED" -gt 0 ] || [ "$ERRORS" -gt 0 ]; then
+          # Lint counts
+          LINT_ERRORS=0; LINT_WARNINGS=0
+          if [ -f "$LINT_REPORT" ]; then
+            LINT_ERRORS=$(grep -cE 'severity="(Error|Fatal)"' "$LINT_REPORT" || true)
+            LINT_WARNINGS=$(grep -c 'severity="Warning"' "$LINT_REPORT" || true)
+          fi
+
+          HEADING="JVM Unit Tests"
+          if [ "$CHECK" = "lint" ]; then
+            HEADING="Lint"
+            if [ ! -f "$LINT_REPORT" ]; then
+              STATUS="⚠️ NO LINT REPORT"
+            elif [ "$LINT_ERRORS" -gt 0 ]; then
+              STATUS="❌ FAILED"
+            else
+              STATUS="✅ PASSED"
+            fi
+          elif [ "$FAILED" -gt 0 ] || [ "$ERRORS" -gt 0 ]; then
             STATUS="❌ FAILED"
           elif [ "$TOTAL" -eq 0 ]; then
             STATUS="⚠️ NO TESTS RUN"
@@ -124,15 +175,8 @@ jobs:
             TRIGGER="manual"
           fi
 
-          # Lint counts
-          LINT_ERRORS=0; LINT_WARNINGS=0
-          if [ -f "$LINT_REPORT" ]; then
-            LINT_ERRORS=$(grep -c 'severity="Error"' "$LINT_REPORT" || true)
-            LINT_WARNINGS=$(grep -c 'severity="Warning"' "$LINT_REPORT" || true)
-          fi
-
           {
-            echo "## JVM Unit Tests: $STATUS"
+            echo "## $HEADING: $STATUS"
             echo ""
             echo "| Property | Value |"
             echo "|----------|-------|"
@@ -140,15 +184,19 @@ jobs:
             echo "| **Branch** | \`$BRANCH\` |"
             echo "| **App version** | $APP_VERSION |"
             echo "| **Trigger** | $TRIGGER |"
-            echo "| **Total tests** | $TOTAL |"
-            echo "| **Passed** | $PASSED |"
+            if [ "$CHECK" = "tests" ]; then
+              echo "| **Total tests** | $TOTAL |"
+              echo "| **Passed** | $PASSED |"
+            fi
             if [ "$FAILED" -gt 0 ] || [ "$ERRORS" -gt 0 ]; then
               echo "| **Failed** | $((FAILED + ERRORS)) |"
             fi
             if [ "$SKIPPED" -gt 0 ]; then
               echo "| **Skipped** | $SKIPPED |"
             fi
-            echo "| **Duration** | ${TIME}s |"
+            if [ "$CHECK" = "tests" ]; then
+              echo "| **Duration** | ${TIME}s |"
+            fi
             if [ -f "$LINT_REPORT" ]; then
               echo "| **Lint errors** | $LINT_ERRORS |"
               echo "| **Lint warnings** | $LINT_WARNINGS |"
@@ -215,7 +263,7 @@ jobs:
           import xml.etree.ElementTree as ET
           tree = ET.parse('$LINT_REPORT')
           for issue in tree.iter('issue'):
-              if issue.get('severity') != 'Error':
+              if issue.get('severity') not in ('Error', 'Fatal'):
                   continue
               msg = issue.get('message', '')
               loc = issue.find('location')
@@ -279,3 +327,17 @@ jobs:
               echo "</details>"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Pull requests need a check with this name before they can be merged.
+  build-and-test:
+    needs: check
+    if: always()
+    runs-on: ubuntu-slim
+    permissions: {}
+    steps:
+      - name: Require that tests and lint passed
+        env:
+          RESULT: ${{ needs.check.result }}
+        run: |
+          echo "Tests and lint: $RESULT"
+          [ "$RESULT" = "success" ]
