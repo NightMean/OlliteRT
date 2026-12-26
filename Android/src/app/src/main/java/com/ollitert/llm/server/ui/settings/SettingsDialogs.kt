@@ -42,6 +42,7 @@ internal fun SettingsDialogs(
   onNavigateToModels: () -> Unit,
   onSourcesReset: () -> Unit,
   onBackClick: () -> Unit,
+  leaveIfRequested: () -> Unit,
   performSave: () -> Unit,
   forceSave: () -> Unit,
 ) {
@@ -91,8 +92,12 @@ internal fun SettingsDialogs(
   if (vm.showTrimLogsDialog) {
     val currentCount = RequestLogStore.entries.collectAsStateWithLifecycle().value.size
     val toRemove = currentCount - vm.logMaxEntriesEntry.current
+    val cancelTrim = {
+      vm.showTrimLogsDialog = false
+      vm.leaveAfterSave = false
+    }
     AlertDialog(
-      onDismissRequest = { vm.showTrimLogsDialog = false },
+      onDismissRequest = cancelTrim,
       title = { Text(stringResource(R.string.dialog_reduce_log_limit_title)) },
       text = {
         Text(stringResource(R.string.dialog_reduce_log_limit_body, currentCount, vm.logMaxEntriesEntry.current, toRemove))
@@ -110,7 +115,7 @@ internal fun SettingsDialogs(
       },
       dismissButton = {
         Button(
-          onClick = { vm.showTrimLogsDialog = false },
+          onClick = cancelTrim,
           colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -159,8 +164,8 @@ internal fun SettingsDialogs(
       onDismiss = { vm.showDiscardDialog = false },
       onSave = {
         vm.showDiscardDialog = false
+        vm.leaveAfterSave = true
         performSave()
-        onBackClick()
       },
       onDiscard = {
         vm.showDiscardDialog = false
@@ -171,11 +176,13 @@ internal fun SettingsDialogs(
 
   // Restart server dialog
   if (vm.showRestartDialog) {
+    val restartLater = {
+      vm.showRestartDialog = false
+      Toast.makeText(context, settingsSavedRestartManualText, Toast.LENGTH_LONG).show()
+      leaveIfRequested()
+    }
     AlertDialog(
-      onDismissRequest = {
-        vm.showRestartDialog = false
-        Toast.makeText(context, settingsSavedRestartManualText, Toast.LENGTH_LONG).show()
-      },
+      onDismissRequest = restartLater,
       title = { Text(stringResource(R.string.dialog_restart_server_title)) },
       text = {
         Text(stringResource(R.string.dialog_restart_server_body))
@@ -185,16 +192,14 @@ internal fun SettingsDialogs(
           vm.showRestartDialog = false
           onRestartServer()
           Toast.makeText(context, serverRestartingText, Toast.LENGTH_SHORT).show()
+          leaveIfRequested()
         }) {
           Text(stringResource(R.string.button_restart))
         }
       },
       dismissButton = {
         Button(
-          onClick = {
-            vm.showRestartDialog = false
-            Toast.makeText(context, settingsSavedRestartManualText, Toast.LENGTH_LONG).show()
-          },
+          onClick = restartLater,
           colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,

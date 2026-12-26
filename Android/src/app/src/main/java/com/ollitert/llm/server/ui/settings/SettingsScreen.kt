@@ -111,6 +111,13 @@ fun SettingsScreen(
 
   val settingsSavedText = stringResource(R.string.toast_settings_saved)
 
+  val leaveIfRequested: () -> Unit = {
+    if (vm.leaveAfterSave) {
+      vm.leaveAfterSave = false
+      onBackClick()
+    }
+  }
+
   // Shared result handling for both save paths; they differ only in how the
   // save is invoked (validated vs forced) and in trim-confirmation handling.
   val handleSaveResult: (SettingsViewModel.SaveResult) -> Unit = { result ->
@@ -123,6 +130,7 @@ fun SettingsScreen(
         (context.applicationContext as? OlliteRTApplication)?.reconcileFloatingMonitor()
         ServerService.refreshRunningNotification(context)
         onSettingsSaved()
+        leaveIfRequested()
       }
       is SettingsViewModel.SaveResult.NeedsRestart -> {
         val window = (context as? android.app.Activity)?.window
@@ -133,7 +141,10 @@ fun SettingsScreen(
         ServerService.refreshRunningNotification(context)
         onSettingsSaved()
       }
-      is SettingsViewModel.SaveResult.ValidationError -> Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+      is SettingsViewModel.SaveResult.ValidationError -> {
+        vm.leaveAfterSave = false
+        Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+      }
       is SettingsViewModel.SaveResult.NeedsTrimConfirmation -> {}
     }
   }
@@ -261,6 +272,7 @@ fun SettingsScreen(
       onNavigateToModels = onNavigateToModels,
       onSourcesReset = onSourcesReset,
       onBackClick = onBackClick,
+      leaveIfRequested = leaveIfRequested,
       performSave = performSave,
       forceSave = forceSave,
     )

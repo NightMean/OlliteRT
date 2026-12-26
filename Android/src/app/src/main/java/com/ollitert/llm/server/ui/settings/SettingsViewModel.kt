@@ -228,6 +228,9 @@ class SettingsViewModel @Inject constructor(
   var showTrimLogsDialog by mutableStateOf(false)
   var showResetDialog by mutableStateOf(false)
   var showDiscardDialog by mutableStateOf(false)
+
+  /** True while a save from the unsaved changes dialog runs: the screen closes only when that save is complete. */
+  var leaveAfterSave = false
   var showDonateDialog by mutableStateOf(false)
   var showTrimPromptWarning by mutableStateOf(false)
 
