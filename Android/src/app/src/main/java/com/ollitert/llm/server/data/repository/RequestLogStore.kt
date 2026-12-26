@@ -131,6 +131,12 @@ object RequestLogStore {
    */
   private val pendingCancellations = ConcurrentHashMap<String, (CancelSource) -> Boolean>()
 
+  /**
+   * Stops for requests that have no callback yet, because they wait for the model to load.
+   * [registerCancellation] delivers them.
+   */
+  private val earlyStops = ConcurrentHashMap<String, CancelSource>()
+
   private val _entries = MutableStateFlow<List<RequestLogEntry>>(emptyList())
   val entries: StateFlow<List<RequestLogEntry>> = _entries.asStateFlow()
 
@@ -202,11 +208,26 @@ object RequestLogStore {
   /** Register a cancellation callback for an in-flight request. */
   fun registerCancellation(id: String, onCancel: (CancelSource) -> Boolean) {
     pendingCancellations[id] = onCancel
+    deliverEarlyStop(id)
   }
 
-  /** Remove a cancellation callback (called when inference completes normally). */
+  /** Remove a cancellation callback (called when inference completes normally or never starts). */
   fun unregisterCancellation(id: String) {
     pendingCancellations.remove(id)
+    earlyStops.remove(id)
+  }
+
+  /**
+   * Both sides store their part first and call this second. So a stop at the same moment as
+   * the registration is not lost.
+   */
+  private fun deliverEarlyStop(id: String) {
+    if (!earlyStops.containsKey(id)) return
+    val callback = pendingCancellations.remove(id) ?: return
+    val source = earlyStops.remove(id) ?: return
+    if (callback(source) && source == CancelSource.USER) {
+      update(id) { if (it.isPending) it.copy(cancelledByUser = true) else it }
+    }
   }
 
   /**
@@ -222,7 +243,14 @@ object RequestLogStore {
    */
   fun cancelRequest(id: String) {
     val callback = pendingCancellations.remove(id)
-    if (callback?.invoke(CancelSource.USER) == true) {
+    if (callback == null) {
+      if (_entries.value.any { it.id == id && it.isPending }) {
+        earlyStops[id] = CancelSource.USER
+        deliverEarlyStop(id)
+      }
+      return
+    }
+    if (callback(CancelSource.USER)) {
       update(id) { it.copy(cancelledByUser = true) }
     }
   }
@@ -239,9 +267,9 @@ object RequestLogStore {
    */
   fun cancelAllPending(source: CancelSource) {
     // Invoke all registered inference callbacks first (signals the running inference to stop).
-    val callbacks = pendingCancellations.values.toList()
+    val callbacks = pendingCancellations.toMap()
     pendingCancellations.clear()
-    callbacks.forEach { it.invoke(source) }
+    callbacks.values.forEach { it.invoke(source) }
 
     // Finalize all still-pending entries in the list and persist the terminal state —
     // without the callback, the DB keeps isPending=true rows forever (the startup
@@ -257,6 +285,11 @@ object RequestLogStore {
       }
     }
     cancelled.forEach { persistenceCallback?.onEntryUpdated(it, isTerminal = true) }
+    for (entry in cancelled) {
+      if (entry.id in callbacks) continue
+      earlyStops[entry.id] = source
+      deliverEarlyStop(entry.id)
+    }
   }
 
   fun clear() {
@@ -379,6 +412,7 @@ object RequestLogStore {
     _entries.value = emptyList()
     _pendingPartialText.value = "" to null
     pendingCancellations.clear()
+    earlyStops.clear()
     persistenceCallback = null
     maxEntries = DEFAULT_MAX_ENTRIES
     bodyBudgetChars = HARD_MAX_RETAINED_LOG_BODY_CHARS

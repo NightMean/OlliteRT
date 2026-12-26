@@ -539,6 +539,26 @@ class RequestLogStoreTest {
   }
 
   @Test
+  fun aStopBeforeTheInferenceStartsIsDeliveredOnRegistration() {
+    val sources = mutableListOf<CancelSource>()
+    RequestLogStore.add(entry("waking", isPending = true))
+    RequestLogStore.cancelRequest("waking")
+    RequestLogStore.registerCancellation("waking") { sources.add(it) }
+    assertTrue(RequestLogStore.entries.value.first { it.id == "waking" }.cancelledByUser)
+
+    RequestLogStore.add(entry("all", isPending = true))
+    RequestLogStore.cancelAllPending(CancelSource.SERVER)
+    RequestLogStore.registerCancellation("all") { sources.add(it) }
+
+    RequestLogStore.add(entry("failed", isPending = true))
+    RequestLogStore.cancelRequest("failed")
+    RequestLogStore.unregisterCancellation("failed")
+    RequestLogStore.registerCancellation("failed") { sources.add(it) }
+
+    assertEquals(listOf(CancelSource.USER, CancelSource.SERVER), sources)
+  }
+
+  @Test
   fun cancellationTellsTheRequestWhoStoppedIt() {
     val sources = mutableListOf<CancelSource>()
     RequestLogStore.registerCancellation("one") { sources.add(it) }

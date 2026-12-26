@@ -540,6 +540,7 @@ private suspend fun withRequestLoggingBody(
     }
     handler(body, captureBody, captureResponse, logId, sseExtraHeaders, prefs)
   } catch (_: kotlinx.coroutines.CancellationException) {
+    RequestLogStore.unregisterCancellation(logId)
     RequestLogStore.update(logId) {
       it.copy(requestBody = requestBodySnapshot ?: it.requestBody, isPending = false, isCancelled = true, statusCode = 499, latencyMs = SystemClock.elapsedRealtime() - startMs)
     }
@@ -621,6 +622,8 @@ fun finalizeLogEntry(
   val elapsedMs = SystemClock.elapsedRealtime() - startMs
   val statusCode = response.statusCode
   val isStreaming = response is HttpResponse.Sse
+  // A stream registers its cancellation later, when its writer starts.
+  if (!isStreaming) RequestLogStore.unregisterCancellation(logId)
   RequestLogStore.update(logId) {
     if (it.isCancelled) return@update it.copy(
       requestBody = requestBodySnapshot ?: it.requestBody,
