@@ -24,7 +24,6 @@ import com.ollitert.llm.server.service.http.PayloadBuilders
 import com.ollitert.llm.server.service.http.httpNotFound
 import com.ollitert.llm.server.service.http.httpOkJson
 import io.ktor.server.application.call
-import io.ktor.server.request.uri
 import io.ktor.server.routing.Routing
 import io.ktor.server.routing.get
 
@@ -40,7 +39,7 @@ internal fun Routing.modelRoutes(server: KtorServer) {
       if (!requireAuth(call)) return@get
       withGetLogging(call) {
         val body = PayloadBuilders.modelDetail(
-          defaultModel, call.request.uri, json, keepAliveUnloadedModelName,
+          defaultModel, call.parameters.getAll("id").orEmpty().joinToString("/"), json, keepAliveUnloadedModelName,
         )
         if (body != null) httpOkJson(body)
         else httpNotFound("model_not_found")

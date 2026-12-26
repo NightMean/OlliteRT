@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service.http
 
+import com.ollitert.llm.server.data.prefs.isHaIntegrationEnabled
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -32,6 +33,7 @@ import com.ollitert.llm.server.service.routes.managementRoutes
 import com.ollitert.llm.server.service.routes.modelRoutes
 import com.ollitert.llm.server.service.routes.serverControlRoutes
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.http.content.HttpStatusCodeContent
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
@@ -103,7 +105,9 @@ class KtorServer(
         status(HttpStatusCode.MethodNotAllowed) { call, _ ->
           withGetLogging(call) { httpMethodNotAllowed() }
         }
-        status(HttpStatusCode.NotFound) { call, _ ->
+        status(HttpStatusCode.NotFound) { _ ->
+          // A handler that found its route but not the item has already written its answer.
+          if (content !is HttpStatusCodeContent) return@status
           val uri = call.request.uri
           val unsupportedMsg = RouteResolver.getUnsupportedEndpointMessage(uri)
           val response = if (unsupportedMsg != null) httpJsonError(404, unsupportedMsg)
@@ -141,8 +145,13 @@ class KtorServer(
   internal suspend fun requireInferenceRequest(call: ApplicationCall, json: Boolean = true, anthropic: Boolean = false): Boolean =
     requireInferenceRequest(call, serviceContext, json, anthropic)
 
-  internal suspend fun requireServerControl(call: ApplicationCall): Boolean =
-    requireServerControl(call, serviceContext)
+  internal suspend fun requireServerControl(call: ApplicationCall): Boolean {
+    if (!ServerPrefs.isHaIntegrationEnabled(serviceContext)) {
+      withGetLogging(call) { httpNotFound() }
+      return false
+    }
+    return requireAuth(call)
+  }
 
   internal fun finalizeLogEntry(
     logId: String,

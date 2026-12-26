@@ -261,8 +261,7 @@ object PayloadBuilders {
    * Builds the JSON response for GET /v1/models/{id}.
    * Returns null if the model ID doesn't match the active or idle-unloaded model.
    */
-  fun modelDetail(activeModel: Model?, uri: String, json: Json, idleUnloadedModelName: String? = null): String? {
-    val modelId = uri.removePrefix("/v1/models/")
+  fun modelDetail(activeModel: Model?, modelId: String, json: Json, idleUnloadedModelName: String? = null): String? {
     if (modelId.isBlank()) return null
     if (activeModel != null) {
       // Match against the currently loaded model

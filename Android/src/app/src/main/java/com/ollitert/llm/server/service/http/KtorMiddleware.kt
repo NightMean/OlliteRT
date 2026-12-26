@@ -20,7 +20,6 @@ import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
-import com.ollitert.llm.server.data.prefs.isHaIntegrationEnabled
 
 import com.ollitert.llm.server.data.prefs.isResolveClientHostnames
 import android.content.Context
@@ -134,17 +133,6 @@ private suspend fun requireAuthToken(call: ApplicationCall, expected: String): B
     },
   )
   return false
-}
-
-/**
- * Gates server management endpoints behind the HA integration toggle.
- */
-suspend fun requireServerControl(call: ApplicationCall, serviceContext: Context): Boolean {
-  if (!ServerPrefs.isHaIntegrationEnabled(serviceContext)) {
-    call.respondHttpResponse(httpNotFound())
-    return false
-  }
-  return requireAuth(call, serviceContext)
 }
 
 internal fun isJsonContentType(values: List<String>): Boolean {
@@ -365,6 +353,7 @@ suspend fun withRequestLogging(
       nextLogId = nextLogId,
       emitDebugStackTrace = emitDebugStackTrace,
       modelLifecycle = modelLifecycle,
+      admitModelRequest = admitModelRequest,
       anthropicRequest = anthropicRequest,
       handler = handler,
     ) {
@@ -388,6 +377,7 @@ private suspend fun withRequestLoggingBody(
   nextLogId: () -> String,
   emitDebugStackTrace: (Throwable, String, String?) -> Unit,
   modelLifecycle: ModelLifecycle,
+  admitModelRequest: Boolean,
   anthropicRequest: Boolean,
   handler: suspend (
     body: String,
@@ -423,8 +413,8 @@ private suspend fun withRequestLoggingBody(
 
   val response: HttpResponse = try {
     val contentLength = call.request.headers["Content-Length"]?.toLongOrNull()
-    if (contentLength == null) {
-      // Chunked transfer-encoding (or a missing length) cannot be bounded before
+    if (contentLength == null && call.request.headers[HttpHeaders.TransferEncoding] != null) {
+      // Chunked transfer-encoding cannot be bounded before
       // receiveText() materializes the whole body as a String — on a low-RAM
       // device that is an OOM/model-eviction DoS. Fail loud instead.
       val noLengthResponse = httpJsonError(
@@ -437,7 +427,7 @@ private suspend fun withRequestLoggingBody(
       call.respondHttpResponse(noLengthResponse)
       return
     }
-    if (contentLength > MAX_FILE_SIZE_BYTES) {
+    if (contentLength != null && contentLength > MAX_FILE_SIZE_BYTES) {
       val tooLargeResponse = httpPayloadTooLarge("Request body too large (${contentLength / 1_000_000}MB). Maximum: ${MAX_FILE_SIZE_BYTES / 1_000_000}MB.")
       requestBodySnapshot = "[Content-Length exceeded: $contentLength]"
       finalizeLogEntry(logId, startMs, tooLargeResponse, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
@@ -446,7 +436,8 @@ private suspend fun withRequestLoggingBody(
       return
     }
 
-    val body = try {
+    // Neither header means that there is no body, as in a POST to /v1/server/stop without data.
+    val body = if (contentLength == null) "" else try {
       withTimeoutOrNull(REQUEST_BODY_READ_TIMEOUT_MS) { withContext(Dispatchers.IO) { call.receiveText() } }
         ?: run {
           val message = "Request body took too long to receive"
@@ -482,7 +473,8 @@ private suspend fun withRequestLoggingBody(
     }
     val captureResponse = { resp: String -> responseBodySnapshot = resp }
 
-    if (prefs.rejectWhenBusy && ServerMetrics.isInferring.value) {
+    // Control and token-count requests do not use the model, so they work also while it is busy.
+    if (admitModelRequest && prefs.rejectWhenBusy && ServerMetrics.isInferring.value) {
       val busyResponse = httpServiceUnavailable(
         "Server is busy processing another request. Disable \"Reject Requests When Busy\" in settings to queue instead.",
       )
@@ -536,10 +528,42 @@ private suspend fun withRequestLoggingBody(
   finalizeLogEntry(logId, startMs, response, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
 
   call.response.headers.append("x-request-id", logId)
-  call.respondHttpResponse(response)
+  if (response is HttpResponse.Sse) {
+    respondSseOrCancelLogEntry(call, response, logId, startMs)
+  } else {
+    call.respondHttpResponse(response)
+  }
 
   if (response.statusCode in 200..299) {
     modelLifecycle.resetKeepAliveTimer()
+  }
+}
+
+/**
+ * The stream writer completes its own log entry. When the client leaves before the writer
+ * starts, for example during a model reload, the entry must be completed here.
+ */
+private suspend fun respondSseOrCancelLogEntry(
+  call: ApplicationCall,
+  response: HttpResponse.Sse,
+  logId: String,
+  startMs: Long,
+) {
+  var writerStarted = false
+  try {
+    call.respondHttpResponse(
+      response.copy(writer = { writer ->
+        writerStarted = true
+        response.writer(writer)
+      }),
+    )
+  } finally {
+    if (!writerStarted) {
+      RequestLogStore.unregisterCancellation(logId)
+      RequestLogStore.update(logId) {
+        it.copy(isPending = false, isCancelled = true, statusCode = 499, latencyMs = SystemClock.elapsedRealtime() - startMs)
+      }
+    }
   }
 }
 
