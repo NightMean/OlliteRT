@@ -18,6 +18,8 @@
 package com.ollitert.llm.server.service.inference
 
 import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
+import com.ollitert.llm.server.data.model.isThinkingEnabled
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -98,6 +100,13 @@ class ModelLifecycle(
    */
   private val keepAliveUnloadedRef = AtomicReference<Pair<String?, String?>>(null to null)
 
+  /**
+   * The unloaded model. A new version of the model list can drop a model, or the user can
+   * disable its source, while the server uses it. Its file is still there, so the server
+   * must load it again. Guarded by [keepAliveLock].
+   */
+  private var idleUnloadedModel: Model? = null
+
   /** Name of the model that was unloaded due to idle timeout, for auto-reload. */
   val keepAliveUnloadedModelName: String?
     get() = keepAliveUnloadedRef.get().first
@@ -108,6 +117,7 @@ class ModelLifecycle(
 
   fun setKeepAliveUnloadedModel(name: String?, prefsKey: String?) {
     keepAliveUnloadedRef.set(name to prefsKey)
+    synchronized(keepAliveLock) { idleUnloadedModel = null }
   }
 
   // ── Keep-alive timer ───────────────────────────────────────────────────────
@@ -204,6 +214,7 @@ class ModelLifecycle(
         val mins = ServerPrefs.getKeepAliveMinutes(context)
         Log.i(TAG, "Keep-alive: unloading model ${model.name} after ${mins}m idle")
         keepAliveUnloadedRef.set(model.name to model.prefsKey)
+        idleUnloadedModel = model
         // Null defaultModel inside the lock so selectModel() sees it as unavailable immediately.
         // Keep model.instance non-null so cleanUp() can close the native Engine/Conversation.
         defaultModel = null
@@ -311,6 +322,7 @@ class ModelLifecycle(
       val model = defaultModel ?: return keepAliveUnloadedModelName != null
       Log.w(TAG, "OOM: emergency-unloading model ${model.name}")
       keepAliveUnloadedRef.set(model.name to model.prefsKey)
+      idleUnloadedModel = model
       defaultModel = null
       ownership = modelOwnership
       modelCache.remove(model.name, model)
@@ -422,6 +434,7 @@ class ModelLifecycle(
    */
   private fun reloadModelFromIdle(): Model? = synchronized(idleReloadLock) {
     val modelName: String
+    val unloadedModel: Model?
     val ownership: Int
     synchronized(keepAliveLock) {
       // Another request may have reloaded the model already.
@@ -430,6 +443,7 @@ class ModelLifecycle(
       // one of them, so it must not wait for that cleanup.
       if (isDestroyed || emergencyUnloadState != null || SystemClock.elapsedRealtime() < nextIdleReloadAtMs) return null
       modelName = keepAliveUnloadedModelName ?: return null
+      unloadedModel = idleUnloadedModel
       ownership = modelOwnership
       isIdleReloadRunning = true
     }
@@ -447,7 +461,12 @@ class ModelLifecycle(
 
       val loadStart = SystemClock.elapsedRealtime()
       // pickModelByName already restores persisted inference config via restoreInferenceConfig
-      val model = pickModelByName(modelName)
+      val listedModel = pickModelByName(modelName)
+      val hasFile = { candidate: Model -> File(candidate.getPath(context)).exists() }
+      val model = listedModel?.takeIf(hasFile) ?: unloadedModel?.takeIf(hasFile)?.also {
+        Log.w(TAG, "Keep-alive: the model list has no file for $modelName any more, using its last entry")
+        ModelFactory.restoreInferenceConfig(context, it)
+      } ?: listedModel
       val initErr = if (model == null) "model not found" else initializeEngine(model)
       if (model == null || initErr.isNotEmpty()) {
         Log.e(TAG, "Keep-alive: model reload failed: $initErr")
@@ -464,6 +483,7 @@ class ModelLifecycle(
           defaultModel = model
           modelCache[model.name] = model
           keepAliveUnloadedRef.set(null to null)
+          idleUnloadedModel = null
           published = model
         }
       }
@@ -475,6 +495,8 @@ class ModelLifecycle(
       retireOlderVersionsAfterLoad(model)
       val loadMs = SystemClock.elapsedRealtime() - loadStart
       ServerMetrics.recordModelLoadTime(loadMs)
+      // The settings can change while the model is unloaded.
+      publishModelSettings(model)
       RequestLogStore.addEvent(
         "Model reloaded: ${model.name} (${loadMs}ms, keep_alive wake-up)",
         modelName = model.name,
@@ -496,6 +518,14 @@ class ModelLifecycle(
       // The Logs timer must stop on success, failure, early return, or exception.
       ServerMetrics.onKeepAliveReloadFinished()
     }
+  }
+
+  /** Shows the settings of a loaded model on the Status screen and in the metrics. */
+  internal fun publishModelSettings(model: Model) {
+    ServerMetrics.setActiveAccelerator(model.loadedAccelerator)
+    ServerMetrics.setThinkingEnabled(model.isThinkingEnabled)
+    ServerMetrics.setSpeculativeDecodingEnabled(model.isSpeculativeDecodingEnabled)
+    ServerMetrics.setInferenceSettings(model.configValues)
   }
 
   /**

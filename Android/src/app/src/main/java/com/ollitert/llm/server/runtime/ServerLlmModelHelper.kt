@@ -102,14 +102,12 @@ object ServerLlmModelHelper {
     initialMessages: List<Message> = listOf(),
     enableConversationConstrainedDecoding: Boolean = false,
     coroutineScope: CoroutineScope? = null,
-    configOverrides: Map<String, Any>? = null,
   ) {
     LiteRtEngineFactory.createAndInitEngine(
       context = context,
       model = model,
       supportImage = supportImage,
       supportAudio = supportAudio,
-      configOverrides = configOverrides,
       systemInstruction = systemInstruction,
       tools = tools,
       initialMessages = initialMessages,

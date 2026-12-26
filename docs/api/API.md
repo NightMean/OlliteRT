@@ -554,7 +554,7 @@ following fields in a non-empty `POST` body to update them:
 | Field | Type | Access | Description |
 |:------|:-----|:------:|:------------|
 | `temperature` | number | Read/write | Sampling temperature |
-| `max_tokens` | integer | Read/write | Maximum generated tokens |
+| `max_tokens` | integer | Read/write | Context size of the model (prompt and answer together). A new value applies after a reload, for example with `POST /v1/server/reload` |
 | `top_k` | integer | Read/write | Top-k sampling |
 | `top_p` | number | Read/write | Nucleus sampling threshold |
 | `default_seed` | integer or `null` | Read/write | Server-wide non-negative seed override; `null` restores random seeding |

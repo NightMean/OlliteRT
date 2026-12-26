@@ -18,6 +18,7 @@ package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.maxContextTokens
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -223,7 +224,12 @@ class ServerControlHandler(
             body = changes.joinToString("\n"),
           )
           httpOkJson(
-            PayloadBuilders.serverConfig(configUpdate.values, modelName, !isIdle, modelPrefsKey, serviceContext, success = true),
+            PayloadBuilders.serverConfig(
+              configUpdate.values, modelName, !isIdle, modelPrefsKey, serviceContext, success = true,
+              warning = MAX_TOKENS_NEEDS_RELOAD.takeIf {
+                reqMaxTokens != null && model != null && configUpdate.values.maxTokensInt() != model.maxContextTokens
+              },
+            ),
           )
         }
       }
@@ -369,6 +375,9 @@ class ServerControlHandler(
     updates.systemPrompt?.let { ServerPrefs.setSystemPrompt(serviceContext, updates.modelPrefsKey, it) }
   }
 }
+
+private const val MAX_TOKENS_NEEDS_RELOAD =
+  "max_tokens is the context size of the model. The new value applies after a reload (POST /v1/server/reload)."
 
 private data class InferenceConfigUpdate(
   val values: Map<String, Any>,

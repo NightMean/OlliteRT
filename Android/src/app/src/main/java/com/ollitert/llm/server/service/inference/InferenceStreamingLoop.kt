@@ -28,7 +28,6 @@ import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.model.maxContextTokens
-import com.ollitert.llm.server.data.prefs.maxTokensLong
 import com.ollitert.llm.server.common.ErrorSuggestions
 import com.ollitert.llm.server.service.formats.StreamingFormat
 import com.ollitert.llm.server.service.http.FinishReason
@@ -285,7 +284,7 @@ internal class StreamState(
     val outputTokens = estimateTokensLongByLength(outputLen)
     val totalLatencyMs = elapsedMs()
     val ttfbMs = if (firstTokenMs > 0) firstTokenMs - streamStartMs else 0L
-    val maxCtx = model.configValues.maxTokensLong() ?: 0L
+    val maxCtx = model.maxContextTokens?.toLong() ?: 0L
     ServerMetrics.addTokens(outputTokens)
     ServerMetrics.recordLatency(totalLatencyMs)
     ServerMetrics.recordTtfb(ttfbMs)

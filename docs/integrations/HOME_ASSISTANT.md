@@ -121,7 +121,7 @@ Use `GET` to read the current configuration. For compatibility, `POST` with an e
 | Field | Type | Description |
 |:------|:-----|:------------|
 | `temperature` | number | Sampling temperature (0.0 - 2.0) |
-| `max_tokens` | integer | Maximum tokens to generate |
+| `max_tokens` | integer | Context size of the model (prompt and answer together). A new value applies after a reload |
 | `top_k` | integer | Top-k sampling |
 | `top_p` | number | Nucleus sampling threshold |
 | `default_seed` | integer or `null` | Global non-negative seed override; `null` clears it. Overrides request-level seeds and applies without a model restart |

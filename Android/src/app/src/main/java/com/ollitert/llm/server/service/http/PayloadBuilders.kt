@@ -228,9 +228,11 @@ object PayloadBuilders {
     modelPrefsKey: String,
     context: Context,
     success: Boolean? = null,
+    warning: String? = null,
   ): String {
     val json = buildJsonObject {
       if (success != null) put("success", JsonPrimitive(success))
+      if (warning != null) put("warning", JsonPrimitive(warning))
       put("model", JsonPrimitive(modelName))
       put("model_loaded", JsonPrimitive(isModelLoaded))
       put("accelerator", JsonPrimitive(inferenceConfig[ConfigKeys.ACCELERATOR.id]?.toString() ?: Accelerator.GPU.label))

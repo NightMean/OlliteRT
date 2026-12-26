@@ -149,15 +149,10 @@ object LiteRtEngineFactory {
   fun resolveBackends(
     context: Context,
     model: Model,
-    configOverrides: Map<String, Any>?,
   ): BackendResolution {
-    val accelerator = configOverrides?.let {
-      (it[ConfigKeys.ACCELERATOR.id] as? String) ?: Accelerator.GPU.label
-    } ?: model.getStringConfigValue(key = ConfigKeys.ACCELERATOR, defaultValue = Accelerator.GPU.label)
+    val accelerator = model.getStringConfigValue(key = ConfigKeys.ACCELERATOR, defaultValue = Accelerator.GPU.label)
 
-    val visionAccelerator = configOverrides?.let {
-      (it[ConfigKeys.VISION_ACCELERATOR.id] as? String) ?: DEFAULT_VISION_ACCELERATOR.label
-    } ?: model.getStringConfigValue(
+    val visionAccelerator = model.getStringConfigValue(
       key = ConfigKeys.VISION_ACCELERATOR,
       defaultValue = DEFAULT_VISION_ACCELERATOR.label,
     )
@@ -226,7 +221,6 @@ object LiteRtEngineFactory {
     model: Model,
     supportImage: Boolean,
     supportAudio: Boolean,
-    configOverrides: Map<String, Any>?,
     systemInstruction: Contents?,
     tools: List<ToolProvider>,
     initialMessages: List<Message>,
@@ -239,21 +233,13 @@ object LiteRtEngineFactory {
       return
     }
 
-    val maxTokens = configOverrides?.let {
-      (it[ConfigKeys.MAX_TOKENS.id] as? Number)?.toInt() ?: DEFAULT_MAX_TOKEN
-    } ?: model.getIntConfigValue(key = ConfigKeys.MAX_TOKENS, defaultValue = DEFAULT_MAX_TOKEN)
-    val topK = configOverrides?.let {
-      (it[ConfigKeys.TOPK.id] as? Number)?.toInt() ?: DEFAULT_TOPK
-    } ?: model.getIntConfigValue(key = ConfigKeys.TOPK, defaultValue = DEFAULT_TOPK)
-    val topP = configOverrides?.let {
-      (it[ConfigKeys.TOPP.id] as? Number)?.toFloat() ?: DEFAULT_TOPP
-    } ?: model.getFloatConfigValue(key = ConfigKeys.TOPP, defaultValue = DEFAULT_TOPP)
-    val temperature = configOverrides?.let {
-      (it[ConfigKeys.TEMPERATURE.id] as? Number)?.toFloat() ?: DEFAULT_TEMPERATURE
-    } ?: model.getFloatConfigValue(key = ConfigKeys.TEMPERATURE, defaultValue = DEFAULT_TEMPERATURE)
-    val seed = configOverrides.samplerSeedOrRandom()
+    val maxTokens = model.getIntConfigValue(key = ConfigKeys.MAX_TOKENS, defaultValue = DEFAULT_MAX_TOKEN)
+    val topK = model.getIntConfigValue(key = ConfigKeys.TOPK, defaultValue = DEFAULT_TOPK)
+    val topP = model.getFloatConfigValue(key = ConfigKeys.TOPP, defaultValue = DEFAULT_TOPP)
+    val temperature = model.getFloatConfigValue(key = ConfigKeys.TEMPERATURE, defaultValue = DEFAULT_TEMPERATURE)
+    val seed = model.configValues.samplerSeedOrRandom()
 
-    val backendResolution = resolveBackends(context, model, configOverrides)
+    val backendResolution = resolveBackends(context, model)
     val preferredBackend = backendResolution.preferredBackend
     val visionBackend = backendResolution.visionBackend
     val canFallbackToCpu = backendResolution.canFallbackToCpu
@@ -287,8 +273,7 @@ object LiteRtEngineFactory {
       false
     }
 
-    val specDecUserEnabled = configOverrides?.configSpeculativeDecodingEnabled()
-      ?: model.configValues.configSpeculativeDecodingEnabled()
+    val specDecUserEnabled = model.configValues.configSpeculativeDecodingEnabled()
       ?: false
     val enableSpeculativeDecoding = supportsSpeculativeDecoding &&
       ModelCapability.SPECULATIVE_DECODING in model.capabilities &&
@@ -306,6 +291,8 @@ object LiteRtEngineFactory {
         tools = tools,
         initialMessages = initialMessages,
       )
+      model.loadedContextTokens = maxTokens
+      model.loadedAccelerator = backendResolution.effectiveAccelerator
       Log.i(TAG, "Engine initialized successfully on ${preferredBackend::class.simpleName} for '${model.name}'" +
         " (speculative_decoding=$enableSpeculativeDecoding)")
       RequestLogStore.addEvent(
@@ -342,6 +329,8 @@ object LiteRtEngineFactory {
             tools = tools,
             initialMessages = initialMessages,
           )
+          model.loadedContextTokens = maxTokens
+          model.loadedAccelerator = Accelerator.CPU.label
           Log.i(TAG, "CPU fallback successful for '${model.name}'")
           RequestLogStore.addEvent(
             "Model loaded on CPU (GPU unavailable on this device)",
@@ -462,11 +451,9 @@ object LiteRtEngineFactory {
     val temperature = config.configTemperature() ?: DEFAULT_TEMPERATURE
     val seed = config.samplerSeedOrRandom()
 
-    val accelerator =
-      model.getStringConfigValue(
-        key = ConfigKeys.ACCELERATOR,
-        defaultValue = Accelerator.GPU.label,
-      )
+    // The setting can be newer than the loaded engine.
+    val accelerator = model.loadedAccelerator
+      ?: model.getStringConfigValue(key = ConfigKeys.ACCELERATOR, defaultValue = Accelerator.GPU.label)
     return withConversationConstrainedDecoding(enableConversationConstrainedDecoding) {
       val isNpuBackend = accelerator == Accelerator.NPU.label || accelerator == Accelerator.TPU.label
       engine.createConversation(

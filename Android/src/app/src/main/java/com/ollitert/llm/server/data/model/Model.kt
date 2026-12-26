@@ -261,6 +261,10 @@ data class Model(
   var normalizedName: String = "",
   @Volatile var instance: Any? = null,
   @Volatile var initializedWithVision: Boolean = false,
+
+  /** What the loaded engine really uses. The settings can change after the load. */
+  @Volatile var loadedContextTokens: Int? = null,
+  @Volatile var loadedAccelerator: String? = null,
   @Volatile var configValues: Map<String, Any> = mapOf(),
   var totalBytes: Long = 0L,
 
@@ -356,9 +360,12 @@ val Model.llmSupportThinking: Boolean get() = ModelCapability.THINKING in capabi
 val Model.llmSupportsNpu: Boolean get() = ModelCapability.NPU in capabilities
 val Model.llmSupportSpeculativeDecoding: Boolean get() = ModelCapability.SPECULATIVE_DECODING in capabilities
 
-/** Max context tokens from the model's live [configValues], or null if not configured. */
+/**
+ * The context size of the loaded engine. A new "Max Tokens" setting changes the engine only
+ * with the next load. Before the first load, this is the setting, or null if not configured.
+ */
 val Model.maxContextTokens: Int?
-  get() = configValues.maxTokensInt()
+  get() = loadedContextTokens ?: configValues.maxTokensInt()
 
 /** Whether thinking is both supported by the model and enabled in the current config. */
 val Model.isThinkingEnabled: Boolean

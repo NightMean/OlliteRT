@@ -18,6 +18,7 @@
 package com.ollitert.llm.server.service.inference
 
 import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.data.model.maxContextTokens
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -48,7 +49,6 @@ import com.ollitert.llm.server.data.prefs.WARMUP_MESSAGE
 import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.llmSupportImage
 import com.ollitert.llm.server.data.prefs.maxTokensInt
-import com.ollitert.llm.server.data.prefs.maxTokensLong
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import com.ollitert.llm.server.service.formats.AnthropicMessagesFormat
 import com.ollitert.llm.server.service.formats.ChatCompletionsFormat
@@ -267,7 +267,7 @@ class InferenceRunner(
       // Rough token estimate: ~4 chars per token
       val inputTokens = estimateTokensLong(countedPrompt ?: prompt)
       val outputTokens = estimateTokensLongByLength(outputLen)
-      val maxCtx = model.configValues.maxTokensLong() ?: 0L
+      val maxCtx = model.maxContextTokens?.toLong() ?: 0L
       ServerMetrics.addTokens(outputTokens)
       ServerMetrics.recordLatency(result.totalMs)
       ServerMetrics.recordTtfb(result.ttfbMs)

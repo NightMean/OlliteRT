@@ -29,7 +29,6 @@ import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
-import com.ollitert.llm.server.data.model.isThinkingEnabled
 import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.llmSupportImage
 import com.ollitert.llm.server.data.model.llmSupportThinking
@@ -106,12 +105,7 @@ internal class ServerModelLoader(
       }
       modelLifecycle.retireOlderVersionsAfterLoad(model)
       ServerMetrics.recordModelLoadTime(SystemClock.elapsedRealtime() - loadStart)
-      ServerMetrics.setActiveAccelerator(
-        model.configValues[com.ollitert.llm.server.data.prefs.ConfigKeys.ACCELERATOR.id]?.toString()
-      )
-      ServerMetrics.setThinkingEnabled(model.isThinkingEnabled)
-      ServerMetrics.setSpeculativeDecodingEnabled(model.isSpeculativeDecodingEnabled)
-      ServerMetrics.setInferenceSettings(model.configValues)
+      modelLifecycle.publishModelSettings(model)
       modelLifecycle.resetKeepAliveTimer()
       RequestLogStore.addEvent(
         "Model ready: ${model.name} (${SystemClock.elapsedRealtime() - loadStart}ms)",

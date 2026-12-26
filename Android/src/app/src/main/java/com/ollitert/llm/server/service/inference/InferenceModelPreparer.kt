@@ -19,8 +19,8 @@ package com.ollitert.llm.server.service.inference
 import android.content.Context
 import android.util.Log
 import com.google.ai.edge.litertlm.Contents
+import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.Model
-import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 
 internal data class ConversationPreparation(
@@ -55,7 +55,6 @@ internal object InferenceModelPreparer {
       Log.i(TAG, "Re-initializing model for vision/audio support")
       ServerLlmModelHelper.safeCleanup(model)
     }
-    val initConfig = ServerPrefs.getInferenceConfig(context, model.prefsKey)
     var err = ""
     ServerLlmModelHelper.initialize(
       context = context,
@@ -64,13 +63,13 @@ internal object InferenceModelPreparer {
       supportAudio = supportAudio,
       onDone = { err = it },
       systemInstruction = buildSystemInstruction(model.prefsKey),
-      configOverrides = initConfig,
     )
     if (err.isNotEmpty()) {
       model.instance = null
       return err
     }
     model.initializedWithVision = supportImage
+    ServerMetrics.setActiveAccelerator(model.loadedAccelerator)
     return null
   }
 }
