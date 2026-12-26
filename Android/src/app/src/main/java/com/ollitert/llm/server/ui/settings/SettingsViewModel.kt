@@ -501,7 +501,7 @@ class SettingsViewModel @Inject constructor(
     val changes = mutableListOf<String>()
 
     if (serverBindModeEntry.isChanged) {
-      changes.add("Listen Mode: ${serverBindModeEntry.saved} -> ${serverBindModeEntry.current}")
+      changes.add("Listen Mode: ${serverBindModeEntry.saved} → ${serverBindModeEntry.current}")
     }
     if (customBindAddressEntry.isChanged) changes.add("Custom Bind Address: changed")
 
@@ -509,11 +509,11 @@ class SettingsViewModel @Inject constructor(
     if (newPort != portEntry.saved) changes.add("Port: ${portEntry.saved} → $newPort")
 
     if (clientIpPolicyModeEntry.isChanged) {
-      changes.add("Client IP Policy: ${clientIpPolicyModeEntry.saved} -> ${clientIpPolicyModeEntry.current}")
+      changes.add("Client IP Policy: ${clientIpPolicyModeEntry.saved} → ${clientIpPolicyModeEntry.current}")
     }
     if (clientIpRulesEntry.isChanged) {
       changes.add(
-        "Client IP Rules: ${SettingsChangeLogFormatter.countIpRules(clientIpRulesEntry.saved)} -> " +
+        "Client IP Rules: ${SettingsChangeLogFormatter.countIpRules(clientIpRulesEntry.saved)} → " +
           "${SettingsChangeLogFormatter.countIpRules(clientIpRulesEntry.current)} rules",
       )
     }

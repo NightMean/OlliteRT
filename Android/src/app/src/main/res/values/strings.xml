@@ -1129,8 +1129,9 @@
   <string name="download_notif_progress">Downloading in progress: %1$d%%</string>
 
   <!-- ServerService: error messages -->
-  <string name="error_autostart_boot_prefix">Auto-start on boot failed: </string>
-  <string name="error_autostart_launch_prefix">Auto-start on launch failed: </string>
+  <!-- Android removes a space at the end of a text without quotes. -->
+  <string name="error_autostart_boot_prefix">"Auto-start on boot failed: "</string>
+  <string name="error_autostart_launch_prefix">"Auto-start on launch failed: "</string>
   <string name="error_model_not_found">Model \'%1$s\' not found. Check that the model is still downloaded or update the default model in Settings.</string>
   <string name="error_model_file_missing">Model file not found on disk. The model may have been deleted — re-download or update the default model in Settings.</string>
   <string name="error_port_in_use">Port %1$d is already in use</string>
