@@ -60,6 +60,8 @@ internal class InferenceStreamingCoordinator(
   fun streamInference(
     model: Model,
     prompt: String,
+    // For token counts, when the runtime gets a part of the prompt separately.
+    countedPrompt: String = prompt,
     requestId: String,
     endpoint: String,
     format: StreamingFormat,
@@ -86,7 +88,7 @@ internal class InferenceStreamingCoordinator(
     maxOutputToken: Int?,
   ): HttpResponse {
     val streamStartMs = SystemClock.elapsedRealtime()
-    ServerMetrics.addTokensIn(estimateTokensLong(prompt))
+    ServerMetrics.addTokensIn(estimateTokensLong(countedPrompt))
     ServerMetrics.recordModality(hasImages = images.isNotEmpty(), hasAudio = audioClips.isNotEmpty())
 
     val eagerVision = prefs?.eagerVisionInit ?: ServerPrefs.isEagerVisionInit(context)
@@ -272,7 +274,7 @@ internal class InferenceStreamingCoordinator(
           when (event) {
             is StreamEvent.Token -> {
               try {
-                state.handleToken(event, format, writer, prompt, maxOutputToken, prefs, streamPreview, channel, capturedNativeToolCalls)
+                state.handleToken(event, format, writer, countedPrompt, maxOutputToken, prefs, streamPreview, channel, capturedNativeToolCalls)
               } catch (e: Exception) {
                 if (logId != null) RequestLogStore.unregisterCancellation(logId)
                 state.markCompleted()

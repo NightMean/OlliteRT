@@ -49,10 +49,14 @@ The server is running but no model is available. This can happen in rare edge ca
 
 A server control endpoint (`/v1/server/reload`, `/v1/server/thinking`, `/v1/server/config`) was called but no model is loaded. Load a model first.
 
+### "400 Bad Request" for a long conversation or an image
+
+- **Context window exceeded** — the conversation is too long for the model. Prompt compaction can be enabled in Settings → Context Management to handle this automatically, but it may reduce response quality by dropping older context. See the [FAQ](FAQ.md#what-is-prompt-compaction) for details
+- **Image or audio not readable** — the data is damaged, or the client sent a link. OlliteRT does not download images. Send them as base64 data URIs
+
 ### "500 Internal Error"
 
 An unexpected error occurred while generating a response. Common causes:
-- **Context window exceeded** — the conversation is too long for the model. Prompt compaction can be enabled in Settings → Context Management to handle this automatically, but it may reduce response quality by dropping older context. See the [FAQ](FAQ.md#what-is-prompt-compaction) for details
 - **Model crash** — the LiteRT runtime encountered an error. Try reloading the model
 - Check the Logs screen for the full error message. If the issue persists, [open a bug report](https://github.com/NightMean/OlliteRT/issues/new?template=01_bug_report.yml) — the template includes instructions for exporting logs
 
@@ -117,7 +121,7 @@ When a conversation exceeds the model's context window, the request may fail wit
 - **Imported models** — capabilities are not auto-detected for imported models. Tap the edit icon on the model card to enable audio. The model itself must actually support the capability
 - **Supported formats** — WAV, MP3, OGG (Vorbis), and FLAC are supported. WebM and other formats will be rejected with a descriptive error
 - **Mono audio only** — the LiteRT runtime only processes mono audio. Stereo WAV files (16-bit PCM) are automatically downmixed to mono. Non-WAV stereo files (MP3, OGG, FLAC) are passed through unchanged — ensure they are mono before sending
-- **File size limit** — audio files must be under 25 MB for the `/v1/audio/transcriptions` endpoint (multipart form data). For inline audio in chat completions, use base64-encoded `input_audio` content parts
+- **File size limit** — audio files must be under 50 MB for the `/v1/audio/transcriptions` endpoint (multipart form data). For inline audio in chat completions, use base64-encoded `input_audio` content parts
 - **Two ways to send audio** — inline via `input_audio` content parts in `/v1/chat/completions` (for conversational audio — text is optional, audio-only requests are valid), or via the dedicated `/v1/audio/transcriptions` endpoint (for transcription). See the [API Reference](api/API.md#multimodal-content) for format details
 - **Model responds instead of transcribing** — multimodal models may reply conversationally to audio instead of transcribing it. This is expected behavior — the model treats audio as conversational input. Enable **Force Transcription** in Settings → Home Assistant to instruct the model to output only the transcribed text. This is primarily needed for voice assistants (e.g. Home Assistant STT) that expect plain transcription. Note: the setting applies to all clients using the `/v1/audio/transcriptions` endpoint, which may affect non-voice-assistant workflows
 - **Log card doesn't show "my voice" / request body** — audio requests send binary audio data, not text. Unlike chat requests where the prompt is readable text, the input for audio endpoints is raw audio bytes that can't be displayed. The log card shows request metadata (file size, format, parameters) instead. The "Response" or "Transcription" section shows the model's text output — this is the only text produced during the request

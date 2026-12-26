@@ -771,6 +771,10 @@ class ModelLifecycle(
   fun decodeImageDataUris(messages: List<ChatMessage>): List<ByteArray> =
     payloadDecoder.decodeImageDataUris(messages)
 
+  /** See [MultimodalPayloadDecoder.replaceUnusableOldMedia]. */
+  fun replaceUnusableOldMedia(messages: List<ChatMessage>, hasImages: Boolean, hasAudio: Boolean): List<ChatMessage> =
+    payloadDecoder.replaceUnusableOldMedia(messages, hasImages, hasAudio)
+
   /**
    * Decodes base64 audio data strings from `input_audio` content parts into raw byte arrays.
    * Delegates to [MultimodalPayloadDecoder].

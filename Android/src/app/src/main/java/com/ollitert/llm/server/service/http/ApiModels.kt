@@ -25,6 +25,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
@@ -36,6 +37,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -224,8 +226,14 @@ object ChatContentSerializer : KSerializer<ChatContent> {
           val obj = partElement.jsonObject
           val type = obj["type"]?.jsonPrimitive?.content ?: "text"
           val text = obj["text"]?.jsonPrimitive?.content
-          val imageUrl = obj["image_url"]?.jsonObject?.let { imgObj ->
-            ImageUrl(url = imgObj["url"]?.jsonPrimitive?.content ?: "")
+          // Some clients send the URL itself instead of an object with it.
+          val imageUrl = when (val image = obj["image_url"]) {
+            is JsonObject -> image["url"] as? JsonPrimitive
+            is JsonPrimitive -> image
+            else -> null
+          }?.contentOrNull?.let(::ImageUrl)
+          if (type == "image_url" && imageUrl == null) {
+            throw SerializationException("A content part of type 'image_url' needs an image_url with a url")
           }
           // JsonNull is a subtype of JsonPrimitive, so check for JsonNull first before
           // calling .jsonObject — accessing .jsonObject on a JsonNull throws at runtime.

@@ -23,7 +23,6 @@ import com.ollitert.llm.server.data.storage.*
 import com.ollitert.llm.server.data.repository.*
 import com.ollitert.llm.server.data.prefs.*
 import com.ollitert.llm.server.service.inference.*
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -47,7 +46,7 @@ internal class GenerateHandler(
     captureBody(body)
     val req = try {
       json.decodeFromString<GenReq>(body)
-    } catch (e: SerializationException) {
+    } catch (e: IllegalArgumentException) {
       return httpBadRequest("Invalid JSON: ${e.message}")
     }
     val model = when (val sel = modelLifecycle.selectModel(null)) {

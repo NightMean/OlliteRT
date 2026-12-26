@@ -110,7 +110,7 @@ class PromptCompactorTest {
       trimPrompts = true,
     )
     assertTrue(result.compacted)
-    assertEquals(20, result.prompt.length)
+    assertEquals(PromptCompactor.promptLimit(5) * 4, result.prompt.length)
     // Should keep the tail (most recent content)
     assertTrue("should end with END", result.prompt.endsWith("END"))
   }
@@ -220,7 +220,26 @@ class PromptCompactorTest {
     )
     assertTrue(result.compacted)
     assertTrue("should contain trimmed strategy", result.strategies.contains("trimmed"))
-    // Trimmed prompt length should be maxContext * 4 = 20
-    assertEquals(20, result.prompt.length)
+    assertEquals(PromptCompactor.promptLimit(5) * 4, result.prompt.length)
+  }
+
+  @Test
+  fun truncationKeepsToolCallAndResultsTogether() {
+    fun message(role: String, text: String) = ChatMessage(role = role, content = ChatContent(text))
+    val call = message("assistant", "call")
+    val messages = listOf(
+      message("user", "x".repeat(400)), call, message("tool", "old"),
+      call, message("tool", "first"), message("tool", "second"),
+    )
+
+    // The limit is too small for the history, and for the last turn alone.
+    for (maxContext in listOf(60, 3)) {
+      val result = PromptCompactor.compactChatPrompt(
+        messages = messages, tools = null, toolChoice = null, chatTemplate = null,
+        maxContext = maxContext, truncateHistory = true, trimPrompts = false,
+      )
+      assertEquals("assistant", result.messages.first().role)
+      assertEquals(messages.takeLast(3), result.messages.takeLast(3))
+    }
   }
 }

@@ -643,7 +643,7 @@ Returns server identity, version, status, update availability, and the full list
 
 | Status | When |
 |:-------|:-----|
-| `400` | Malformed request, missing required fields |
+| `400` | Malformed request, missing required fields, an image or audio part that cannot be read (image links are not supported), or a prompt that is longer than the context of the model |
 | `401` | Missing or invalid bearer token |
 | `403` | Client IP access policy rejected the direct network peer |
 | `404` | Not Found — model or endpoint doesn't exist |

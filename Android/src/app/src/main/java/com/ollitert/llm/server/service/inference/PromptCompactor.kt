@@ -45,7 +45,27 @@ object PromptCompactor {
     val prompt: String,
     val compacted: Boolean,
     val strategies: List<String>,
-  )
+    /** The messages that [prompt] contains. Empty for a raw prompt. */
+    val messages: List<ChatMessage> = emptyList(),
+    /** How many characters the trimming removed from the start. */
+    val trimmedChars: Int = 0,
+  ) {
+    /** Removes the same amount from [input], the part that goes to the runtime as text. */
+    fun trimmed(input: String): String = if (trimmedChars < input.length) input.drop(trimmedChars) else input
+  }
+
+  /** A prompt that fills the context leaves no tokens for the answer, so 1/4 stays free. */
+  internal fun promptLimit(maxContext: Int): Int = maxContext - maxContext / 4
+
+  /** The number of last messages that belong together. A tool result needs the call before it. */
+  private fun lastTurnSize(messages: List<ChatMessage>): Int {
+    var first = messages.lastIndex
+    // Some clients end with the start of the answer. Without its question, it has no meaning.
+    if (first > 0 && messages[first].role == "assistant") first--
+    if (first > 0 && messages[first].role != "tool" && messages[first - 1].role == "tool") first--
+    while (first > 0 && messages[first].role == "tool") first--
+    return messages.size - first
+  }
 
   /**
    * Progressive compaction for requests with messages.
@@ -80,12 +100,12 @@ object PromptCompactor {
 
     // If no context limit is known, or prompt fits, return as-is
     if (maxContext == null || estimateTokens(fullPrompt) <= maxContext) {
-      return CompactionResult(fullPrompt, false, emptyList())
+      return CompactionResult(fullPrompt, false, emptyList(), messages)
     }
 
     // No compaction toggle is enabled — return the oversized prompt and let inference error
     if (!truncateHistory && !trimPrompts) {
-      return CompactionResult(fullPrompt, false, emptyList())
+      return CompactionResult(fullPrompt, false, emptyList(), messages)
     }
 
     val strategies = mutableListOf<String>()
@@ -110,6 +130,9 @@ object PromptCompactor {
       val nonSystemMsgs = messages.filter { it.role != "system" && it.role != "developer" }
 
       if (nonSystemMsgs.size > 1) {
+        val minKeep = lastTurnSize(nonSystemMsgs)
+        fun keepLast(count: Int): List<ChatMessage> =
+          systemMsgs + nonSystemMsgs.takeLast(count).dropWhile { it.role == "tool" }
         // Binary search for the largest keep-count whose prompt fits — the
         // "fits" predicate is monotone in keep (fewer kept messages can only
         // shorten the prompt), so this finds the same point as a descending
@@ -118,12 +141,12 @@ object PromptCompactor {
         // O(messages²) total string building on oversized prompts.
         var fitKeep = -1
         var fitCandidate: String? = null
-        var lo = 1
+        var lo = minKeep
         var hi = nonSystemMsgs.size - 1
         while (lo <= hi) {
           val mid = (lo + hi) / 2
-          val candidate = buildPrompt(systemMsgs + nonSystemMsgs.takeLast(mid))
-          if (estimateTokens(candidate) <= maxContext) {
+          val candidate = buildPrompt(keepLast(mid))
+          if (estimateTokens(candidate) <= promptLimit(maxContext)) {
             fitKeep = mid
             fitCandidate = candidate
             lo = mid + 1
@@ -132,13 +155,15 @@ object PromptCompactor {
           }
         }
         if (fitKeep > 0) {
-          strategies.add("truncated:-${nonSystemMsgs.size - fitKeep} msgs")
-          return CompactionResult(fitCandidate!!, true, strategies)
+          val kept = keepLast(fitKeep)
+          strategies.add("truncated:-${messages.size - kept.size} msgs")
+          return CompactionResult(fitCandidate!!, true, strategies, kept)
         }
-        // Even keeping just 1 non-system message didn't fit — continue with truncated list
-        currentMessages = systemMsgs + nonSystemMsgs.takeLast(1)
+        // Even the last turn alone didn't fit — continue with truncated list
+        currentMessages = keepLast(minKeep)
         tailPrompt = buildPrompt(currentMessages)
-        strategies.add("truncated:-${nonSystemMsgs.size - 1} msgs")
+        val removed = messages.size - currentMessages.size
+        if (removed > 0) strategies.add("truncated:-$removed msgs")
       }
     }
 
@@ -148,18 +173,17 @@ object PromptCompactor {
       // otherwise nothing changed and the already-built fullPrompt is still exact.
       val currentPrompt = tailPrompt ?: fullPrompt
 
-      val maxChars = maxContext * 4
-      if (currentPrompt.length > maxChars) {
-        val trimmed = currentPrompt.takeLast(maxChars)
+      if (estimateTokens(currentPrompt) > maxContext) {
+        val trimmed = currentPrompt.takeLast(promptLimit(maxContext) * 4)
         strategies.add("trimmed")
-        return CompactionResult(trimmed, true, strategies)
+        return CompactionResult(trimmed, true, strategies, currentMessages, currentPrompt.length - trimmed.length)
       }
-      return CompactionResult(currentPrompt, strategies.isNotEmpty(), strategies)
+      return CompactionResult(currentPrompt, strategies.isNotEmpty(), strategies, currentMessages)
     }
 
     // Compaction strategies exhausted or not enabled — return best effort
     val bestPrompt = tailPrompt ?: fullPrompt
-    return CompactionResult(bestPrompt, strategies.isNotEmpty(), strategies)
+    return CompactionResult(bestPrompt, strategies.isNotEmpty(), strategies, currentMessages)
   }
 
   /**
@@ -178,23 +202,7 @@ object PromptCompactor {
     if (maxContext == null || !trimPrompts || estimateTokens(prompt) <= maxContext) {
       return CompactionResult(prompt, false, emptyList())
     }
-    return trimPrompt(prompt, maxContext)
-  }
-
-  /**
-   * Hard-trim a prompt to fit within maxContext tokens, keeping the tail (most recent content).
-   */
-  private fun trimPrompt(
-    prompt: String,
-    maxContext: Int,
-    existingStrategies: MutableList<String> = mutableListOf(),
-  ): CompactionResult {
-    val maxChars = maxContext * 4
-    if (prompt.length <= maxChars) {
-      return CompactionResult(prompt, existingStrategies.isNotEmpty(), existingStrategies)
-    }
-    val trimmed = prompt.takeLast(maxChars)
-    existingStrategies.add("trimmed")
-    return CompactionResult(trimmed, true, existingStrategies)
+    val trimmed = prompt.takeLast(promptLimit(maxContext) * 4)
+    return CompactionResult(trimmed, true, listOf("trimmed"))
   }
 }

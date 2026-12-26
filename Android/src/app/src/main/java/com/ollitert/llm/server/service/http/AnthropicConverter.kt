@@ -20,7 +20,6 @@ import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -68,7 +67,7 @@ object AnthropicConverter {
   fun parseRequest(json: Json, body: String): AnthropicMessagesRequest =
     try {
       json.decodeFromString(AnthropicMessagesRequest.serializer(), body)
-    } catch (e: SerializationException) {
+    } catch (e: IllegalArgumentException) {
       throw AnthropicConversionError("invalid_request_error", "Invalid JSON: ${e.message}")
     }
 
@@ -252,10 +251,12 @@ object AnthropicConverter {
       is JsonPrimitive -> rawContent.content
       is JsonArray -> rawContent.jsonArray.mapNotNull { entry ->
         val entryObj = entry as? JsonObject ?: return@mapNotNull null
-        // Only text blocks contribute — image blocks inside tool_result are dropped.
-        if (entryObj["type"]?.jsonPrimitive?.content == "text") {
-          entryObj["text"]?.jsonPrimitive?.content
-        } else null
+        when (entryObj["type"]?.jsonPrimitive?.content) {
+          "text" -> entryObj["text"]?.jsonPrimitive?.content
+          // Without the note, the model does not know that the tool returned something.
+          "image" -> "[image omitted: not supported in tool results]"
+          else -> null
+        }
       }.joinToString("\n")
       else -> ""
     }

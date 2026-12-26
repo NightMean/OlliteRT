@@ -24,7 +24,12 @@ import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
 import com.ollitert.llm.server.data.repository.RequestLogStore
+import com.ollitert.llm.server.service.http.ChatContent
 import com.ollitert.llm.server.service.http.ChatMessage
+import com.ollitert.llm.server.service.http.ContentPart
+
+/** An image or audio clip of the request cannot be used. The message is for the client. */
+internal class InvalidMediaException(message: String) : IllegalArgumentException(message)
 
 /**
  * Decodes multimodal request payloads (base64 image data URIs and audio clips from
@@ -45,48 +50,75 @@ internal class MultimodalPayloadDecoder(
    * (JPEG, PNG, WebP) from magic bytes in the native layer — no Bitmap intermediate needed.
    * Expected format: `data:image/jpeg;base64,/9j/4AAQ...`
    */
-  fun decodeImageDataUris(messages: List<ChatMessage>): List<ByteArray> {
-    val uris = PromptBuilder.extractImageDataUris(messages)
-    return uris.mapNotNull { uri ->
-      try {
-        val base64Data = if (uri.contains(",")) uri.substringAfter(",") else uri
-        Base64.decode(base64Data, Base64.DEFAULT)
-      } catch (e: Exception) {
-        Log.w(TAG, "Failed to decode image data URI", e)
-        RequestLogStore.addEvent(
-          "Failed to decode image: ${e.message?.take(LOG_ERROR_PREVIEW_SHORT_CHARS) ?: context.getString(R.string.error_unknown)}",
-          level = LogLevel.ERROR,
-          modelName = activeModelName(),
-          category = EventCategory.SERVER,
-        )
-        null
-      }
+  @Throws(InvalidMediaException::class)
+  fun decodeImageDataUris(messages: List<ChatMessage>): List<ByteArray> =
+    PromptBuilder.extractImageDataUris(messages).map { uri -> decodeMedia("image") { imageBytes(uri) } }
+
+  private fun imageBytes(uri: String): ByteArray {
+    val trimmed = uri.trim()
+    // The decoder skips characters that are not base64, so a link would become random bytes.
+    if (!trimmed.startsWith("data:", ignoreCase = true) && ':' in trimmed) {
+      throw InvalidMediaException("Image links are not supported. Send the image as a base64 data URI (data:image/jpeg;base64,...)")
     }
+    return Base64.decode(toStandardBase64(trimmed.substringAfter(',')), Base64.DEFAULT).also(::requireData)
   }
 
   /**
    * Decodes base64 audio data strings from `input_audio` content parts into raw byte arrays,
    * then ensures each clip is mono PCM (required by the LiteRT audio API).
-   * Silently drops any clip that fails to decode or preprocess — same error-resilience
-   * pattern used by [decodeImageDataUris].
    */
-  fun decodeAudioData(dataStrings: List<String>): List<ByteArray> {
-    return dataStrings.mapNotNull { base64Data ->
-      try {
-        val bytes = Base64.decode(base64Data, Base64.DEFAULT)
-        val format = AudioPreprocessor.detectFormat(bytes)
-        AudioPreprocessor.ensureMono(bytes, format)
-      } catch (e: Exception) {
-        Log.w(TAG, "Failed to decode audio data", e)
-        RequestLogStore.addEvent(
-          "Failed to decode audio: ${e.message?.take(LOG_ERROR_PREVIEW_SHORT_CHARS) ?: context.getString(R.string.error_unknown)}",
-          level = LogLevel.ERROR,
-          modelName = activeModelName(),
-          category = EventCategory.SERVER,
-        )
-        null
+  @Throws(InvalidMediaException::class)
+  fun decodeAudioData(dataStrings: List<String>): List<ByteArray> =
+    dataStrings.map { data -> decodeMedia("audio") { audioBytes(data) } }
+
+  private fun audioBytes(data: String): ByteArray {
+    val bytes = Base64.decode(toStandardBase64(data), Base64.DEFAULT)
+    return AudioPreprocessor.ensureMono(bytes, AudioPreprocessor.detectFormat(bytes)).also(::requireData)
+  }
+
+  private fun toStandardBase64(data: String): String =
+    if ('-' in data || '_' in data) data.replace('-', '+').replace('_', '/') else data
+
+  private fun requireData(bytes: ByteArray) = require(bytes.isNotEmpty()) { "no data" }
+
+  /**
+   * Replaces unusable images and audio of earlier turns with a note. Clients send the complete
+   * history with each request, so an error for old media would end the conversation.
+   */
+  fun replaceUnusableOldMedia(messages: List<ChatMessage>, hasImages: Boolean, hasAudio: Boolean): List<ChatMessage> {
+    val lastAnswer = messages.indexOfLast { it.role == "assistant" }
+    return messages.mapIndexed { index, message ->
+      if (index > lastAnswer) return@mapIndexed message
+      val parts = message.content.parts.map { part ->
+        val isUsable = try {
+          if (hasImages && part.type == "image_url") part.image_url?.let { imageBytes(it.url) }
+          if (hasAudio && part.type == "input_audio") part.input_audio?.let { audioBytes(it.data) }
+          true
+        } catch (e: IllegalArgumentException) {
+          Log.w(TAG, "Unusable ${part.type} in an earlier message", e)
+          false
+        }
+        if (isUsable) part else ContentPart(type = "text", text = "[${if (part.type == "image_url") "image" else "audio"} not available]")
       }
+      if (parts == message.content.parts) return@mapIndexed message
+      val text = parts.filter { it.type == "text" }.mapNotNull { it.text }.joinToString(" ")
+      message.copy(content = ChatContent(text = text, parts = parts))
     }
+  }
+
+  /** Without an error, the model would answer as if the client had not sent the [kind]. */
+  private fun decodeMedia(kind: String, decode: () -> ByteArray): ByteArray = try {
+    decode()
+  } catch (e: IllegalArgumentException) {
+    Log.w(TAG, "Failed to decode $kind data", e)
+    val reason = e.message?.take(LOG_ERROR_PREVIEW_SHORT_CHARS) ?: context.getString(R.string.error_unknown)
+    RequestLogStore.addEvent(
+      "Failed to decode $kind: $reason",
+      level = LogLevel.ERROR,
+      modelName = activeModelName(),
+      category = EventCategory.SERVER,
+    )
+    throw e as? InvalidMediaException ?: InvalidMediaException("Invalid $kind data: $reason")
   }
 
   companion object {

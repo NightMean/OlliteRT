@@ -23,7 +23,6 @@ import com.ollitert.llm.server.data.storage.*
 import com.ollitert.llm.server.data.repository.*
 import com.ollitert.llm.server.data.prefs.*
 import com.ollitert.llm.server.service.inference.*
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -48,7 +47,7 @@ internal class CompletionsHandler(
     captureBody(body)
     val req = try {
       json.decodeFromString<CompletionRequest>(body)
-    } catch (e: SerializationException) {
+    } catch (e: IllegalArgumentException) {
       return httpBadRequest("Invalid JSON: ${e.message}")
     }
     validateNParam(req.n)?.let { (param, msg) ->

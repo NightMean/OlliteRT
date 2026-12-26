@@ -67,7 +67,9 @@ internal fun handleBlockingInferenceError(
     val errorJson = ResponseRenderer.renderJsonError(errorMsg, suggestion, kind)
     RequestLogStore.update(logId) { it.copy(responseBody = errorJson, level = LogLevel.ERROR, errorKind = kind) }
   }
-  return httpInternalError(errorMsg, suggestion, kind)
+  // The request itself is the problem here. With a 500, clients send the same request again.
+  val isClientError = kind == ErrorKind.CONTEXT_OVERFLOW
+  return httpJsonError(if (isClientError) 400 else 500, errorMsg, suggestion, kind)
 }
 
 internal fun resolveSamplerOverrides(

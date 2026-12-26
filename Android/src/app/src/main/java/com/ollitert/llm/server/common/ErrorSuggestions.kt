@@ -30,6 +30,7 @@ import com.ollitert.llm.server.data.model.ErrorKind
  * `"error"` object so clients can distinguish the original message from the guidance.
  */
 object ErrorSuggestions {
+  private val TOKEN_LIMIT_REGEX = Regex("\\d+\\s*>=\\s*\\d+")
 
   /**
    * Returns an actionable suggestion for the given error kind, or null if
@@ -61,20 +62,22 @@ object ErrorSuggestions {
     if (error.isBlank()) return ErrorKind.UNKNOWN_LITERT
     val lower = error.lowercase()
     return when {
-      // Context overflow — verified: LiteRT produces "N >= M" format
-      // (used by extractActualTokenCounts regex at InferenceRunner.kt)
-      lower.contains(">=") || lower.contains("too long") ||
-        lower.contains("exceed") || lower.contains("too many tokens") ->
-        ErrorKind.CONTEXT_OVERFLOW
-      // Timeout — app-generated string "timeout" (InferenceGateway.kt)
-      error == "timeout" || lower.contains("timeout") ->
+      // Timeout — app-generated string "timeout" (InferenceGateway.kt). Before the context
+      // check, because "DEADLINE_EXCEEDED" contains "exceed".
+      lower.contains("timeout") || lower.contains("deadline") ->
         ErrorKind.TIMEOUT
-      // Model instance null — app-generated (ServerLlmModelHelper.kt)
-      lower.contains("not initialized") ->
-        ErrorKind.MODEL_INSTANCE_NULL
       // OOM — JVM error class name in the string
       lower.contains("outofmemoryerror") || lower.contains("out of memory") ->
         ErrorKind.OOM
+      // Context overflow — verified: LiteRT produces "N >= M" format
+      // (used by extractActualTokenCounts regex at InferenceRunner.kt)
+      TOKEN_LIMIT_REGEX.containsMatchIn(lower) || lower.contains("too long") || lower.contains("too many tokens") ||
+        // Other limits are "exceeded" too, and those are not the fault of the request.
+        (lower.contains("exceed") && (lower.contains("token") || lower.contains("context"))) ->
+        ErrorKind.CONTEXT_OVERFLOW
+      // Model instance null — app-generated (ServerLlmModelHelper.kt)
+      lower.contains("not initialized") ->
+        ErrorKind.MODEL_INSTANCE_NULL
       else -> ErrorKind.UNKNOWN_LITERT
     }
   }

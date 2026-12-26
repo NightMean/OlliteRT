@@ -23,7 +23,6 @@ import com.ollitert.llm.server.data.storage.*
 import com.ollitert.llm.server.data.repository.*
 import com.ollitert.llm.server.data.prefs.*
 import com.ollitert.llm.server.service.inference.*
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -47,7 +46,7 @@ internal class ResponsesHandler(
     captureBody(body)
     val req = try {
       json.decodeFromString<ResponsesRequest>(body)
-    } catch (e: SerializationException) {
+    } catch (e: IllegalArgumentException) {
       return httpBadRequest("Invalid JSON: ${e.message}")
     }
     val (messages, tools) = try {
@@ -68,27 +67,42 @@ internal class ResponsesHandler(
     if (req.messages != null && req.input != null) {
       logEvent("request_warning id=$requestId endpoint=/v1/responses detail=input_ignored_when_messages_present")
     }
-    val truncateHistoryResp = prefs.autoTruncateHistory
     val trimPromptsResp = prefs.autoTrimPrompts
     val maxContextResp = model.maxContextTokens
     val hasTools = tools.isNotEmpty() && toolChoiceStr != "none"
     val useSchemaInjectionResp = hasTools && prefs.schemaInjectionToolCalling
-    val images = if (model.llmSupportImage) modelLifecycle.decodeImageDataUris(messages) else emptyList()
+    val usableMessages = modelLifecycle.replaceUnusableOldMedia(messages, model.llmSupportImage, hasAudio = false)
+    val hasImageParts = model.llmSupportImage && usableMessages.any { message ->
+      message.content.parts.any { it.type == "image_url" }
+    }
     val compactionResultResp = PromptCompactor.compactChatPrompt(
-      messages = messages,
-      // With schema injection the runtime puts the tools into the prompt.
-      tools = if (hasTools && !useSchemaInjectionResp) tools else null,
+      messages = usableMessages,
+      tools = if (hasTools) tools else null,
       toolChoice = toolChoiceStr,
       chatTemplate = null,
       maxContext = maxContextResp,
-      truncateHistory = truncateHistoryResp,
+      truncateHistory = prefs.autoTruncateHistory,
       trimPrompts = trimPromptsResp,
-      interleaveImagePlaceholders = images.isNotEmpty(),
+      interleaveImagePlaceholders = hasImageParts,
     )
     logCompactionResult(compactionResultResp, requestId, "/v1/responses", logId, maxContextResp, logEvent, compactionLogUpdater(logId))
-    val prompt = compactionResultResp.prompt
+    // With schema injection the runtime puts the tools into the prompt. The token counts
+    // must include them.
+    val countedPrompt = compactionResultResp.prompt
+    val prompt = if (useSchemaInjectionResp) {
+      compactionResultResp.trimmed(
+        PromptBuilder.buildChatPrompt(compactionResultResp.messages, chatTemplate = null, interleaveImagePlaceholders = hasImageParts),
+      )
+    } else {
+      countedPrompt
+    }
+    val images = try {
+      if (model.llmSupportImage) modelLifecycle.decodeImageDataUris(compactionResultResp.messages) else emptyList()
+    } catch (e: InvalidMediaException) {
+      return httpBadRequest(e.message.orEmpty())
+    }
     // Store context utilization data in the log entry for per-request display
-    recordContextUtilization(logId, prompt, maxContextResp)
+    recordContextUtilization(logId, countedPrompt, maxContextResp)
     logEvent("request_start id=$requestId endpoint=/v1/responses bodyLength=${body.length} promptChars=${prompt.length} images=${images.size} model=$requestedId resolved=${model.name}")
 
     if (prompt.isBlank() && images.isEmpty()) {
@@ -106,6 +120,7 @@ internal class ResponsesHandler(
       inferenceRunner.streamLlm(
         model = model,
         prompt = prompt,
+        countedPrompt = countedPrompt,
         requestId = requestId,
         endpoint = "/v1/responses",
         timeoutSeconds = ServerPrefs.getTimeoutResponses(context),
@@ -123,6 +138,7 @@ internal class ResponsesHandler(
       val result = inferenceRunner.runLlm(
         model = model,
         prompt = prompt,
+        countedPrompt = countedPrompt,
         requestId = requestId,
         endpoint = "/v1/responses",
         timeoutSeconds = ServerPrefs.getTimeoutResponses(context),
@@ -148,7 +164,7 @@ internal class ResponsesHandler(
         }
         if (toolCalls.isNotEmpty()) {
           if (logId != null) RequestLogStore.update(logId) { it.copy(hasToolCalls = true) }
-          val responseJson = json.encodeToString(PayloadBuilders.responsesResponseWithToolCalls(model.name, toolCalls, promptLen = prompt.length))
+          val responseJson = json.encodeToString(PayloadBuilders.responsesResponseWithToolCalls(model.name, toolCalls, promptLen = countedPrompt.length))
           captureResponse(responseJson)
           return httpOkJson(responseJson)
         }
@@ -156,7 +172,7 @@ internal class ResponsesHandler(
 
       val reachedMaxTokens = result.finishReason(answer, maxOutputTokens, model) == FinishReason.LENGTH
       val responseJson = json.encodeToString(
-        PayloadBuilders.responsesResponseWithText(model.name, text, promptLen = prompt.length, reachedMaxTokens = reachedMaxTokens),
+        PayloadBuilders.responsesResponseWithText(model.name, text, promptLen = countedPrompt.length, reachedMaxTokens = reachedMaxTokens),
       )
       captureResponse(responseJson)
       httpOkJson(responseJson)

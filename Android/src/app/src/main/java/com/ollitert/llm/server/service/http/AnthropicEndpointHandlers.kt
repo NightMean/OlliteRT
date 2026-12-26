@@ -64,6 +64,8 @@ class AnthropicEndpointHandlers(
       AnthropicConverter.toInternalChatRequest(anthropicReq)
     } catch (e: AnthropicConversionError) {
       return httpAnthropicError(400, e.errorType, e.message)
+    } catch (e: IllegalArgumentException) {
+      return httpAnthropicError(400, "invalid_request_error", "Invalid request: ${e.message}")
     }
     ServerMetrics.incrementMessagesRequests()
 
@@ -151,6 +153,8 @@ class AnthropicEndpointHandlers(
       )
     } catch (e: AnthropicConversionError) {
       return httpAnthropicError(400, e.errorType, e.message)
+    } catch (e: IllegalArgumentException) {
+      return httpAnthropicError(400, "invalid_request_error", "Invalid request: ${e.message}")
     }
 
     val tools = converted.tools.orEmpty()

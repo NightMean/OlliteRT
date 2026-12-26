@@ -144,6 +144,8 @@ class InferenceRunner(
     requestId: String,
     endpoint: String,
     timeoutSeconds: Long = BLOCKING_TIMEOUT_SECONDS,
+    // For token counts, when the runtime gets a part of the prompt separately.
+    countedPrompt: String? = null,
     images: List<ByteArray> = emptyList(),
     audioClips: List<ByteArray> = emptyList(),
     eagerVisionInit: Boolean = false,
@@ -175,7 +177,7 @@ class InferenceRunner(
     maxOutputToken: Int?,
   ): LlmRunResult {
     // Track input tokens (rough estimate: ~4 chars per token)
-    ServerMetrics.addTokensIn(estimateTokensLong(prompt))
+    ServerMetrics.addTokensIn(estimateTokensLong(countedPrompt ?: prompt))
     // Track request modality
     ServerMetrics.recordModality(hasImages = images.isNotEmpty(), hasAudio = audioClips.isNotEmpty())
 
@@ -263,7 +265,7 @@ class InferenceRunner(
     } else {
       val outputLen = result.output?.length ?: 0
       // Rough token estimate: ~4 chars per token
-      val inputTokens = estimateTokensLong(prompt)
+      val inputTokens = estimateTokensLong(countedPrompt ?: prompt)
       val outputTokens = estimateTokensLongByLength(outputLen)
       val maxCtx = model.configValues.maxTokensLong() ?: 0L
       ServerMetrics.addTokens(outputTokens)
@@ -299,10 +301,11 @@ class InferenceRunner(
     schemaInjectionProviders: List<com.google.ai.edge.litertlm.ToolProvider> = emptyList(),
     schemaInjectionMessages: List<com.google.ai.edge.litertlm.Message> = emptyList(),
     maxOutputToken: Int?,
+    countedPrompt: String = prompt,
   ): HttpResponse {
     val now = BridgeUtils.epochSeconds()
     val format = ResponsesApiFormat(model.name, now, json, tools, hasSchemaInjection = schemaInjectionProviders.isNotEmpty())
-    return streamInference(model, prompt, requestId, endpoint, format, timeoutSeconds, images, audioClips, logId, configSnapshot, prefs, schemaInjectionProviders, schemaInjectionMessages, maxOutputToken = maxOutputToken)
+    return streamInference(model, prompt, requestId, endpoint, format, timeoutSeconds, images, audioClips, logId, configSnapshot, prefs, schemaInjectionProviders, schemaInjectionMessages, maxOutputToken = maxOutputToken, countedPrompt = countedPrompt)
   }
 
   // ── Streaming inference: /v1/chat/completions ────────────────────────────
@@ -336,10 +339,11 @@ class InferenceRunner(
     frequencyPenalty: Double? = null,
     presencePenalty: Double? = null,
     maxOutputToken: Int?,
+    countedPrompt: String = prompt,
   ): HttpResponse {
     val now = BridgeUtils.epochSeconds()
     val format = ChatCompletionsFormat(model.name, now, stopSequences, tools, json, includeUsage, hasSchemaInjection = schemaInjectionProviders.isNotEmpty())
-    return streamInference(model, prompt, requestId, endpoint, format, timeoutSeconds, images, audioClips, logId, configSnapshot, prefs, schemaInjectionProviders, schemaInjectionMessages, suppressPerModelSystem, enableThinkingOverride, incrementalUserText, conversationCacheGeneration, prepareConversation, onConversationFinished, responseFormatSchema, thinkingBudgetTokens, frequencyPenalty, presencePenalty, maxOutputToken)
+    return streamInference(model, prompt, requestId, endpoint, format, timeoutSeconds, images, audioClips, logId, configSnapshot, prefs, schemaInjectionProviders, schemaInjectionMessages, suppressPerModelSystem, enableThinkingOverride, incrementalUserText, conversationCacheGeneration, prepareConversation, onConversationFinished, responseFormatSchema, thinkingBudgetTokens, frequencyPenalty, presencePenalty, maxOutputToken, countedPrompt)
   }
 
   // ── Streaming inference: /v1/completions ───────────────────────────────
@@ -393,6 +397,7 @@ class InferenceRunner(
     frequencyPenalty: Double? = null,
     presencePenalty: Double? = null,
     maxOutputToken: Int?,
+    countedPrompt: String = prompt,
   ): HttpResponse {
     val format = AnthropicMessagesFormat(
       modelName = model.name,
@@ -414,6 +419,7 @@ class InferenceRunner(
       frequencyPenalty = frequencyPenalty,
       presencePenalty = presencePenalty,
       maxOutputToken = maxOutputToken,
+      countedPrompt = countedPrompt,
     )
   }
 
@@ -444,9 +450,11 @@ class InferenceRunner(
     frequencyPenalty: Double? = null,
     presencePenalty: Double? = null,
     maxOutputToken: Int?,
+    countedPrompt: String = prompt,
   ): HttpResponse = streamingCoordinator.streamInference(
     model = model,
     prompt = prompt,
+    countedPrompt = countedPrompt,
     requestId = requestId,
     endpoint = endpoint,
     format = format,
