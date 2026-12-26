@@ -63,14 +63,13 @@ class KtorServer(
   private val emitDebugStackTrace: (Throwable, String, String?) -> Unit,
   internal val audioTranscriptionHandler: AudioTranscriptionHandler,
   internal val anthropicEndpointHandlers: AnthropicEndpointHandlers,
-  private val inferenceLock: Any,
 ) {
 
   private val logIdCounter = AtomicLong(0)
   internal val requestBodyAdmission = RequestBodyAdmission()
   private val controlBodyAdmission = RequestBodyAdmission(MAX_IN_FLIGHT_CONTROL_REQUESTS)
   private val clientIpAccessPolicy = AtomicReference(initialClientIpAccessPolicy)
-  private val serverControlHandler = ServerControlHandler(serviceContext, modelLifecycle, inferenceLock)
+  private val serverControlHandler = ServerControlHandler(serviceContext, modelLifecycle)
 
   internal fun nextLogId() = "log-${System.currentTimeMillis()}-${logIdCounter.incrementAndGet()}"
 

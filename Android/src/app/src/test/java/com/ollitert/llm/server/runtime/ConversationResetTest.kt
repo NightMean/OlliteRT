@@ -62,14 +62,14 @@ class ConversationResetTest {
     every { context.getString(R.string.error_conversation_tokenizer_unsupported) } returns tokenizerDetail
     val recoveredConversation = mockk<Conversation>(relaxed = true)
     val nextConversation = mockk<Conversation>(relaxed = true)
-    every { LiteRtEngineFactory.createConversation(engine, "adapted", model, any(), any(), any(), any()) } throws LiteRtLmJniException(
+    every { LiteRtEngineFactory.createConversation(engine, "adapted", model, any(), any(), any(), any(), any()) } throws LiteRtLmJniException(
       "Failed to create conversation: INVALID_ARGUMENT: " +
         "Constrained decoding is only supported for SentencePiece tokenizer.",
     ) andThen nextConversation
     every { LiteRtEngineFactory.createIdleConversation(engine) } returns recoveredConversation
 
     val error = assertThrows(IllegalStateException::class.java) {
-      ServerLlmModelHelper.resetConversation(context, model, enableConversationConstrainedDecoding = true)
+      ServerLlmModelHelper.resetConversation(context, model, enableConversationConstrainedDecoding = true, requestConfig = null)
     }
 
     assertEquals("Setup failed. $tokenizerDetail", error.message)
@@ -77,7 +77,7 @@ class ConversationResetTest {
     assertSame(instance, model.instance)
     assertSame(recoveredConversation, instance.conversation)
 
-    ServerLlmModelHelper.resetConversation(context, model)
+    ServerLlmModelHelper.resetConversation(context, model, requestConfig = null)
     assertSame(nextConversation, instance.conversation)
   }
 
@@ -87,14 +87,14 @@ class ConversationResetTest {
     every { context.getString(R.string.error_conversation_litert_status, any<String>()) } answers {
       "LiteRT status: ${secondArg<Array<out Any>>().single()}"
     }
-    every { LiteRtEngineFactory.createConversation(engine, "adapted", model, any(), any(), any(), any()) } throws LiteRtLmJniException(
+    every { LiteRtEngineFactory.createConversation(engine, "adapted", model, any(), any(), any(), any(), any()) } throws LiteRtLmJniException(
       "Failed to create conversation config: INVALID_ARGUMENT: $privateInput",
     )
     every { LiteRtEngineFactory.createIdleConversation(engine) } throws
       LiteRtLmJniException("Failed to create conversation: INTERNAL: $privateInput")
 
     val error = assertThrows(IllegalStateException::class.java) {
-      ServerLlmModelHelper.resetConversation(context, model)
+      ServerLlmModelHelper.resetConversation(context, model, requestConfig = null)
     }
 
     assertNull(model.instance)

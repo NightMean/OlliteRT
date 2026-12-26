@@ -232,7 +232,6 @@ class InferenceRunner(
       cancelInference = { ServerLlmModelHelper.stopResponse(model) },
       recoverConversation = session::recoverConversation,
       onInferenceFinished = {
-        session.restoreOriginalConfig()
         if (inferenceActuallyStarted.get()) ServerMetrics.onInferenceCompleted()
       },
       elapsedMs = { SystemClock.elapsedRealtime() },

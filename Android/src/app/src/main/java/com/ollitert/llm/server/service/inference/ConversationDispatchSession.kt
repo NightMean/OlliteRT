@@ -34,8 +34,8 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * Owns the request-scoped mutable state that must stay consistent across the
  * `resetConversation` / `runInference` / `recoverConversation` lifecycle hooks handed
- * to [InferenceGateway]: thinking-mode resolution, per-request config snapshot
- * capture/restore, KV-cache incremental-reuse preparation, native tool-call capture,
+ * to [InferenceGateway]: thinking-mode resolution, per-request sampler
+ * settings, KV-cache incremental-reuse preparation, native tool-call capture,
  * and the system-instruction resolution rules. Extracting it here guarantees the two
  * execution paths cannot drift apart semantically.
  *
@@ -91,7 +91,6 @@ internal class ConversationDispatchSession(
   /** Native tool calls captured during inference when schema injection is active. */
   val capturedNativeToolCalls = AtomicReference<List<com.google.ai.edge.litertlm.ToolCall>?>(null)
 
-  private var originalConfig: Map<String, Any>? = null
   var preparedIncrementalUserText: String? = incrementalUserText
     private set
   var preparedCacheGeneration: Long? = conversationCacheGeneration
@@ -100,8 +99,7 @@ internal class ConversationDispatchSession(
 
   /**
    * Prepares the conversation before dispatch: honours queued-cancellation, reinitializes
-   * the model for vision/audio when needed, snapshots/restores per-request config
-   * overrides, stages KV-cache incremental reuse, and resets the native conversation.
+   * the model for vision/audio when needed, stages KV-cache incremental reuse, and resets the native conversation.
    * Runs under the inference lock.
    *
    * @param cancelledWhileQueued result of the caller's cancellation bridge check
@@ -118,10 +116,6 @@ internal class ConversationDispatchSession(
     if (initErr != null) throw RuntimeException("model_init_failed: $initErr")
     onInferenceStarted()
     if (logId != null) RequestLogStore.update(logId) { it.copy(isGenerating = true) }
-    if (configSnapshot != null) {
-      originalConfig = model.configValues
-      model.configValues = configSnapshot
-    }
     prepareConversation?.invoke()?.let { prepared ->
       preparedIncrementalUserText = prepared.incrementalUserText
       preparedCacheGeneration = prepared.cacheGeneration
@@ -140,6 +134,7 @@ internal class ConversationDispatchSession(
         initialMessages = schemaInjectionMessages,
         enableConversationConstrainedDecoding = schemaInjectionProviders.isNotEmpty(),
         conversationCacheGeneration = preparedCacheGeneration,
+        requestConfig = configSnapshot,
       )
     }
   }
@@ -203,7 +198,6 @@ internal class ConversationDispatchSession(
 
   /** Best-effort conversation recovery after a failed request; runs under the inference lock. */
   fun recoverConversation() {
-    restoreOriginalConfig()
     ServerLlmModelHelper.resetConversation(
       context = context,
       model = model,
@@ -213,15 +207,8 @@ internal class ConversationDispatchSession(
       tools = schemaInjectionProviders,
       initialMessages = schemaInjectionMessages,
       conversationCacheGeneration = preparedCacheGeneration,
+      requestConfig = null,
     )
-  }
-
-  /**
-   * Restores the config after a request, including when a failed conversation reset
-   * has unloaded the engine. A later model load must start with the original config.
-   */
-  fun restoreOriginalConfig() {
-    originalConfig?.let { model.configValues = it }
   }
 
   /**

@@ -129,6 +129,8 @@ object ServerLlmModelHelper {
     initialMessages: List<Message> = listOf(),
     enableConversationConstrainedDecoding: Boolean = false,
     conversationCacheGeneration: Long? = null,
+    /** Sampler settings of one request. Null uses the saved settings of [model]. */
+    requestConfig: Map<String, Any>?,
   ) {
     Log.d(TAG, "Resetting conversation for model '${model.name}'")
     if (conversationCacheGeneration != null) {
@@ -149,6 +151,7 @@ object ServerLlmModelHelper {
         engine = instance.engine,
         chatTemplate = instance.chatTemplate,
         model = model,
+        requestConfig = requestConfig,
         systemInstruction = systemInstruction,
         tools = tools,
         initialMessages = initialMessages,

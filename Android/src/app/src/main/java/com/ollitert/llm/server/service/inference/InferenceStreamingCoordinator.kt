@@ -223,7 +223,6 @@ internal class InferenceStreamingCoordinator(
           channel.trySend(StreamEvent.Error(error))
         },
         onInferenceFinished = {
-          session.restoreOriginalConfig()
           state.markMetricsCompleted()
         },
         onCaughtThrowable = { t -> emitDebugStackTrace(t, format.sourceTag, model.name) },

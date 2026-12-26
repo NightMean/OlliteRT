@@ -665,19 +665,14 @@ class ServerService : Service() {
 
 
     fun updateConfigValues(configValues: Map<String, Any>) {
-      // TOCTOU: activeInstance may become null between this read and the synchronized block
-      // if onDestroy runs concurrently. Consequence is benign - defaultModel will be null
-      // inside the lock, so the ?.let is a no-op. Not worth adding a second lock layer for.
-      val instance = activeInstance ?: return
-      synchronized(instance.inferenceLock) {
-        instance.defaultModel?.let { model ->
-          model.configValues = configValues.toMap()
-          // Update thinking/MTP state in metrics so the Status screen reflects the change
-          ServerMetrics.setThinkingEnabled(model.isThinkingEnabled)
-          ServerMetrics.setSpeculativeDecodingEnabled(model.isSpeculativeDecodingEnabled)
-          ServerMetrics.setInferenceSettings(model.configValues)
-        }
-      }
+      // Runs on the main thread, so it must not wait for the inference lock. A running
+      // request has its own settings, and the next request reads the new ones.
+      val model = activeInstance?.defaultModel ?: return
+      model.configValues = configValues.toMap()
+      // Update thinking/MTP state in metrics so the Status screen reflects the change
+      ServerMetrics.setThinkingEnabled(model.isThinkingEnabled)
+      ServerMetrics.setSpeculativeDecodingEnabled(model.isSpeculativeDecodingEnabled)
+      ServerMetrics.setInferenceSettings(model.configValues)
     }
   }
 }

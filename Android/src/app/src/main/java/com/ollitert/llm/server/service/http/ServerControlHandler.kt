@@ -59,8 +59,10 @@ private const val TAG = "OlliteRT.ServerControl"
 class ServerControlHandler(
   private val serviceContext: Context,
   private val modelLifecycle: ModelLifecycle,
-  private val inferenceLock: Any,
 ) {
+  // Held from reading to saving the config, so that two requests cannot lose each other's
+  // change. A generation holds the inference lock until it ends, so it is not used here.
+  private val configLock = Any()
 
   private val behaviorToggles = listOf(
     BooleanToggle("auto_truncate_history", "Auto Truncate History",
@@ -135,23 +137,15 @@ class ServerControlHandler(
     val currentState: Boolean
     val requestedState: Boolean
     val updatedConfig: Map<String, Any>
-    if (model != null) {
-      synchronized(inferenceLock) {
-        val config = model.configValues
-        currentState = config.configThinkingEnabled() ?: false
-        requestedState = parseThinkingRequestedState(body, currentState)
-          ?: return httpBadRequest("Invalid JSON in request body")
-        updatedConfig = config + (ConfigKeys.ENABLE_THINKING.id to requestedState)
-        model.configValues = updatedConfig
-      }
-    } else {
-      val config = ServerPrefs.getInferenceConfig(serviceContext, modelPrefsKey)
-      currentState = config?.configThinkingEnabled() ?: false
+    synchronized(configLock) {
+      val config = model?.configValues ?: ServerPrefs.getInferenceConfig(serviceContext, modelPrefsKey) ?: emptyMap()
+      currentState = config.configThinkingEnabled() ?: false
       requestedState = parseThinkingRequestedState(body, currentState)
         ?: return httpBadRequest("Invalid JSON in request body")
-      updatedConfig = (config ?: emptyMap()) + (ConfigKeys.ENABLE_THINKING.id to requestedState)
+      updatedConfig = config + (ConfigKeys.ENABLE_THINKING.id to requestedState)
+      model?.configValues = updatedConfig
+      ServerPrefs.setInferenceConfig(serviceContext, modelPrefsKey, updatedConfig)
     }
-    ServerPrefs.setInferenceConfig(serviceContext, modelPrefsKey, updatedConfig)
     ServerMetrics.setThinkingEnabled(requestedState)
     ServerMetrics.setInferenceSettings(updatedConfig)
     val oldLabel = if (currentState) "enabled" else "disabled"
@@ -180,7 +174,7 @@ class ServerControlHandler(
     val (model, isIdle, modelName, modelPrefsKey) = ctx
     if (body.isBlank()) {
       val currentConfig = if (model != null) {
-        synchronized(inferenceLock) { model.configValues }
+        model.configValues
       } else {
         ServerPrefs.getInferenceConfig(serviceContext, modelPrefsKey) ?: emptyMap()
       }
@@ -200,43 +194,34 @@ class ServerControlHandler(
       val reqTopP = parseConfigDouble(obj, "top_p")
       val reqThinking = parseConfigBool(obj, "thinking_enabled")
       val reqThinkingBudget = parseConfigInt(obj, "thinking_budget")
-      val configUpdate: InferenceConfigUpdate
-      if (model != null) {
-        synchronized(inferenceLock) {
-          configUpdate = mergeInferenceConfig(
-            model.configValues, model, reqTemperature, reqMaxTokens, reqTopK, reqTopP, reqThinking, reqThinkingBudget,
+      synchronized(configLock) {
+        val base = model?.configValues ?: ServerPrefs.getInferenceConfig(serviceContext, modelPrefsKey) ?: emptyMap()
+        val configUpdate = mergeInferenceConfig(
+          base, model, reqTemperature, reqMaxTokens, reqTopK, reqTopP, reqThinking, reqThinkingBudget,
+        )
+        val changes = configUpdate.changes.toMutableList()
+        val behaviorUpdates = parseBehaviorToggleUpdates(obj, changes)
+        val specialUpdates = parseSpecialFieldUpdates(obj, modelPrefsKey, changes)
+        if (changes.isEmpty()) {
+          httpBadRequest("No recognized config fields")
+        } else {
+          // Apply only after all fields validate so an HTTP 400 is side-effect free.
+          if (configUpdate.changes.isNotEmpty()) model?.configValues = configUpdate.values
+          applyBehaviorToggleUpdates(behaviorUpdates)
+          applySpecialFieldUpdates(specialUpdates)
+          configUpdate.thinkingEnabled?.let(ServerMetrics::setThinkingEnabled)
+          ServerMetrics.setInferenceSettings(configUpdate.values)
+          ServerPrefs.setInferenceConfig(serviceContext, modelPrefsKey, configUpdate.values)
+          RequestLogStore.addEvent(
+            "Config via REST API (${changes.size} ${if (changes.size == 1) "change" else "changes"})",
+            modelName = modelName,
+            category = EventCategory.SETTINGS,
+            body = changes.joinToString("\n"),
+          )
+          httpOkJson(
+            PayloadBuilders.serverConfig(configUpdate.values, modelName, !isIdle, modelPrefsKey, serviceContext, success = true),
           )
         }
-      } else {
-        val base = ServerPrefs.getInferenceConfig(serviceContext, modelPrefsKey) ?: emptyMap()
-        configUpdate = mergeInferenceConfig(
-          base, null, reqTemperature, reqMaxTokens, reqTopK, reqTopP, reqThinking, reqThinkingBudget,
-        )
-      }
-      val changes = configUpdate.changes.toMutableList()
-      val behaviorUpdates = parseBehaviorToggleUpdates(obj, changes)
-      val specialUpdates = parseSpecialFieldUpdates(obj, modelPrefsKey, changes)
-      if (changes.isEmpty()) {
-        httpBadRequest("No recognized config fields")
-      } else {
-        // Apply only after all fields validate so an HTTP 400 is side-effect free.
-        if (model != null && configUpdate.changes.isNotEmpty()) {
-          synchronized(inferenceLock) { model.configValues = configUpdate.values }
-        }
-        applyBehaviorToggleUpdates(behaviorUpdates)
-        applySpecialFieldUpdates(specialUpdates)
-        configUpdate.thinkingEnabled?.let(ServerMetrics::setThinkingEnabled)
-        ServerMetrics.setInferenceSettings(configUpdate.values)
-        ServerPrefs.setInferenceConfig(serviceContext, modelPrefsKey, configUpdate.values)
-        RequestLogStore.addEvent(
-          "Config via REST API (${changes.size} ${if (changes.size == 1) "change" else "changes"})",
-          modelName = modelName,
-          category = EventCategory.SETTINGS,
-          body = changes.joinToString("\n"),
-        )
-        httpOkJson(
-          PayloadBuilders.serverConfig(configUpdate.values, modelName, !isIdle, modelPrefsKey, serviceContext, success = true),
-        )
       }
     } catch (e: ConfigFieldException) {
       httpBadRequest(e.message ?: "Invalid config field '${e.fieldName}'")

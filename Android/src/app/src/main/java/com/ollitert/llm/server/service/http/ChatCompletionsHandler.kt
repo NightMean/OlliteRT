@@ -230,7 +230,7 @@ internal class ChatCompletionsHandler(
         ""
       }
       val systemPrompts = listOf(perModelSystemPrompt, requestSystemPrompt)
-      val samplerConfig = model.configValues.toMap()
+      val samplerConfig = sampler ?: model.configValues
       val decision = decideIncrementalReuse(
         modelName = model.name,
         messages = req.messages,

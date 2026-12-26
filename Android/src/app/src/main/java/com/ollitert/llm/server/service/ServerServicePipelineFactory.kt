@@ -92,7 +92,6 @@ object ServerServicePipelineFactory {
       emitDebugStackTrace = emitDebugStackTrace,
       audioTranscriptionHandler = audioTranscriptionHandler,
       anthropicEndpointHandlers = anthropicEndpointHandlers,
-      inferenceLock = inferenceLock,
     )
     return ServerPipeline(executor = executor, runner = runner, server = server)
   }

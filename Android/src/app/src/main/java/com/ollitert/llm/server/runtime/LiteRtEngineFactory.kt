@@ -54,6 +54,9 @@ import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
+import com.ollitert.llm.server.data.prefs.configTemperature
+import com.ollitert.llm.server.data.prefs.configTopK
+import com.ollitert.llm.server.data.prefs.configTopP
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.bytesToMb
 import com.ollitert.llm.server.data.prefs.configSpeculativeDecodingEnabled
@@ -447,16 +450,17 @@ object LiteRtEngineFactory {
     engine: Engine,
     chatTemplate: String?,
     model: Model,
+    requestConfig: Map<String, Any>?,
     systemInstruction: Contents?,
     tools: List<ToolProvider>,
     initialMessages: List<Message>,
     enableConversationConstrainedDecoding: Boolean,
   ): Conversation {
-    val topK = model.getIntConfigValue(key = ConfigKeys.TOPK, defaultValue = DEFAULT_TOPK)
-    val topP = model.getFloatConfigValue(key = ConfigKeys.TOPP, defaultValue = DEFAULT_TOPP)
-    val temperature =
-      model.getFloatConfigValue(key = ConfigKeys.TEMPERATURE, defaultValue = DEFAULT_TEMPERATURE)
-    val seed = model.configValues.samplerSeedOrRandom()
+    val config = requestConfig ?: model.configValues
+    val topK = config.configTopK() ?: DEFAULT_TOPK
+    val topP = config.configTopP() ?: DEFAULT_TOPP
+    val temperature = config.configTemperature() ?: DEFAULT_TEMPERATURE
+    val seed = config.samplerSeedOrRandom()
 
     val accelerator =
       model.getStringConfigValue(
