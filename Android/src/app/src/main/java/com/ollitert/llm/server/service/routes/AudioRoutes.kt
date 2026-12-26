@@ -18,6 +18,7 @@ package com.ollitert.llm.server.service.routes
 
 import com.ollitert.llm.server.common.ErrorCategory
 import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
@@ -154,7 +155,9 @@ internal fun Routing.audioRoutes(server: KtorServer) {
               throw e
             } catch (e: OutOfMemoryError) {
               Log.e("OlliteRT.Server", "Audio transcription ran out of memory", e)
-              if (!modelLifecycle.emergencyUnloadOnOom()) ServerMetrics.onServerError("Out of memory")
+              if (!modelLifecycle.emergencyUnloadOnOom() && ServerMetrics.status.value != ServerStatus.LOADING) {
+                ServerMetrics.onServerError("Out of memory")
+              }
               ServerMetrics.incrementErrorCount(ErrorCategory.INFERENCE)
               httpInternalError("out_of_memory", "Try a shorter audio file or a smaller model")
             } catch (e: Exception) {

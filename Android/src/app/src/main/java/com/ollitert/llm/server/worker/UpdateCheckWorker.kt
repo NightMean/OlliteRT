@@ -501,6 +501,9 @@ class UpdateCheckWorker @AssistedInject constructor(
       WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
       val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
       mgr?.cancel(UPDATE_NOTIFICATION_ID)
+      // Without this, the next start of the app shows the saved update again.
+      ServerPrefs.setCachedUpdateInfo(context, null, null, null)
+      ServerPrefs.setUpdateCheckConsecutiveFailures(context, 0)
       ServerMetrics.setAvailableUpdate(null, null)
     }
 

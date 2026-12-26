@@ -121,6 +121,11 @@ object NotificationHelper {
     mgr.notify(NOTIFICATION_ID, notification)
   }
 
+  /** Android removes the notification of a stopped service itself, but not a later update of it. */
+  fun cancel(context: Context) {
+    (context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID)
+  }
+
   /**
    * Refreshes the "Running" notification with the current request count and
    * optional update-available badge. Called after each inference request when

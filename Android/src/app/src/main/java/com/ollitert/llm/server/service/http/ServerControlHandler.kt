@@ -106,7 +106,9 @@ class ServerControlHandler(
     val modelName = defaultModel?.name ?: keepAliveUnloadedModelName ?: failedModelName
       ?: return httpBadRequest("No model loaded")
     val reloadPort = ServerMetrics.port.value
-    ServerService.reload(serviceContext, reloadPort, modelName)
+    if (!ServerService.reload(serviceContext, reloadPort, modelName)) {
+      return httpInternalError("Android did not allow the reload. Open the app and try again.")
+    }
     val result = buildJsonObject {
       put("success", true)
       put("message", "Model reloading")

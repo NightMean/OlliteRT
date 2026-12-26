@@ -18,6 +18,7 @@ package com.ollitert.llm.server.service
 
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.allowlist.ModelFactory
 import com.ollitert.llm.server.data.prefs.formatHostForUrl
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -65,9 +66,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -130,6 +133,8 @@ class ServerService : Service() {
   private lateinit var modelLoader: ServerModelLoader
 
   private var addressMonitor: ServerAddressMonitor? = null
+  /** More than 0 while a start after boot waits for its bind address. Main thread only. */
+  private var bootAddressChecks = 0
   private val addressLock = Any()
   private var runningNetworkConfig: ServerNetworkConfig? = null
 
@@ -170,6 +175,8 @@ class ServerService : Service() {
         loadGeneration = loadGeneration,
         pendingReloadAfterLoad = pendingReloadAfterLoad,
         onModelPublished = { model ->
+          // The user can change settings during the load, which reads them at its start.
+          ModelFactory.restoreInferenceConfig(this, model)
           defaultModel = model
           modelCache[model.name] = model
         },
@@ -244,13 +251,13 @@ class ServerService : Service() {
     // a server that already loads or runs.
     val status = ServerMetrics.status.value
     if (
-      server != null && isAutoStartSource(intent.getStringExtra(EXTRA_START_SOURCE)) &&
+      (server != null || bootAddressChecks > 0) && isAutoStartSource(intent.getStringExtra(EXTRA_START_SOURCE)) &&
       (status == ServerStatus.LOADING || status == ServerStatus.RUNNING)
     ) {
       Log.i(TAG, "Auto-start ignored: the server is already active")
       // The placeholder has replaced the notification of the active server.
       val loadingModelName = ServerMetrics.activeModelName.value
-      if (status == ServerStatus.LOADING && loadingModelName != null) {
+      if (status == ServerStatus.LOADING && bootAddressChecks == 0 && loadingModelName != null) {
         notificationManager.showLoading(loadingModelName)
       }
       notificationManager.refreshRunning()
@@ -283,11 +290,20 @@ class ServerService : Service() {
       return START_NOT_STICKY
     }
 
-    val startSource = intent.getStringExtra(EXTRA_START_SOURCE)
+    bootAddressChecks = 0
+    return beginStart(port, requestedModelName, intent.getStringExtra(EXTRA_START_SOURCE), reloadConfigOverrides)
+  }
 
+  /** Runs on the main thread, with the foreground notification already shown. */
+  private fun beginStart(
+    port: Int,
+    requestedModelName: String,
+    startSource: String?,
+    reloadConfigOverrides: ReloadConfigOverrides?,
+  ): Int {
     // Publish each attempt before binding, including failures before model resolution.
     preserveStartupError = false
-    ServerMetrics.onServerStarting(port, requestedModelName)
+    if (bootAddressChecks == 0) ServerMetrics.onServerStarting(port, requestedModelName)
 
     // ── Ktor server setup & network resolution ─────────────────────────────
     val (networkConfig, configError) = ServerNetworkMonitor.resolveConfig(this)
@@ -295,6 +311,15 @@ class ServerService : Service() {
       reportNetworkConfigFailure(configError ?: getString(R.string.error_invalid_client_ip_policy), requestedModelName)
       return START_NOT_STICKY
     }
+
+    if (
+      startSource == SOURCE_BOOT && bootAddressChecks < MAX_BOOT_ADDRESS_CHECKS &&
+      !ServerNetworkMonitor.isAddressAvailable(networkConfig.bindHost)
+    ) {
+      checkAddressAgainLater(networkConfig.bindHost, port, requestedModelName, reloadConfigOverrides)
+      return START_STICKY
+    }
+    bootAddressChecks = 0
 
     val notifState = notificationManager.buildNotificationIntents(networkConfig.advertisedHost, networkConfig.isLoopbackOnly, port)
 
@@ -397,6 +422,34 @@ class ServerService : Service() {
     }
 
     return START_STICKY
+  }
+
+  /**
+   * After a restart of the phone, Wi-Fi often connects later than this service starts. A
+   * custom bind address does not exist until then, and nobody is there to start the server again.
+   */
+  private fun checkAddressAgainLater(
+    bindHost: String,
+    port: Int,
+    requestedModelName: String,
+    reloadConfigOverrides: ReloadConfigOverrides?,
+  ) {
+    if (bootAddressChecks == 0) {
+      RequestLogStore.addEvent(
+        "Waiting for the network: the bind address $bindHost is not available yet",
+        level = LogLevel.WARNING,
+        modelName = requestedModelName,
+        category = EventCategory.SERVER,
+      )
+    }
+    bootAddressChecks++
+    loadJob?.cancel()
+    loadJob = serviceScope.launch {
+      delay(BOOT_ADDRESS_CHECK_INTERVAL_MS)
+      withContext(Dispatchers.Main) {
+        beginStart(port, requestedModelName, SOURCE_BOOT, reloadConfigOverrides)
+      }
+    }
   }
 
   /** Acquires CPU + WiFi wake locks for 24/7 server operation. */
@@ -510,6 +563,8 @@ class ServerService : Service() {
    * Called from [onStartCommand] when [ACTION_RELOAD] is received.
    */
   private fun handleReloadCleanup() {
+    // A request that still runs must not replace "loading" with the old running notification.
+    notificationManager.clear()
     ServerReloadCoordinator.executeReloadCleanup(
       modelLifecycle = modelLifecycle,
       loadGeneration = loadGeneration,
@@ -540,6 +595,7 @@ class ServerService : Service() {
   @Suppress("DEPRECATION") // onTrimMemory deprecated in API 34, but onTrimMemory is still called by the framework
   override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
+    // Android 14 and newer do not send this level any more.
     // TRIM_MEMORY_RUNNING_CRITICAL = 15: the system is critically low on memory and the process
     // is running. This fires just before the OOM killer would kill the process. Log it so users
     // can see "System memory pressure" in the Logs tab before a crash, rather than the app dying
@@ -565,6 +621,10 @@ class ServerService : Service() {
 
   override fun onDestroy() {
     activeInstance = null
+    // First, so that the load thread and running requests cannot start the server again or
+    // show its notification after the stop.
+    pendingReloadAfterLoad.set(null)
+    notificationManager.clear()
     addressMonitor?.stop()
     // The lock waits for an update that already runs, so no notification appears after the stop.
     synchronized(addressLock) { runningNetworkConfig = null }
@@ -597,8 +657,6 @@ class ServerService : Service() {
       source = "ModelCleanup",
     )
 
-    notificationManager.clear()
-    pendingReloadAfterLoad.set(null)
     ServerMetrics.onServerStopped(preserveError = preserveStartupError)
     if (modelName != null) {
       RequestLogStore.addEvent("Server stopped", modelName = modelName, category = EventCategory.SERVER)
@@ -612,6 +670,7 @@ class ServerService : Service() {
     }
     modelLifecycle.destroy()
     serviceScope.cancel()
+    NotificationHelper.cancel(this)
     super.onDestroy()
   }
 
@@ -681,6 +740,9 @@ class ServerService : Service() {
     const val SOURCE_BOOT = "boot"
     const val SOURCE_LAUNCH = "launch"
     const val DEFAULT_PORT = com.ollitert.llm.server.data.prefs.DEFAULT_PORT
+    private const val BOOT_ADDRESS_CHECK_INTERVAL_MS = 5_000L
+    /** About ten minutes. */
+    private const val MAX_BOOT_ADDRESS_CHECKS = 120
     const val ACTION_STOP = "com.ollitert.llm.server.STOP_SERVER"
     const val ACTION_RELOAD = "com.ollitert.llm.server.RELOAD_SERVER"
     const val ACTION_RESET_KEEP_ALIVE = "com.ollitert.llm.server.RESET_KEEP_ALIVE"

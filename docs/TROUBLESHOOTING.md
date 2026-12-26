@@ -154,6 +154,8 @@ When a conversation exceeds the model's context window, the request may fail wit
 > [!TIP]
 > Some manufacturers (Xiaomi, Huawei, Samsung) have additional app-killing features. Search your phone brand on [Don't kill my app!](https://dontkillmyapp.com/) for device-specific instructions.
 
+With a custom bind address, the server waits up to ten minutes for the network of this address after a restart of the phone.
+
 ### Auto-start on boot is delayed or requires unlock
 
 Android encrypts app data with your lock screen credential (PIN, pattern, or password). After a reboot, the model files and server configuration are inaccessible until someone physically unlocks the device. This means:

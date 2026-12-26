@@ -32,7 +32,8 @@ private const val TAG = "OlliteRT.WakeLock"
  * - **Partial wake lock:** Prevents Doze mode from suspending the CPU on locked/idle devices,
  *   keeping the HTTP server reachable between requests in "closet server" setups.
  * - **WiFi lock:** Prevents aggressive OEM power-saving modes (Samsung, Xiaomi, Huawei)
- *   from throttling or disabling the WiFi radio while the screen is off.
+ *   from throttling or disabling the WiFi radio while the screen is off. Android 14 and newer
+ *   may treat this mode like the low-latency mode, which works only while the screen is on.
  */
 class ServerWakeLockHelper(context: Context) {
 

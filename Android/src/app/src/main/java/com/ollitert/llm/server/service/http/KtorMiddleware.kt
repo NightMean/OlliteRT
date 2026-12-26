@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -549,7 +550,10 @@ private suspend fun withRequestLoggingBody(
       // write from this coroutine bypassed keepAliveLock and could close the
       // engine underneath a concurrently inferring request.
       val isRecoverable = modelLifecycle.emergencyUnloadOnOom()
-      if (!isRecoverable) ServerMetrics.onServerError(t.message ?: "Out of memory")
+      // During a load, the load itself reports the result.
+      if (!isRecoverable && ServerMetrics.status.value != ServerStatus.LOADING) {
+        ServerMetrics.onServerError(t.message ?: "Out of memory")
+      }
     }
     val errorCategory = if (t is OutOfMemoryError) ErrorCategory.INFERENCE else ErrorCategory.SYSTEM
     ServerMetrics.incrementErrorCount(errorCategory)

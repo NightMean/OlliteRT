@@ -113,7 +113,7 @@ internal class ServerModelLoader(
         category = EventCategory.MODEL,
       )
       logVerboseModelConfig(model)
-      if (handleQueuedReload(model)) return
+      if (handleQueuedReload(model, thisGeneration)) return
       logActiveSystemPrompt(model)
       if (loadGeneration.get() == thisGeneration) {
         notificationManager.updateToRunning(model, notifState)
@@ -169,7 +169,9 @@ internal class ServerModelLoader(
    * Checks for a queued reload (user changed reinit settings while model was loading).
    * @return true if a reload was triggered and the caller should return immediately.
    */
-  private fun handleQueuedReload(model: Model): Boolean {
+  private fun handleQueuedReload(model: Model, thisGeneration: Long): Boolean {
+    // After a stop, a reload would start the server again.
+    if (loadGeneration.get() != thisGeneration) return true
     val queued = pendingReloadAfterLoad.getAndSet(null) ?: return false
     if (queued.modelName == model.name) {
       Log.i(TAG, "Executing queued reload for ${queued.modelName}")
@@ -178,8 +180,7 @@ internal class ServerModelLoader(
         modelName = queued.modelName,
         category = EventCategory.SETTINGS,
       )
-      ServerService.reload(context, queued.port, queued.modelName, queued.configValues)
-      return true
+      return ServerService.reload(context, queued.port, queued.modelName, queued.configValues)
     }
     Log.w(TAG, "Discarding stale queued reload for ${queued.modelName} — loaded model is ${model.name}")
     return false
@@ -223,6 +224,8 @@ internal class ServerModelLoader(
         Log.w(TAG, "cleanUp() failed during OOM recovery", e)
       }
       System.gc()
+      // The cleanup can take seconds. A stop or a new load in this time owns the state now.
+      if (loadGeneration.get() != thisGeneration) return
     }
     Log.e(TAG, "Failed to load model ${model.name}", t)
     emitDebugStackTrace(t, "model_load", model.name)

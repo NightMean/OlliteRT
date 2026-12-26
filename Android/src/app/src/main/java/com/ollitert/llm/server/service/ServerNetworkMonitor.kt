@@ -31,7 +31,9 @@ import com.ollitert.llm.server.data.prefs.isLoopbackOnly
 import com.ollitert.llm.server.data.prefs.resolveHost
 import java.io.IOException
 import java.net.BindException
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
 
 private const val TAG = "OlliteRT.Network"
@@ -121,6 +123,15 @@ internal object ServerNetworkMonitor {
       Log.e(TAG, "Pre-flight bind probe failed on $bindHost:$port: $reason", e)
       context.getString(R.string.error_server_failed_to_start, reason)
     }
+  }
+
+  /** [bindHost] is always a numeric address, so this does no DNS lookup. */
+  fun isAddressAvailable(bindHost: String): Boolean = try {
+    val address = InetAddress.getByName(bindHost)
+    address.isAnyLocalAddress || address.isLoopbackAddress || NetworkInterface.getByInetAddress(address) != null
+  } catch (e: IOException) {
+    Log.w(TAG, "Could not check the bind address $bindHost", e)
+    false
   }
 
   /** The system uses a [BindException] both for a used port and for an address that it does not have. */

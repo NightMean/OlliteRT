@@ -278,6 +278,6 @@ class ServerNotificationManager(private val context: Context) {
 
   companion object {
     private const val TAG = "OlliteRT.NotifyMgr"
-    private const val NOTIFICATION_ID_CORRUPTION = 44
+    private const val NOTIFICATION_ID_CORRUPTION = 45
   }
 }

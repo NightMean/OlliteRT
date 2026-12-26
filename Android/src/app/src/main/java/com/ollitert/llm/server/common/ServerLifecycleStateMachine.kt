@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.common
 
 import androidx.compose.runtime.Immutable
+import com.ollitert.llm.server.data.prefs.DEFAULT_PORT
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,6 +50,8 @@ sealed interface ServerLifecycleState {
     val message: String?,
     val modelName: String? = null,
     val occurrenceId: String = "",
+    /** The HTTP server can still run after a failed load, and a new load uses the same port. */
+    val port: Int = DEFAULT_PORT,
   ) : ServerLifecycleState
 
   val status: ServerStatus
@@ -131,7 +134,7 @@ object ServerLifecycleReducer {
           }
           is ServerLifecycleState.Stopped, is ServerLifecycleState.Error -> {
             ServerLifecycleState.Running(
-              port = 8000,
+              port = (currentState as? ServerLifecycleState.Error)?.port ?: DEFAULT_PORT,
               modelName = (currentState as? ServerLifecycleState.Error)?.modelName,
               bindAddress = event.bindAddress ?: "localhost",
               isLoopbackOnly = event.isLoopbackOnly,
@@ -177,12 +180,18 @@ object ServerLifecycleReducer {
           is ServerLifecycleState.Error -> currentState.modelName
           is ServerLifecycleState.Stopped -> null
         }
+        val port = when (currentState) {
+          is ServerLifecycleState.Starting -> currentState.port
+          is ServerLifecycleState.Running -> currentState.port
+          is ServerLifecycleState.Error -> currentState.port
+          is ServerLifecycleState.Stopped -> DEFAULT_PORT
+        }
         val occurrenceId = if (currentState is ServerLifecycleState.Error && currentState.message == event.message) {
           currentState.occurrenceId
         } else {
           event.occurrenceId
         }
-        ServerLifecycleState.Error(message = event.message, modelName = model, occurrenceId = occurrenceId)
+        ServerLifecycleState.Error(message = event.message, modelName = model, occurrenceId = occurrenceId, port = port)
       }
       is ServerLifecycleEvent.StopRequested -> {
         ServerLifecycleState.Stopped
