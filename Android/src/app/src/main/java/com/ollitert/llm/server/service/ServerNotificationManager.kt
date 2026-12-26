@@ -69,6 +69,7 @@ class ServerNotificationManager(private val context: Context) {
   @Volatile private var runningNotificationState: RunningNotificationState? = null
 
   /** Clears cached notification intent references on service shutdown. */
+  @Synchronized
   fun clear() {
     runningNotificationState = null
   }
@@ -128,7 +129,8 @@ class ServerNotificationManager(private val context: Context) {
       Intent(context, CopyUrlReceiver::class.java).apply {
         putExtra(CopyUrlReceiver.EXTRA_URL, endpointUrl)
       },
-      PendingIntent.FLAG_IMMUTABLE,
+      // Without UPDATE_CURRENT, Android keeps the URL of the first start.
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     val resetPositionIntent = PendingIntent.getService(
       context, 3,
@@ -149,6 +151,7 @@ class ServerNotificationManager(private val context: Context) {
   }
 
   /** Updates notification intents and displays the running notification. */
+  @Synchronized
   fun updateToRunning(model: Model, notifState: LoadNotificationState) {
     runningNotificationState = RunningNotificationState(
       modelName = model.name,
@@ -176,6 +179,17 @@ class ServerNotificationManager(private val context: Context) {
       copyIntent = notifState.copyIntent,
       resetPositionIntent = notifState.resetPositionIntent,
     )
+  }
+
+  /** Shows the new address in the running notification. Returns false when nothing changed. */
+  @Synchronized
+  fun updateAddress(displayAddress: String, isLoopbackOnly: Boolean, port: Int): Boolean {
+    val current = runningNotificationState ?: return false
+    val updated = buildNotificationIntents(displayAddress, isLoopbackOnly, port)
+    if (updated.endpointUrl == current.endpointUrl) return false
+    runningNotificationState = current.copy(copyIntent = updated.copyIntent, endpointUrl = updated.endpointUrl)
+    refreshRunning()
+    return true
   }
 
   /** Handles model load failure: error reporting and notification update. */

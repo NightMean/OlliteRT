@@ -27,6 +27,9 @@ import java.net.SocketException
 
 private const val TAG = "OlliteRT.WifiUtils"
 
+/** Wi-Fi first, then Ethernet and the phone's own hotspot. Mobile data is not a local network. */
+private val LOCAL_INTERFACE_PREFIXES = listOf("wlan", "eth", "swlan", "ap")
+
 /** Checks whether the device currently has an active Wi-Fi connection. */
 fun isWifiConnected(context: Context): Boolean {
   val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -37,7 +40,7 @@ fun isWifiConnected(context: Context): Boolean {
 }
 
 /**
- * Returns the device's Wi-Fi IPv4 address, or `null` if unavailable.
+ * Returns the device's IPv4 address in the local network (Wi-Fi, Ethernet or hotspot), or `null`.
  *
  * Tries the WifiManager first, then falls back to enumerating network interfaces
  * (works better on newer Android versions where WifiInfo is deprecated).
@@ -55,13 +58,12 @@ fun getWifiIpAddress(context: Context): String? {
 
   // Approach 2: Enumerate network interfaces
   try {
-    for (iface in NetworkInterface.getNetworkInterfaces()) {
-      if (!iface.isUp || iface.isLoopback) continue
-      // Look for wlan interfaces
-      if (!iface.name.startsWith("wlan")) continue
-      for (addr in iface.inetAddresses) {
-        if (addr is Inet4Address && !addr.isLoopbackAddress) {
-          return addr.hostAddress
+    val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().filter { it.isUp && !it.isLoopback }
+    for (prefix in LOCAL_INTERFACE_PREFIXES) {
+      for (iface in interfaces) {
+        if (!iface.name.startsWith(prefix)) continue
+        for (addr in iface.inetAddresses) {
+          if (addr is Inet4Address && !addr.isLoopbackAddress) return addr.hostAddress
         }
       }
     }

@@ -18,6 +18,7 @@ package com.ollitert.llm.server.service
 
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.prefs.formatHostForUrl
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 import com.ollitert.llm.server.data.prefs.isClearLogsOnStop
@@ -40,7 +41,6 @@ import com.ollitert.llm.server.common.ErrorCategory
 import com.ollitert.llm.server.data.prefs.ClientIpAccessPolicy
 import com.ollitert.llm.server.data.prefs.DATASTORE_READ_TIMEOUT_MS
 import com.ollitert.llm.server.data.model.EventCategory
-import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_LONG_CHARS
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.allowlist.MODEL_ALLOWLIST_FILENAME
 import com.ollitert.llm.server.data.model.Model
@@ -129,6 +129,10 @@ class ServerService : Service() {
   // Model loader helper — encapsulates background model loading, warmup, and failure recovery.
   private lateinit var modelLoader: ServerModelLoader
 
+  private var addressMonitor: ServerAddressMonitor? = null
+  private val addressLock = Any()
+  private var runningNetworkConfig: ServerNetworkConfig? = null
+
   override fun onCreate() {
     super.onCreate()
     activeInstance = this
@@ -169,6 +173,7 @@ class ServerService : Service() {
           defaultModel = model
           modelCache[model.name] = model
         },
+        onRunningShown = ::updateShownAddress,
         onOomRecover = {
           // Both lifecycle references must be cleared under keepAliveLock —
           // an unlocked cache clear raced idle/emergency unload paths.
@@ -295,6 +300,9 @@ class ServerService : Service() {
 
     notificationManager.showLoading(requestedModelName)
 
+    synchronized(addressLock) { runningNetworkConfig = networkConfig }
+    if (addressMonitor == null) addressMonitor = ServerAddressMonitor(this, ::updateShownAddress).also { it.start() }
+
     if (!startHttpServer(port, networkConfig.bindHost, networkConfig.accessPolicy, requestedModelName)) return START_NOT_STICKY
 
     // ── Model resolution + initialization (off main thread) ─────────────────
@@ -398,6 +406,27 @@ class ServerService : Service() {
     }
   }
 
+  /** Runs on a network callback thread, and after each model load. */
+  private fun updateShownAddress() {
+    try {
+      synchronized(addressLock) {
+        if (ServerMetrics.status.value != ServerStatus.RUNNING) return
+        // Not the saved setting: a new bind address applies only after a restart of the server.
+        val config = runningNetworkConfig?.withCurrentAddress(this) ?: return
+        val port = ServerMetrics.port.value
+        if (!notificationManager.updateAddress(config.advertisedHost, config.isLoopbackOnly, port)) return
+        ServerMetrics.onAddressChanged(config.advertisedHost, config.isLoopbackOnly)
+        RequestLogStore.addEvent(
+          "Server address changed: ${formatHostForUrl(config.advertisedHost)}:$port",
+          modelName = defaultModel?.name,
+          category = EventCategory.SERVER,
+        )
+      }
+    } catch (e: RuntimeException) {
+      Log.w(TAG, "Could not update the shown address", e)
+    }
+  }
+
   private fun stopAfterFailure() {
     preserveStartupError = true
     stopSelf()
@@ -465,8 +494,7 @@ class ServerService : Service() {
       server?.start()
       true
     } catch (e: Exception) {
-      val reason = if (e is java.net.BindException || e.message?.contains("Address already in use") == true)
-        getString(R.string.error_port_in_use, port) else (e.message?.take(LOG_ERROR_PREVIEW_LONG_CHARS) ?: getString(R.string.error_unknown))
+      val reason = ServerNetworkMonitor.bindFailureReason(this, e, bindHost, port)
       val msg = getString(R.string.error_server_failed_to_start, reason)
       Log.e(TAG, msg, e)
       ServerMetrics.onServerError(msg)
@@ -537,6 +565,9 @@ class ServerService : Service() {
 
   override fun onDestroy() {
     activeInstance = null
+    addressMonitor?.stop()
+    // The lock waits for an update that already runs, so no notification appears after the stop.
+    synchronized(addressLock) { runningNetworkConfig = null }
     cancelKeepAliveTimer()
     keepAliveUnloadedModelName = null
     // Invalidate any in-flight warmup thread so it won't transition to RUNNING after we stop

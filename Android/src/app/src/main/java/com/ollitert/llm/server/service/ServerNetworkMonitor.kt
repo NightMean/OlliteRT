@@ -24,6 +24,7 @@ import com.ollitert.llm.server.data.prefs.BindAddressResult
 import com.ollitert.llm.server.data.prefs.ClientIpAccessPolicy
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyCompileResult
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_LONG_CHARS
+import com.ollitert.llm.server.data.prefs.ServerBindConfig
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.advertisedHost
 import com.ollitert.llm.server.data.prefs.isLoopbackOnly
@@ -40,7 +41,16 @@ internal data class ServerNetworkConfig(
   val accessPolicy: ClientIpAccessPolicy,
   val advertisedHost: String,
   val isLoopbackOnly: Boolean,
-)
+  private val bindConfig: ServerBindConfig,
+) {
+  fun withCurrentAddress(context: Context): ServerNetworkConfig {
+    val localAddress = getWifiIpAddress(context)
+    return copy(
+      advertisedHost = bindConfig.advertisedHost(localAddress, bindHost),
+      isLoopbackOnly = bindConfig.isLoopbackOnly(localAddress),
+    )
+  }
+}
 
 /**
  * Encapsulates network configuration resolution, client IP policies, and pre-flight socket probes.
@@ -77,6 +87,7 @@ internal object ServerNetworkMonitor {
       accessPolicy = accessPolicy,
       advertisedHost = advertisedHost,
       isLoopbackOnly = isLoopbackOnly,
+      bindConfig = bindConfig,
     ) to null
   }
 
@@ -106,13 +117,21 @@ internal object ServerNetworkMonitor {
       }
       null
     } catch (e: IOException) {
-      val reason = if (e is BindException || e.message?.contains("Address already in use") == true) {
-        context.getString(R.string.error_port_in_use, port)
-      } else {
-        e.message?.take(LOG_ERROR_PREVIEW_LONG_CHARS) ?: context.getString(R.string.error_unknown)
-      }
+      val reason = bindFailureReason(context, e, bindHost, port)
       Log.e(TAG, "Pre-flight bind probe failed on $bindHost:$port: $reason", e)
       context.getString(R.string.error_server_failed_to_start, reason)
+    }
+  }
+
+  /** The system uses a [BindException] both for a used port and for an address that it does not have. */
+  fun bindFailureReason(context: Context, error: Exception, bindHost: String, port: Int): String {
+    val message = error.message.orEmpty()
+    return when {
+      "EADDRNOTAVAIL" in message || "Cannot assign requested address" in message ->
+        context.getString(R.string.error_bind_address_unavailable, bindHost)
+      error is BindException || "Address already in use" in message ->
+        context.getString(R.string.error_port_in_use, port)
+      else -> message.take(LOG_ERROR_PREVIEW_LONG_CHARS).ifEmpty { context.getString(R.string.error_unknown) }
     }
   }
 }

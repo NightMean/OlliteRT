@@ -1121,6 +1121,7 @@
   <string name="error_model_not_found">Model \'%1$s\' not found. Check that the model is still downloaded or update the default model in Settings.</string>
   <string name="error_model_file_missing">Model file not found on disk. The model may have been deleted — re-download or update the default model in Settings.</string>
   <string name="error_port_in_use">Port %1$d is already in use</string>
+  <string name="error_bind_address_unavailable">The device does not have the address %1$s. Check the network connection or the bind address in Settings.</string>
   <string name="error_server_check_logs">Server error — check Logs for details</string>
   <string name="modelscope_catalog_error">Could not read saved ModelScope models. Check Logs for details.</string>
   <string name="modelscope_explore_title">From ModelScope</string>

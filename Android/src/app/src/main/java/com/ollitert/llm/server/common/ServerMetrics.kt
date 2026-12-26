@@ -330,6 +330,11 @@ object ServerMetrics {
     applyLifecycleState(stateMachine.process(ServerLifecycleEvent.RunningEntered(bindAddress, isLoopbackOnly)))
   }
 
+  /** The device got another address while the server runs. */
+  @Synchronized fun onAddressChanged(bindAddress: String, isLoopbackOnly: Boolean) {
+    if (stateMachine.state.value is ServerLifecycleState.Running) onServerRunning(bindAddress, isLoopbackOnly)
+  }
+
   @Synchronized fun onServerStopped(preserveError: Boolean = false) {
     val current = stateMachine.state.value
     val finalState = if (preserveError && current is ServerLifecycleState.Error) {

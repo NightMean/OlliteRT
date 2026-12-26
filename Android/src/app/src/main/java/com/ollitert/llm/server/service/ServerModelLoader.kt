@@ -54,6 +54,7 @@ internal class ServerModelLoader(
   private val loadGeneration: AtomicLong,
   private val pendingReloadAfterLoad: AtomicReference<ServerService.Companion.PendingReload?>,
   private val onModelPublished: (Model) -> Unit,
+  private val onRunningShown: () -> Unit,
   private val onOomRecover: () -> Unit,
   private val emitDebugStackTrace: (Throwable, String, String?) -> Unit,
 ) {
@@ -120,7 +121,11 @@ internal class ServerModelLoader(
       logVerboseModelConfig(model)
       if (handleQueuedReload(model)) return
       logActiveSystemPrompt(model)
-      if (loadGeneration.get() == thisGeneration) notificationManager.updateToRunning(model, notifState)
+      if (loadGeneration.get() == thisGeneration) {
+        notificationManager.updateToRunning(model, notifState)
+        // The network can change during the load.
+        onRunningShown()
+      }
     } catch (t: Throwable) {
       handleModelLoadFailure(t, model, thisGeneration, notifState)
     }
