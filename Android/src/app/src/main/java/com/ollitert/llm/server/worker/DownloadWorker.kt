@@ -86,10 +86,12 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.ProtocolException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 
@@ -124,7 +126,9 @@ internal fun mayBeDiskWriteFailure(error: IOException): Boolean =
   error !is DownloadFinalizationException && error !is InvalidArtifactException &&
     error !is ModelScopeDownloadAccessException && error !is ModelScopeRateLimitException &&
     error !is HttpErrorException && error !is SocketException &&
-    error !is SocketTimeoutException && error !is UnknownHostException
+    error !is SocketTimeoutException && error !is UnknownHostException &&
+    // A connection that ends early.
+    error !is ProtocolException && error !is SSLException
 
 @HiltWorker
 class DownloadWorker @AssistedInject internal constructor(

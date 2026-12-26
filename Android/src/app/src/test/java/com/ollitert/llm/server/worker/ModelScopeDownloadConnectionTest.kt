@@ -190,10 +190,12 @@ class ModelScopeDownloadConnectionTest {
     org.junit.Assert.assertEquals(com.ollitert.llm.server.data.allowlist.ModelScopeSite.CHINA, error.site)
   }
 
-  @Test fun providerDenialsAndRateLimitsAreNeverInferredToBeDiskFailures() {
+  @Test fun providerDenialsAndNetworkFailuresAreNeverInferredToBeDiskFailures() {
     val site = com.ollitert.llm.server.data.allowlist.ModelScopeSite.CHINA
     org.junit.Assert.assertFalse(mayBeDiskWriteFailure(ModelScopeDownloadAccessException(site)))
     org.junit.Assert.assertFalse(mayBeDiskWriteFailure(ModelScopeRateLimitException()))
+    org.junit.Assert.assertFalse(mayBeDiskWriteFailure(java.net.ProtocolException("unexpected end of stream")))
+    org.junit.Assert.assertFalse(mayBeDiskWriteFailure(javax.net.ssl.SSLException("Connection reset by peer")))
     org.junit.Assert.assertTrue(mayBeDiskWriteFailure(IOException("write failed")))
   }
 }
