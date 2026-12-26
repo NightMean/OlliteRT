@@ -27,8 +27,6 @@ import com.ollitert.llm.server.data.prefs.bytesToMb
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /**
  * At the first load on the CPU, the runtime writes the packed weights to a cache file. That file is
@@ -37,10 +35,6 @@ import java.nio.ByteOrder
  */
 object CpuWeightCache {
   private const val TAG = "OlliteRT.WeightCache"
-  private const val MAGIC = "LITERTLM"
-  private const val HEADER_END_OFFSET = 24
-  private const val HEADER_START = 32
-  private const val MAX_HEADER_BYTES = 1L shl 20
   private const val MAIN_PART_TYPE = "tf_lite_prefill_decode"
 
   /**
@@ -80,7 +74,7 @@ object CpuWeightCache {
    */
   internal fun missingBytes(modelFile: File, cacheDir: File?): Long? {
     val mainPart = try {
-      RandomAccessFile(modelFile, "r").use(::readHeader)?.let(::mainPartBytes)
+      RandomAccessFile(modelFile, "r").use(ModelFileHeader::read)?.let(::mainPartBytes)
     } catch (e: IOException) {
       Log.w(TAG, "Failed to read the header of ${modelFile.name}: ${e.message}")
       null
@@ -89,67 +83,7 @@ object CpuWeightCache {
     return (mainPart - File(cacheDir, cacheName).length()).coerceAtLeast(0)
   }
 
-  private fun readHeader(file: RandomAccessFile): ByteArray? {
-    val start = ByteArray(HEADER_START)
-    if (file.length() < HEADER_START) return null
-    file.readFully(start)
-    val end = ByteBuffer.wrap(start).order(ByteOrder.LITTLE_ENDIAN).getLong(HEADER_END_OFFSET)
-    if (end !in HEADER_START + 1L..minOf(MAX_HEADER_BYTES, file.length())) return null
-    return start + ByteArray(end.toInt() - HEADER_START).also(file::readFully)
-  }
-
-  /**
-   * Reads the size of the main model part from the start of a `.litertlm` file: a fixed block of
-   * 32 bytes, then a FlatBuffer with the list of all parts. Returns null for other formats.
-   */
-  internal fun mainPartBytes(header: ByteArray): Long? = try {
-    if (header.decodeToString(0, MAGIC.length) != MAGIC) null else FlatBuffer(header).mainPartBytes()
-  } catch (_: IndexOutOfBoundsException) {
-    null
-  }
-
-  /** The numbers are the field positions in the LiteRT-LM header schema. */
-  private class FlatBuffer(private val header: ByteArray) {
-    private val buffer =
-      ByteBuffer.wrap(header, HEADER_START, header.size - HEADER_START).slice().order(ByteOrder.LITTLE_ENDIAN)
-
-    fun mainPartBytes(): Long? {
-      val sections = table(table(target(0), 1) ?: return null, 0) ?: return null
-      val main = elements(sections).firstOrNull { modelType(it).equals(MAIN_PART_TYPE, ignoreCase = true) } ?: return null
-      val begin = buffer.getLong(field(main, 1) ?: return null)
-      val end = buffer.getLong(field(main, 2) ?: return null)
-      return (end - begin).takeIf { it > 0 }
-    }
-
-    private fun modelType(section: Int): String? {
-      val item = table(section, 0)?.let(::elements)?.firstOrNull { text(it) == "model_type" } ?: return null
-      return field(item, 2)?.let { text(target(it)) }
-    }
-
-    /** The first field of [table] as text. */
-    private fun text(table: Int): String? {
-      val position = table(table, 0) ?: return null
-      val start = HEADER_START + position + Int.SIZE_BYTES
-      return header.decodeToString(start, start + count(position))
-    }
-
-    private fun elements(vector: Int): List<Int> =
-      List(count(vector)) { target(vector + Int.SIZE_BYTES * (it + 1)) }
-
-    /** A damaged file must not cause a very large allocation. */
-    private fun count(position: Int): Int = buffer.getInt(position).also {
-      if (it !in 0..buffer.limit()) throw IndexOutOfBoundsException("Bad element count: $it")
-    }
-
-    private fun table(table: Int, index: Int): Int? = field(table, index)?.let(::target)
-
-    private fun target(position: Int): Int = position + buffer.getInt(position)
-
-    private fun field(table: Int, index: Int): Int? {
-      val offsets = table - buffer.getInt(table)
-      val entry = 2 * Short.SIZE_BYTES + index * Short.SIZE_BYTES
-      if (entry >= buffer.getShort(offsets)) return null
-      return buffer.getShort(offsets + entry).toInt().takeIf { it != 0 }?.let { table + it }
-    }
-  }
+  /** The size of the main model part, or null for other formats. */
+  internal fun mainPartBytes(header: ByteArray): Long? =
+    ModelFileHeader.partRange(header, MAIN_PART_TYPE)?.let { it.last + 1 - it.first }
 }

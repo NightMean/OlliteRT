@@ -19,5 +19,6 @@ The app includes Google's NPU runtime for Tensor chips (Pixel). To use it, impor
 - The maximum context size is fixed when the model is compiled. Set **Max Tokens** to that size, not higher.
 - If loading on the NPU fails, the app does not try the CPU or GPU.
 - A model that was not compiled for the NPU can run slowly on the CPU, even when **NPU** is selected.
+- Image and audio parts run on the NPU when they were compiled for it. Otherwise, they run on the GPU or CPU.
 
 When you update LiteRT LM, update `litertNpuRuntime` in `Android/src/gradle/libs.versions.toml` in the same change. Use the `com.google.ai.edge.litert` version listed in the POM of the new `litertlm-android` release. If the versions do not match, model loading can fail with `Failed to allocate tensors`.

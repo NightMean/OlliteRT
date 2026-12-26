@@ -159,6 +159,7 @@ object LiteRtEngineFactory {
   data class BackendResolution(
     val preferredBackend: Backend,
     val visionBackend: Backend,
+    val isAudioCompiledForNpu: Boolean,
     val effectiveAccelerator: String,
     val canFallbackToCpu: Boolean,
   )
@@ -208,14 +209,6 @@ object LiteRtEngineFactory {
       visionAccelerator
     }
 
-    val visionBackend = when (effectiveVisionAccelerator) {
-      Accelerator.CPU.label -> Backend.CPU()
-      Accelerator.GPU.label -> Backend.GPU()
-      Accelerator.NPU.label,
-      Accelerator.TPU.label -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
-      else -> Backend.GPU()
-    }
-
     val preferredBackend = when (effectiveAccelerator) {
       Accelerator.CPU.label -> Backend.CPU()
       Accelerator.GPU.label -> Backend.GPU()
@@ -224,9 +217,25 @@ object LiteRtEngineFactory {
       else -> Backend.CPU()
     }
 
+    val modelFile = File(model.getPath(context = context))
+    fun isCompiled(partType: String) =
+      preferredBackend is Backend.NPU && ModelFileHeader.isCompiledForNpu(modelFile, partType)
+
+    val visionBackend = if (isCompiled(ModelFileHeader.VISION_PART_TYPE)) preferredBackend else when (effectiveVisionAccelerator) {
+      Accelerator.CPU.label -> Backend.CPU()
+      Accelerator.GPU.label -> Backend.GPU()
+      Accelerator.NPU.label,
+      Accelerator.TPU.label -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
+      else -> Backend.GPU()
+    }
+
+    val isAudioCompiledForNpu = isCompiled(ModelFileHeader.AUDIO_PART_TYPE)
+    Log.i(TAG, "Media parts: vision=${visionBackend::class.simpleName}, audioCompiledForNpu=$isAudioCompiledForNpu")
+
     return BackendResolution(
       preferredBackend = preferredBackend,
       visionBackend = visionBackend,
+      isAudioCompiledForNpu = isAudioCompiledForNpu,
       effectiveAccelerator = effectiveAccelerator,
       canFallbackToCpu = canFallbackToCpu,
     )
@@ -273,17 +282,19 @@ object LiteRtEngineFactory {
       return
     }
 
-    fun engineConfigFor(backend: Backend, vision: Backend, speculativeDecoding: Boolean) = EngineConfig(
+    // GPU audio acceleration is opt-in (Settings → Model Behaviour): the
+    // executor may be unsupported on some devices, so CPU stays the default.
+    val audioBackend = when {
+      backendResolution.isAudioCompiledForNpu -> preferredBackend
+      ServerPrefs.isAudioGpuAccelerationEnabled(context) -> Backend.GPU()
+      else -> Backend.CPU()
+    }
+
+    fun engineConfigFor(backend: Backend, vision: Backend, audio: Backend, speculativeDecoding: Boolean) = EngineConfig(
       modelPath = modelPath,
       backend = backend,
       visionBackend = if (supportImage) vision else null,
-      // GPU audio acceleration is opt-in (Settings → Model Behaviour): the
-      // executor may be unsupported on some devices, so CPU stays the default.
-      audioBackend = when {
-        !supportAudio -> null
-        ServerPrefs.isAudioGpuAccelerationEnabled(context) -> Backend.GPU()
-        else -> Backend.CPU()
-      },
+      audioBackend = if (supportAudio) audio else null,
       maxNumTokens = maxTokens,
       speculativeDecodingConfig = speculativeDecodingConfig(speculativeDecoding),
       cacheDir = cacheDir?.absolutePath,
@@ -306,7 +317,7 @@ object LiteRtEngineFactory {
 
     try {
       model.instance = initEngineWithConversation(
-        engineConfig = engineConfigFor(preferredBackend, visionBackend, enableSpeculativeDecoding),
+        engineConfig = engineConfigFor(preferredBackend, visionBackend, audioBackend, enableSpeculativeDecoding),
         enableConversationConstrainedDecoding = enableConversationConstrainedDecoding,
         topK = topK,
         topP = topP,
@@ -349,7 +360,7 @@ object LiteRtEngineFactory {
           model.instance = initEngineWithConversation(
             // CPU fallback also forces the vision backend to CPU — a GPU that just failed
             // for the main backend is unlikely to succeed for vision either.
-            engineConfig = engineConfigFor(Backend.CPU(), Backend.CPU(), false),
+            engineConfig = engineConfigFor(Backend.CPU(), Backend.CPU(), audioBackend, false),
             enableConversationConstrainedDecoding = enableConversationConstrainedDecoding,
             topK = topK,
             topP = topP,
