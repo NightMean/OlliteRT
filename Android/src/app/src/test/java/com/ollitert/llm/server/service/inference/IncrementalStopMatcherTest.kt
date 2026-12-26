@@ -136,4 +136,14 @@ class IncrementalStopMatcherTest {
       assertNull(batch.third)
     }
   }
+
+  @Test
+  fun textThatCanStartAStopSequenceIsReportedUntilItCannot() {
+    val matcher = InferenceStopCondition.IncrementalStopMatcher(listOf("STOP", "\n\n"))
+    assertEquals(0, matcher.possibleMatchLength("plain"))
+    assertEquals(2, matcher.possibleMatchLength("text ST"))
+    assertEquals(0, matcher.possibleMatchLength("text STA"))
+    assertEquals(1, matcher.possibleMatchLength("line\n"))
+    assertEquals(0, matcher.possibleMatchLength(""))
+  }
 }

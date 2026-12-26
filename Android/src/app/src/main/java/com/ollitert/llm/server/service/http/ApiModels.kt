@@ -402,8 +402,8 @@ object StopDeserializer : KSerializer<List<String>> {
     val jsonDecoder = decoder as JsonDecoder
     return when (val element = jsonDecoder.decodeJsonElement()) {
       is JsonNull -> emptyList()
-      is JsonPrimitive -> if (element.content.isNotBlank()) listOf(element.content) else emptyList()
-      is JsonArray -> element.mapNotNull { el -> if (el is JsonNull) null else el.jsonPrimitive.content.takeIf { it.isNotBlank() } }
+      is JsonPrimitive -> if (element.content.isNotEmpty()) listOf(element.content) else emptyList()
+      is JsonArray -> element.mapNotNull { el -> if (el is JsonNull) null else el.jsonPrimitive.content.takeIf { it.isNotEmpty() } }
       else -> emptyList()
     }
   }
@@ -474,7 +474,8 @@ object StopDeserializer : KSerializer<List<String>> {
   val top_p: Double? = null,
   val stream: Boolean? = null,
   val stream_options: StreamOptions? = null,
-  val stop: JsonElement? = null,  // String or List<String>, handled at runtime
+  @Serializable(with = StopDeserializer::class)
+  val stop: List<String> = emptyList(),
   val suffix: String? = null,
   val echo: Boolean? = null,
   val seed: Int? = null,

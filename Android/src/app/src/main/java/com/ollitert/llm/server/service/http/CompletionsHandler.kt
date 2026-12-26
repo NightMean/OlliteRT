@@ -26,11 +26,7 @@ import com.ollitert.llm.server.service.inference.*
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 
 internal class CompletionsHandler(
   private val context: Context,
@@ -84,14 +80,6 @@ internal class CompletionsHandler(
       return emptyCompletionResponse(model.name, stream = req.stream == true, logId = logId)
     }
 
-    // OpenAI spec allows `"stop": "text"` (single string) or `"stop": ["a","b"]` (array).
-    val stopSequences: List<String>? = when (val stop = req.stop) {
-      is JsonNull, null -> null
-      is JsonPrimitive -> stop.content.takeIf { it.isNotBlank() }?.let { listOf(it) }
-      is JsonArray -> stop.map { it.jsonPrimitive.content }
-      else -> null
-    }
-
     val sampler = resolveSamplerOverrides(
       model = model,
       prefs = prefs,
@@ -107,7 +95,7 @@ internal class CompletionsHandler(
     val presencePenalty = resolvePenalty(prefs, req.presence_penalty)
     val includeUsage = req.stream_options?.include_usage == true ||
       ServerPrefs.isForceStreamUsage(context)
-    val stopSeqs = stopSequences?.ifEmpty { null }
+    val stopSeqs = req.stop.ifEmpty { null }
 
     return if (req.stream == true) {
       inferenceRunner.streamCompletions(

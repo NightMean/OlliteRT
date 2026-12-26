@@ -165,14 +165,34 @@ internal class StreamState(
     val matcher =
       stopMatcher ?: InferenceStopCondition.IncrementalStopMatcher(stopSequences).also { stopMatcher = it }
     val match = matcher.findNewMatch(fullText) ?: return
-    val currentText = fullText.toString()
-    fullText.clear()
-    fullText.append(currentText.substring(0, match.index))
+    fullText.setLength(match.index)
     stopSequenceTriggered = true
     matchedStopSequence = match.sequence
     // The protocol response is successful, but native generation and its partial
     // Conversation must settle before another request can use the model.
     inferenceControl.get()?.stopSuccessfully()
+  }
+
+  // Length of the start of fullText that the client already has.
+  private var emittedLength = 0
+
+  /**
+   * Sends the text that the client does not have yet. Until [isFinal], text that can be
+   * the start of a stop sequence stays back, because a stop sequence can span tokens.
+   */
+  private suspend fun emitPendingText(format: StreamingFormat, writer: SseWriter, isFinal: Boolean) {
+    val heldBack = if (isFinal) 0 else stopMatcher?.possibleMatchLength(fullText) ?: 0
+    val end = fullText.length - heldBack
+    if (end <= emittedLength) return
+    val pending = fullText.substring(emittedLength, end)
+    emittedLength = end
+    val text = if (thinkingTagOpened) {
+      thinkingTagOpened = false
+      "</think>$pending"
+    } else {
+      pending
+    }
+    format.emitContentDelta(writer, text)
   }
 
   private suspend fun emitThinkingContent(
@@ -201,15 +221,7 @@ internal class StreamState(
     if (partial.isEmpty() || stopSequenceTriggered) return
     fullText.append(partial)
     checkStopSequence(format.stopSequences)
-    if (!format.bufferAllTokens && !stopSequenceTriggered) {
-      val text = if (thinkingTagOpened) {
-        thinkingTagOpened = false
-        "</think>$partial"
-      } else {
-        partial
-      }
-      format.emitContentDelta(writer, text)
-    }
+    if (!format.bufferAllTokens) emitPendingText(format, writer, isFinal = stopSequenceTriggered)
   }
 
   private fun updateStreamPreview(streamPreview: Boolean) {
@@ -244,6 +256,8 @@ internal class StreamState(
     channel: Channel<StreamEvent>,
     capturedNativeToolCalls: AtomicReference<List<com.google.ai.edge.litertlm.ToolCall>?>,
   ) {
+    // After a stop sequence, tokens that were already queued still arrive here.
+    if (inferenceCompleted) return
     if (event.partial.isNotEmpty() || !event.thought.isNullOrEmpty()) {
       generatedChunks++
       if (firstTokenMs == 0L) firstTokenMs = SystemClock.elapsedRealtime()
@@ -261,6 +275,7 @@ internal class StreamState(
     }
 
     // ── Completion path ──
+    if (!format.bufferAllTokens) emitPendingText(format, writer, isFinal = true)
     if (logId != null) RequestLogStore.unregisterCancellation(logId)
     val outputLen = fullText.length
     val inputTokens = format.estimateInputTokens(prompt)
@@ -351,6 +366,7 @@ internal class StreamState(
     channel: Channel<StreamEvent>,
     format: StreamingFormat,
   ) {
+    if (inferenceCompleted) return
     if (logId != null) RequestLogStore.unregisterCancellation(logId)
     markCompleted()
     val (enrichedError, kind) = InferenceMetricsCollector.enrichLlmError(error, context)

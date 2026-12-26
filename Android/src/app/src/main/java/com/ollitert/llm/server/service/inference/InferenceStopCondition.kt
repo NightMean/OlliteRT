@@ -35,6 +35,7 @@ object InferenceStopCondition {
     var earliest = text.length
     var matched: String? = null
     for (stop in stopSequences) {
+      if (stop.isEmpty()) continue
       val idx = text.indexOf(stop)
       if (idx in 0 until earliest) {
         earliest = idx
@@ -93,6 +94,15 @@ object InferenceStopCondition {
         scannedUpTo = text.length
         null
       }
+    }
+
+    /** Length of the longest end of [text] that later text can complete to a stop sequence. */
+    fun possibleMatchLength(text: CharSequence): Int {
+      for (length in minOf(maxStopLength - 1, text.length) downTo 1) {
+        val start = text.length - length
+        if (stops.any { it.length > length && text.regionMatches(start, it, 0, length) }) return length
+      }
+      return 0
     }
   }
 
