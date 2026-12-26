@@ -80,7 +80,6 @@ internal fun LogPersistenceCard(vm: SettingsViewModel) {
     NumericWithUnitRow(
       def = LOG_AUTO_DELETE,
       baseValue = vm.logAutoDeleteMinutesEntry.current,
-      savedBaseValue = vm.logAutoDeleteMinutesEntry.saved,
       onBaseValueChange = { vm.logAutoDeleteMinutesEntry.update(it) },
       searchQuery = vm.searchQuery,
       isError = vm.hasError(LOG_AUTO_DELETE.key),

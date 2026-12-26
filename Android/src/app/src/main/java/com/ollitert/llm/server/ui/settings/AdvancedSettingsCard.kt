@@ -91,7 +91,6 @@ internal fun AdvancedSettingsCard(vm: SettingsViewModel) {
       NumericWithUnitRow(
         def = TIMEOUT_CHAT_COMPLETIONS,
         baseValue = vm.timeoutChatCompletionsEntry.current,
-        savedBaseValue = vm.timeoutChatCompletionsEntry.saved,
         onBaseValueChange = { vm.timeoutChatCompletionsEntry.update(it) },
         searchQuery = vm.searchQuery,
         isError = vm.hasError(TIMEOUT_CHAT_COMPLETIONS.key),
@@ -103,7 +102,6 @@ internal fun AdvancedSettingsCard(vm: SettingsViewModel) {
       NumericWithUnitRow(
         def = TIMEOUT_RESPONSES,
         baseValue = vm.timeoutResponsesEntry.current,
-        savedBaseValue = vm.timeoutResponsesEntry.saved,
         onBaseValueChange = { vm.timeoutResponsesEntry.update(it) },
         searchQuery = vm.searchQuery,
         isError = vm.hasError(TIMEOUT_RESPONSES.key),
@@ -115,7 +113,6 @@ internal fun AdvancedSettingsCard(vm: SettingsViewModel) {
       NumericWithUnitRow(
         def = TIMEOUT_STREAMING,
         baseValue = vm.timeoutStreamingEntry.current,
-        savedBaseValue = vm.timeoutStreamingEntry.saved,
         onBaseValueChange = { vm.timeoutStreamingEntry.update(it) },
         searchQuery = vm.searchQuery,
         isError = vm.hasError(TIMEOUT_STREAMING.key),
@@ -127,7 +124,6 @@ internal fun AdvancedSettingsCard(vm: SettingsViewModel) {
       NumericWithUnitRow(
         def = TIMEOUT_BLOCKING,
         baseValue = vm.timeoutBlockingEntry.current,
-        savedBaseValue = vm.timeoutBlockingEntry.saved,
         onBaseValueChange = { vm.timeoutBlockingEntry.update(it) },
         searchQuery = vm.searchQuery,
         isError = vm.hasError(TIMEOUT_BLOCKING.key),
@@ -139,7 +135,6 @@ internal fun AdvancedSettingsCard(vm: SettingsViewModel) {
       NumericWithUnitRow(
         def = TIMEOUT_WARMUP,
         baseValue = vm.timeoutWarmupEntry.current,
-        savedBaseValue = vm.timeoutWarmupEntry.saved,
         onBaseValueChange = { vm.timeoutWarmupEntry.update(it) },
         searchQuery = vm.searchQuery,
         isError = vm.hasError(TIMEOUT_WARMUP.key),
@@ -151,7 +146,6 @@ internal fun AdvancedSettingsCard(vm: SettingsViewModel) {
       NumericWithUnitRow(
         def = TIMEOUT_KEEP_ALIVE_RECHECK,
         baseValue = vm.timeoutKeepAliveRecheckEntry.current,
-        savedBaseValue = vm.timeoutKeepAliveRecheckEntry.saved,
         onBaseValueChange = { vm.timeoutKeepAliveRecheckEntry.update(it) },
         searchQuery = vm.searchQuery,
         isError = vm.hasError(TIMEOUT_KEEP_ALIVE_RECHECK.key),
@@ -163,7 +157,6 @@ internal fun AdvancedSettingsCard(vm: SettingsViewModel) {
       NumericWithUnitRow(
         def = TIMEOUT_CLEANUP_AWAIT,
         baseValue = vm.timeoutCleanupAwaitEntry.current,
-        savedBaseValue = vm.timeoutCleanupAwaitEntry.saved,
         onBaseValueChange = { vm.timeoutCleanupAwaitEntry.update(it) },
         searchQuery = vm.searchQuery,
         isError = vm.hasError(TIMEOUT_CLEANUP_AWAIT.key),

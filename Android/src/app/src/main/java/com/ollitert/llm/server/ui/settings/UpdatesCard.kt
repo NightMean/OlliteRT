@@ -113,7 +113,6 @@ internal fun UpdatesCard(vm: SettingsViewModel, context: Context) {
       NumericWithUnitRow(
         def = CHECK_FREQUENCY,
         baseValue = vm.updateCheckIntervalHoursEntry.current,
-        savedBaseValue = vm.updateCheckIntervalHoursEntry.saved,
         onBaseValueChange = { vm.updateCheckIntervalHoursEntry.update(it) },
         searchQuery = vm.searchQuery,
         isError = vm.hasError(CHECK_FREQUENCY.key),

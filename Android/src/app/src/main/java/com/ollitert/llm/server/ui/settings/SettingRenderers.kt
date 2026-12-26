@@ -44,6 +44,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -136,7 +137,6 @@ fun ToggleSettingRow(
 fun NumericWithUnitRow(
   def: SettingDef.NumericWithUnit,
   baseValue: Long,
-  savedBaseValue: Long,
   onBaseValueChange: (Long) -> Unit,
   searchQuery: String,
   modifier: Modifier = Modifier,
@@ -145,16 +145,25 @@ fun NumericWithUnitRow(
   onErrorClear: () -> Unit = {},
 ) {
   val focusManager = LocalFocusManager.current
-  val (initialDisplayValue, initialUnit) = remember(savedBaseValue) {
-    def.fromBaseUnit(savedBaseValue)
-  }
+  // Start from the pending value: the row leaves the screen when its card closes or a search hides it.
+  val (initialDisplayValue, initialUnit) = remember { def.fromBaseUnit(baseValue) }
   var valueText by remember { mutableStateOf(initialDisplayValue.toString()) }
   var selectedUnit by remember { mutableStateOf(initialUnit) }
 
+  fun typedBaseValue(): Long = def.toBaseUnit(valueText.toLongOrNull() ?: 0L, selectedUnit)
+
   fun recompute() {
-    val num = valueText.toLongOrNull() ?: 0L
-    onBaseValueChange(def.toBaseUnit(num, selectedUnit))
+    onBaseValueChange(typedBaseValue())
     onErrorClear()
+  }
+
+  // The value can also change without typing, for example when the REST API changed it.
+  LaunchedEffect(baseValue) {
+    if (typedBaseValue() != baseValue) {
+      val (displayValue, unit) = def.fromBaseUnit(baseValue)
+      valueText = displayValue.toString()
+      selectedUnit = unit
+    }
   }
 
   Column(modifier = modifier) {
