@@ -22,6 +22,9 @@ import com.ollitert.llm.server.service.inference.*
 import com.ollitert.llm.server.data.model.ErrorKind
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -162,6 +165,29 @@ class StreamingFormatsTest {
     assertTrue(output.contains("response.created"))
     assertTrue(output.contains("response.output_item.added"))
     assertTrue(output.contains("response.completed"))
+  }
+
+  @Test
+  fun responsesStreamSendsToolCallsAfterTheTextInOneResponse() = runBlocking {
+    val (sw, writer) = createWriter()
+    val tools = listOf(ToolSpec(function = ToolFunctionDef("lookup")))
+    val format = ResponsesApiFormat("m", 1L, json = json, tools = tools, hasSchemaInjection = true)
+    format.emitHeader(writer)
+    format.emitContentDelta(writer, "One moment")
+    format.emitCompletion(
+      writer, "One moment", "", 1, 1, 1L, 2L, reachedMaxTokens = false,
+      nativeToolCalls = listOf(ToolCall("call-1", function = ToolCallFunction("lookup", "{}"))),
+    )
+
+    val events = sw.toString().lines().filter { it.startsWith("data: {") }.map { json.parseToJsonElement(it.removePrefix("data: ")).jsonObject }
+    assertEquals(1, events.count { it["type"]?.jsonPrimitive?.content == "response.created" })
+    val added = events.filter { it["type"]?.jsonPrimitive?.content == "response.output_item.added" }
+    assertEquals(
+      listOf("0 message", "1 function_call"),
+      added.map { "${it["output_index"]} ${it.getValue("item").jsonObject["type"]?.jsonPrimitive?.content}" },
+    )
+    val output = events.last().getValue("response").jsonObject.getValue("output").jsonArray
+    assertEquals(listOf("message", "function_call"), output.map { it.jsonObject["type"]?.jsonPrimitive?.content })
   }
 
   // ── CompletionsFormat ───────────────────────────────────────────────────

@@ -39,26 +39,6 @@ object PromptBuilder {
   const val IMAGE_PLACEHOLDER = "<|image|>"
 
   /**
-   * Builds a prompt from a Responses API message list.
-   * A single-message list returns the text without role decoration (backward-compatible).
-   * Multi-turn lists are formatted as "Role: text" paragraphs so the model sees the
-   * full conversation history instead of just the last user turn.
-   *
-   * @param chatTemplate optional per-model template with {role} and {content} placeholders.
-   *   When blank/null, uses the default "Role: text" format.
-   */
-  fun buildConversationPrompt(msgs: List<InputMsg>?, chatTemplate: String? = null): String {
-    if (msgs == null) return ""
-    if (msgs.size == 1 && chatTemplate.isNullOrBlank()) return extractTextFromMsg(msgs.first())
-    return msgs
-      .mapNotNull { msg ->
-        val text = extractTextFromMsg(msg)
-        if (text.isBlank()) null else formatMessage(msg.role, text, chatTemplate)
-      }
-      .joinToString(if (chatTemplate.isNullOrBlank()) "\n\n" else "\n")
-  }
-
-  /**
    * Builds a prompt from a Chat Completions message list.
    * A single-message list returns the content directly.
    * Multi-turn lists are formatted as "Role: content" paragraphs.
@@ -231,12 +211,6 @@ $toolSchemas"""
 
   private fun formatJsonElement(element: JsonElement): String =
     json.encodeToString(JsonElement.serializer(), element)
-
-  private fun extractTextFromMsg(msg: InputMsg): String =
-    msg.content
-      .filter { it.type == "text" || it.type == "input_text" || it.type == "output_text" }
-      .joinToString(" ") { it.text }
-      .trim()
 
   private fun formatMessage(role: String, content: String, template: String?): String {
     if (template.isNullOrBlank()) return "${formatRole(role)}: $content"

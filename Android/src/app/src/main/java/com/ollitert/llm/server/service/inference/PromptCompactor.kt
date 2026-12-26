@@ -48,7 +48,7 @@ object PromptCompactor {
   )
 
   /**
-   * Progressive compaction for /v1/chat/completions requests.
+   * Progressive compaction for requests with messages.
    *
    * @param messages Original message list from the client.
    * @param tools Tool definitions (null or empty if no tools).
@@ -160,83 +160,6 @@ object PromptCompactor {
     // Compaction strategies exhausted or not enabled — return best effort
     val bestPrompt = tailPrompt ?: fullPrompt
     return CompactionResult(bestPrompt, strategies.isNotEmpty(), strategies)
-  }
-
-  /**
-   * Progressive compaction for /v1/responses requests.
-   * Only supports history truncation and prompt trimming (no tools injected into prompt).
-   *
-   * @param messages Original message list from the client.
-   * @param chatTemplate Optional per-model chat template.
-   * @param maxContext Max context tokens for the model.
-   * @param truncateHistory Whether "Truncate Conversation History" is enabled.
-   * @param trimPrompts Whether "Trim Prompt" is enabled.
-   */
-  fun compactConversationPrompt(
-    messages: List<InputMsg>?,
-    chatTemplate: String?,
-    maxContext: Int?,
-    truncateHistory: Boolean,
-    trimPrompts: Boolean,
-  ): CompactionResult {
-    val fullPrompt = PromptBuilder.buildConversationPrompt(messages, chatTemplate)
-
-    if (maxContext == null || estimateTokens(fullPrompt) <= maxContext) {
-      return CompactionResult(fullPrompt, false, emptyList())
-    }
-
-    if (!truncateHistory && !trimPrompts) {
-      return CompactionResult(fullPrompt, false, emptyList())
-    }
-
-    if (messages == null || messages.size <= 1) {
-      // Only one message or none — can only trim
-      return if (trimPrompts) trimPrompt(fullPrompt, maxContext) else CompactionResult(fullPrompt, false, emptyList())
-    }
-
-    val strategies = mutableListOf<String>()
-    var tailPrompt: String? = null
-
-    // Strategy 1: Conversation history truncation
-    if (truncateHistory) {
-      val systemMsgs = messages.filter { it.role == "system" || it.role == "developer" }
-      val nonSystemMsgs = messages.filter { it.role != "system" && it.role != "developer" }
-
-      if (nonSystemMsgs.size > 1) {
-        // Binary search, mirroring compactChatPrompt: monotone fits-predicate,
-        // O(log n) candidate builds instead of a descending O(n) rebuild loop.
-        var fitKeep = -1
-        var fitCandidate: String? = null
-        var lo = 1
-        var hi = nonSystemMsgs.size - 1
-        while (lo <= hi) {
-          val mid = (lo + hi) / 2
-          val candidate = PromptBuilder.buildConversationPrompt(systemMsgs + nonSystemMsgs.takeLast(mid), chatTemplate)
-          if (estimateTokens(candidate) <= maxContext) {
-            fitKeep = mid
-            fitCandidate = candidate
-            lo = mid + 1
-          } else {
-            hi = mid - 1
-          }
-        }
-        if (fitKeep > 0) {
-          strategies.add("truncated:-${nonSystemMsgs.size - fitKeep} msgs")
-          return CompactionResult(fitCandidate!!, true, strategies)
-        }
-        strategies.add("truncated:-${nonSystemMsgs.size - 1} msgs")
-        tailPrompt = PromptBuilder.buildConversationPrompt(systemMsgs + nonSystemMsgs.takeLast(1), chatTemplate)
-      }
-    }
-
-    // Strategy 2: Prompt trimming (last resort)
-    if (trimPrompts) {
-      val minPrompt = tailPrompt ?: fullPrompt
-      return trimPrompt(minPrompt, maxContext, strategies)
-    }
-
-    // No more strategies — return best effort with whatever truncation was done
-    return CompactionResult(tailPrompt ?: fullPrompt, strategies.isNotEmpty(), strategies)
   }
 
   /**

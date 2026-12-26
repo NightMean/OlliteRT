@@ -105,28 +105,17 @@ data class LlmHttpModelList(val `object`: String = "list", val data: List<LlmHtt
 
 @Serializable data class ResponsesRequest(
   val model: String? = null,
-  @Serializable(with = InputListSerializer::class)
-  val input: List<InputMsg>? = null,
-  val messages: List<InputMsg>? = null,
+  val input: JsonElement? = null,          // String or array of items, see ResponsesConverter
+  val messages: JsonElement? = null,       // Non-standard name for input
+  val instructions: String? = null,
   val stream: Boolean? = null,
   val temperature: Double? = null,
   val top_p: Double? = null,
   val top_k: Int? = null,
   val seed: Int? = null,
   val max_output_tokens: Int? = null,      // Responses API uses max_output_tokens
-  val tools: List<ToolSpec>? = null,
+  val tools: List<JsonObject>? = null,
   val tool_choice: JsonElement? = null,    // String or Object, same as ChatRequest
-)
-
-@Serializable data class InputMsg(
-  val role: String,
-  @Serializable(with = InputContentListSerializer::class)
-  val content: List<InputContent>,
-)
-
-@Serializable data class InputContent(
-  val type: String,
-  val text: String,
 )
 
 /**
@@ -173,8 +162,9 @@ data class RespFunctionCall(
 ) : RespOutputItem
 
 @Serializable data class RespContent(
-  val type: String = "text",
+  val type: String = "output_text",
   val text: String,
+  val annotations: List<JsonElement> = emptyList(),
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -215,68 +205,6 @@ data class ChatContent(
   val text: String,
   val parts: List<ContentPart> = emptyList(),
 )
-
-/**
- * Custom serializer for the Responses API `input` field which can be a plain string
- * or an array of [InputMsg] objects. When a string is received, it is wrapped as a
- * single user message: `[InputMsg(role = "user", content = [InputContent(type = "text", text = ...)])]`.
- */
-object InputListSerializer : KSerializer<List<InputMsg>?> {
-  override val descriptor: SerialDescriptor = buildClassSerialDescriptor("InputList")
-
-  override fun deserialize(decoder: Decoder): List<InputMsg>? {
-    val jsonDecoder = decoder as JsonDecoder
-    return when (val element = jsonDecoder.decodeJsonElement()) {
-      is JsonNull -> null
-      is JsonPrimitive -> listOf(
-        InputMsg(role = "user", content = listOf(InputContent(type = "text", text = element.content)))
-      )
-      is JsonArray -> jsonDecoder.json.decodeFromJsonElement(
-        kotlinx.serialization.builtins.ListSerializer(InputMsg.serializer()), element
-      )
-      else -> null
-    }
-  }
-
-  override fun serialize(encoder: Encoder, value: List<InputMsg>?) {
-    val jsonEncoder = encoder as JsonEncoder
-    if (value == null) {
-      jsonEncoder.encodeJsonElement(JsonNull)
-    } else {
-      jsonEncoder.encodeSerializableValue(
-        kotlinx.serialization.builtins.ListSerializer(InputMsg.serializer()), value
-      )
-    }
-  }
-}
-
-/**
- * Custom serializer for [InputMsg.content] which can be a plain string or an array
- * of [InputContent] objects. When a string is received, it is wrapped as
- * `[InputContent(type = "text", text = ...)]`.
- */
-object InputContentListSerializer : KSerializer<List<InputContent>> {
-  override val descriptor: SerialDescriptor = buildClassSerialDescriptor("InputContentList")
-
-  override fun deserialize(decoder: Decoder): List<InputContent> {
-    val jsonDecoder = decoder as JsonDecoder
-    return when (val element = jsonDecoder.decodeJsonElement()) {
-      is JsonNull -> emptyList()
-      is JsonPrimitive -> listOf(InputContent(type = "text", text = element.content))
-      is JsonArray -> jsonDecoder.json.decodeFromJsonElement(
-        kotlinx.serialization.builtins.ListSerializer(InputContent.serializer()), element
-      )
-      else -> emptyList()
-    }
-  }
-
-  override fun serialize(encoder: Encoder, value: List<InputContent>) {
-    val jsonEncoder = encoder as JsonEncoder
-    jsonEncoder.encodeSerializableValue(
-      kotlinx.serialization.builtins.ListSerializer(InputContent.serializer()), value
-    )
-  }
-}
 
 /**
  * Custom serializer for ChatContent that handles both:

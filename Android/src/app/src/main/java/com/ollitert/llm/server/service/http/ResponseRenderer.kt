@@ -92,10 +92,14 @@ object ResponseRenderer {
 
   // ── Per-token streaming SSE builders ─────────────────────────────────────
 
-  /** Emits the opening events before any delta tokens. */
-  fun buildStreamingHeader(modelId: String, respId: String, msgId: String, now: Long): String = buildString {
+  /** Emits the first events of a stream. */
+  fun buildResponsesStreamStart(modelId: String, respId: String, now: Long): String = buildString {
     append(emitSseEvent("response.created", """{"type":"response.created","response":{"id":"$respId","object":"response","created_at":$now,"status":"in_progress","model":"$modelId","output":[]}}"""))
     append(emitSseEvent("response.in_progress", """{"type":"response.in_progress","response":{"id":"$respId","object":"response","created_at":$now,"status":"in_progress","model":"$modelId","output":[]}}"""))
+  }
+
+  /** Opens the text message. Not sent when the answer has only tool calls. */
+  fun buildResponsesMessageStart(msgId: String): String = buildString {
     append(emitSseEvent("response.output_item.added", """{"type":"response.output_item.added","item":{"id":"$msgId","type":"message","status":"in_progress","content":[],"role":"assistant"},"output_index":0,"sequence_number":0}"""))
     append(emitSseEvent("response.content_part.added", """{"type":"response.content_part.added","content_index":0,"item_id":"$msgId","output_index":0,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":""}}"""))
   }
@@ -109,11 +113,18 @@ object ResponseRenderer {
     val status = if (reachedMaxTokens) "incomplete" else "completed"
     val incompleteDetails = if (reachedMaxTokens) """{"reason":"max_output_tokens"}""" else "null"
     val totalTokens = inputTokens + outputTokens
+    append(buildResponsesMessageEnd(msgId, escapedFullText, status))
+    append(emitSseEvent("response.$status", """{"type":"response.$status","response":{"id":"$respId","object":"response","created_at":$now,"status":"$status","incomplete_details":$incompleteDetails,"model":"$modelId","output":[${responsesMessageItem(msgId, escapedFullText, status)}],"usage":{"input_tokens":$inputTokens,"output_tokens":$outputTokens,"total_tokens":$totalTokens}}}"""))
+    append("data: [DONE]\n\n")
+  }
+
+  private fun responsesMessageItem(msgId: String, escapedFullText: String, status: String): String =
+    """{"id":"$msgId","type":"message","status":"$status","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"$escapedFullText"}],"role":"assistant"}"""
+
+  private fun buildResponsesMessageEnd(msgId: String, escapedFullText: String, status: String): String = buildString {
     append(emitSseEvent("response.output_text.done", """{"type":"response.output_text.done","content_index":0,"item_id":"$msgId","output_index":0,"text":"$escapedFullText"}"""))
     append(emitSseEvent("response.content_part.done", """{"type":"response.content_part.done","content_index":0,"item_id":"$msgId","output_index":0,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":"$escapedFullText"}}"""))
-    append(emitSseEvent("response.output_item.done", """{"type":"response.output_item.done","item":{"id":"$msgId","type":"message","status":"$status","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"$escapedFullText"}],"role":"assistant"},"output_index":0}"""))
-    append(emitSseEvent("response.$status", """{"type":"response.$status","response":{"id":"$respId","object":"response","created_at":$now,"status":"$status","incomplete_details":$incompleteDetails,"model":"$modelId","output":[{"id":"$msgId","type":"message","status":"$status","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"$escapedFullText"}],"role":"assistant"}],"usage":{"input_tokens":$inputTokens,"output_tokens":$outputTokens,"total_tokens":$totalTokens}}}"""))
-    append("data: [DONE]\n\n")
+    append(emitSseEvent("response.output_item.done", """{"type":"response.output_item.done","item":${responsesMessageItem(msgId, escapedFullText, status)},"output_index":0}"""))
   }
 
   // ── OpenAI Chat Completions SSE builders (chat.completion.chunk format) ───
@@ -196,6 +207,9 @@ object ResponseRenderer {
     return """{"id":"$chatId","object":"chat.completion.chunk","created":$now,"model":"$modelId","choices":[{"index":0,"delta":{$deltaFields},"logprobs":null,"finish_reason":$fr}]}"""
   }
 
+  /** A text message that a stream opened and did not close yet. */
+  data class OpenMessage(val id: String, val escapedText: String)
+
   /**
    * Builds streaming SSE events for tool calls in Responses API format.
    * Each tool call gets: output_item.added → function_call_arguments.delta →
@@ -209,11 +223,15 @@ object ResponseRenderer {
     toolCalls: List<ToolCall>,
     inputTokens: Int = 0,
     outputTokens: Int = 0,
+    started: Boolean = false,
+    openMessage: OpenMessage? = null,
   ): String = buildString {
     val totalTokens = inputTokens + outputTokens
 
-    append(emitSseEvent("response.created", """{"type":"response.created","response":{"id":"$respId","object":"response","created_at":$now,"status":"in_progress","model":"$modelId","output":[]}}"""))
-    append(emitSseEvent("response.in_progress", """{"type":"response.in_progress","response":{"id":"$respId","object":"response","created_at":$now,"status":"in_progress","model":"$modelId","output":[]}}"""))
+    if (!started) append(buildResponsesStreamStart(modelId, respId, now))
+    // Text that the client already received is the first output item; the tool calls follow it.
+    openMessage?.let { append(buildResponsesMessageEnd(it.id, it.escapedText, "completed")) }
+    val firstIndex = if (openMessage == null) 0 else 1
 
     data class FcData(val fcId: String, val callId: String, val escapedName: String, val escapedArgs: String)
     val fcDataList = toolCalls.map { tc ->
@@ -226,7 +244,8 @@ object ResponseRenderer {
     }
 
     var seqNum = 0
-    for ((index, fc) in fcDataList.withIndex()) {
+    for ((position, fc) in fcDataList.withIndex()) {
+      val index = firstIndex + position
       append(emitSseEvent("response.output_item.added",
         """{"type":"response.output_item.added","output_index":$index,"item":{"id":"${fc.fcId}","type":"function_call","call_id":"${fc.callId}","name":"${fc.escapedName}","arguments":"","status":"in_progress"},"sequence_number":${seqNum++}}"""))
 
@@ -240,9 +259,12 @@ object ResponseRenderer {
         """{"type":"response.output_item.done","output_index":$index,"item":{"id":"${fc.fcId}","type":"function_call","call_id":"${fc.callId}","name":"${fc.escapedName}","arguments":"${fc.escapedArgs}","status":"completed"}}"""))
     }
 
-    val outputItemsJson = fcDataList.withIndex().joinToString(",") { (index, fc) ->
-      """{"id":"${fc.fcId}","type":"function_call","call_id":"${fc.callId}","name":"${fc.escapedName}","arguments":"${fc.escapedArgs}","status":"completed"}"""
-    }
+    val outputItemsJson = (
+      listOfNotNull(openMessage?.let { responsesMessageItem(it.id, it.escapedText, "completed") }) +
+        fcDataList.map { fc ->
+          """{"id":"${fc.fcId}","type":"function_call","call_id":"${fc.callId}","name":"${fc.escapedName}","arguments":"${fc.escapedArgs}","status":"completed"}"""
+        }
+      ).joinToString(",")
     append(emitSseEvent("response.completed",
       """{"type":"response.completed","response":{"id":"$respId","object":"response","created_at":$now,"status":"completed","model":"$modelId","output":[$outputItemsJson],"usage":{"input_tokens":$inputTokens,"output_tokens":$outputTokens,"total_tokens":$totalTokens}}}"""))
 

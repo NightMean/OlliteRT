@@ -29,54 +29,6 @@ import org.junit.Test
 
 class PromptBuilderTest {
   @Test
-  fun buildConversationPromptSingleTurnReturnsPlainText() {
-    val prompt =
-      PromptBuilder.buildConversationPrompt(
-        listOf(
-          InputMsg(
-            role = "user",
-            content =
-              listOf(
-                InputContent(type = "input_text", text = "keep me"),
-                InputContent(type = "text", text = "final"),
-              ),
-          ),
-        )
-      )
-
-    assertEquals("keep me final", prompt)
-  }
-
-  @Test
-  fun buildConversationPromptMultiTurnFormatsHistory() {
-    val prompt =
-      PromptBuilder.buildConversationPrompt(
-        listOf(
-          InputMsg(
-            role = "user",
-            content = listOf(InputContent(type = "text", text = "first")),
-          ),
-          InputMsg(
-            role = "assistant",
-            content = listOf(InputContent(type = "text", text = "ignore")),
-          ),
-          InputMsg(
-            role = "user",
-            content =
-              listOf(
-                InputContent(type = "input_text", text = "keep me"),
-                InputContent(type = "text", text = "final"),
-              ),
-          ),
-        )
-      )
-
-    assertEquals("User: first\n\nAssistant: ignore\n\nUser: keep me final", prompt)
-  }
-
-  // ── Image placeholder interleaving ──────────────────────────────────────
-
-  @Test
   fun `buildChatPrompt - single image inserts placeholder before text`() {
     // Vision models expect image-first ordering: image content before the referencing text.
     val msgs = listOf(

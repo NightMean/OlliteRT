@@ -50,8 +50,13 @@ internal class ResponsesHandler(
     } catch (e: SerializationException) {
       return httpBadRequest("Invalid JSON: ${e.message}")
     }
+    val (messages, tools) = try {
+      ResponsesConverter.toChatMessages(req) to ResponsesConverter.toToolSpecs(req.tools)
+    } catch (e: IllegalArgumentException) {
+      return httpBadRequest(e.message ?: "Invalid request")
+    }
     val toolChoiceStr = PromptBuilder.resolveToolChoice(req.tool_choice)
-    if (req.tools.isNullOrEmpty() && toolChoiceStr == "required") {
+    if (tools.isEmpty() && toolChoiceStr == "required") {
       return httpBadRequest("tool_choice required but tools empty")
     }
     val requestedId = BridgeUtils.resolveRequestedModelId(req.model)
@@ -60,33 +65,37 @@ internal class ResponsesHandler(
       is ModelLifecycle.ModelSelection.Error -> return sel.toHttpResponse()
     }
     // Build prompt with progressive compaction if context window is exceeded
-    if (req.messages != null && !req.input.isNullOrEmpty()) {
+    if (req.messages != null && req.input != null) {
       logEvent("request_warning id=$requestId endpoint=/v1/responses detail=input_ignored_when_messages_present")
     }
     val truncateHistoryResp = prefs.autoTruncateHistory
     val trimPromptsResp = prefs.autoTrimPrompts
     val maxContextResp = model.maxContextTokens
-    val compactionResultResp = PromptCompactor.compactConversationPrompt(
-      messages = req.messages ?: req.input,
+    val hasTools = tools.isNotEmpty() && toolChoiceStr != "none"
+    val useSchemaInjectionResp = hasTools && prefs.schemaInjectionToolCalling
+    val images = if (model.llmSupportImage) modelLifecycle.decodeImageDataUris(messages) else emptyList()
+    val compactionResultResp = PromptCompactor.compactChatPrompt(
+      messages = messages,
+      // With schema injection the runtime puts the tools into the prompt.
+      tools = if (hasTools && !useSchemaInjectionResp) tools else null,
+      toolChoice = toolChoiceStr,
       chatTemplate = null,
       maxContext = maxContextResp,
       truncateHistory = truncateHistoryResp,
       trimPrompts = trimPromptsResp,
+      interleaveImagePlaceholders = images.isNotEmpty(),
     )
     logCompactionResult(compactionResultResp, requestId, "/v1/responses", logId, maxContextResp, logEvent, compactionLogUpdater(logId))
     val prompt = compactionResultResp.prompt
     // Store context utilization data in the log entry for per-request display
     recordContextUtilization(logId, prompt, maxContextResp)
-    logEvent("request_start id=$requestId endpoint=/v1/responses bodyLength=${body.length} promptChars=${prompt.length} model=$requestedId resolved=${model.name}")
+    logEvent("request_start id=$requestId endpoint=/v1/responses bodyLength=${body.length} promptChars=${prompt.length} images=${images.size} model=$requestedId resolved=${model.name}")
 
-    if (prompt.isBlank()) {
+    if (prompt.isBlank() && images.isEmpty()) {
       logEvent("request_empty id=$requestId endpoint=/v1/responses")
       return emptyResponse(model.name, stream = req.stream == true, logId = logId)
     }
 
-    val tools = req.tools.orEmpty()
-    val hasTools = tools.isNotEmpty() && toolChoiceStr != "none"
-    val useSchemaInjectionResp = hasTools && prefs.schemaInjectionToolCalling
     val schemaInjectionProvidersResp = if (useSchemaInjectionResp) SchemaInjectionBridge.toolSpecsToProviders(tools) else emptyList()
 
     val sampler = resolveSamplerOverrides(model, prefs, req.temperature, req.top_p, req.top_k, req.max_output_tokens, req.seed, logId)
@@ -100,6 +109,7 @@ internal class ResponsesHandler(
         requestId = requestId,
         endpoint = "/v1/responses",
         timeoutSeconds = ServerPrefs.getTimeoutResponses(context),
+        images = images,
         logId = logId,
         configSnapshot = sampler,
         json = json,
@@ -116,6 +126,7 @@ internal class ResponsesHandler(
         requestId = requestId,
         endpoint = "/v1/responses",
         timeoutSeconds = ServerPrefs.getTimeoutResponses(context),
+        images = images,
         logId = logId,
         configSnapshot = sampler,
         prefs = prefs,

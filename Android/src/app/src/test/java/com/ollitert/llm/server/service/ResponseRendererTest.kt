@@ -144,7 +144,8 @@ class ResponseRendererTest {
 
   @Test
   fun streamingHeaderContainsOpeningEvents() {
-    val header = ResponseRenderer.buildStreamingHeader("my-model", "resp-1", "msg-1", 1000L)
+    val header = ResponseRenderer.buildResponsesStreamStart("my-model", "resp-1", 1000L) +
+      ResponseRenderer.buildResponsesMessageStart("msg-1")
     assertTrue(header.contains("event: response.created"))
     assertTrue(header.contains("event: response.in_progress"))
     assertTrue(header.contains("event: response.output_item.added"))
@@ -156,7 +157,7 @@ class ResponseRendererTest {
 
   @Test
   fun streamingHeaderDoesNotContainDeltaOrDone() {
-    val header = ResponseRenderer.buildStreamingHeader("m", "r", "g", 1000L)
+    val header = ResponseRenderer.buildResponsesStreamStart("m", "r", 1000L) + ResponseRenderer.buildResponsesMessageStart("g")
     assertTrue(!header.contains("output_text.delta"))
     assertTrue(!header.contains("response.completed"))
     assertTrue(!header.contains("[DONE]"))

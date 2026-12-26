@@ -204,12 +204,13 @@ Without `stream_options` (the default), no usage chunk is emitted — the stream
 
 ## Responses API — `POST /v1/responses`
 
-Alternative API format. Accepts either `messages` (array) or `input` (string) field.
+Alternative API format. Each request must contain the complete conversation, because the server does not store responses: `previous_response_id` is ignored.
 
 | Parameter | Type | Required | Description |
 |:----------|:-----|:--------:|:------------|
 | `model` | string | Yes | Model name |
-| `input` | string or array | Yes | Input text or messages array |
+| `input` | string or array | Yes | Input text, or an array of messages, `function_call`, and `function_call_output` items. Message content can contain `input_text` and `input_image` parts. `messages` is accepted as another name |
+| `instructions` | string | No | System instruction |
 | `stream` | boolean | No | Enable SSE streaming |
 | `tools` | array | No | Tool definitions |
 | `tool_choice` | string or object | No | Tool selection strategy (`auto`, `none`, or specific tool) |

@@ -39,25 +39,40 @@ internal class ResponsesApiFormat(
   override val bufferAllTokens = tools != null && !hasSchemaInjection
   override val stopSequences: List<String>? = null
 
+  private var started = false
+  private var messageOpen = false
+
   override suspend fun emitHeader(writer: SseWriter) {
-    writer.emit(ResponseRenderer.buildStreamingHeader(modelName, respId, msgId, now))
+    if (started) return
+    writer.emit(ResponseRenderer.buildResponsesStreamStart(modelName, respId, now))
+    started = true
   }
+
+  /** The message is opened with its first text, because an answer can have only tool calls. */
+  private suspend fun openMessage(writer: SseWriter) {
+    emitHeader(writer)
+    if (messageOpen) return
+    writer.emit(ResponseRenderer.buildResponsesMessageStart(msgId))
+    messageOpen = true
+  }
+
   override suspend fun emitThinkingDelta(writer: SseWriter, text: String) {
+    openMessage(writer)
     val esc = BridgeUtils.escapeSseText(text)
     writer.emit(ResponseRenderer.buildTextDeltaSseEvent(msgId, esc))
   }
   override suspend fun emitContentDelta(writer: SseWriter, text: String) {
+    openMessage(writer)
     val esc = BridgeUtils.escapeSseText(text)
     writer.emit(ResponseRenderer.buildTextDeltaSseEvent(msgId, esc))
   }
   override suspend fun emitThinkingClose(writer: SseWriter) {
+    openMessage(writer)
     val esc = BridgeUtils.escapeSseText("</think>")
     writer.emit(ResponseRenderer.buildTextDeltaSseEvent(msgId, esc))
   }
   override suspend fun emitCancellation(writer: SseWriter, headerWritten: Boolean) {
-    if (!headerWritten) {
-      writer.emit(ResponseRenderer.buildStreamingHeader(modelName, respId, msgId, now))
-    }
+    openMessage(writer)
     writer.emit(ResponseRenderer.buildStreamingFooter(modelName, respId, msgId, now, ""))
     writer.finish()
   }
@@ -80,13 +95,15 @@ internal class ResponsesApiFormat(
       if (tools != null) ToolCallParser.parseAll(fullText, tools) else emptyList()
     }
 
+    val combinedText = buildCombinedText(fullText, fullThinking)
     if (parsedToolCalls.isNotEmpty()) {
       writer.emit(ResponseRenderer.buildResponsesStreamToolCallEvents(
-        respId, modelName, now, parsedToolCalls, promptTokens, completionTokens))
+        respId, modelName, now, parsedToolCalls, promptTokens, completionTokens,
+        started = started,
+        openMessage = if (messageOpen) ResponseRenderer.OpenMessage(msgId, BridgeUtils.escapeSseText(combinedText)) else null))
     } else {
-      val combinedText = buildCombinedText(fullText, fullThinking)
+      openMessage(writer)
       if (bufferAllTokens) {
-        writer.emit(ResponseRenderer.buildStreamingHeader(modelName, respId, msgId, now))
         if (fullThinking.isNotEmpty()) {
           val thinkEsc = BridgeUtils.escapeSseText("<think>$fullThinking</think>")
           writer.emit(ResponseRenderer.buildTextDeltaSseEvent(msgId, thinkEsc))
