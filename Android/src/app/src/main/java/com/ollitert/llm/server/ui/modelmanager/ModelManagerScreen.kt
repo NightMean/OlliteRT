@@ -185,9 +185,10 @@ fun ModelManagerScreen(
     }
   }
 
-  // Reset to ALL if the Imported filter is active but all imported models have been deleted
-  LaunchedEffect(importedModels.size) {
-    if (activeFilter == ModelFilter.IMPORTED && importedModels.isEmpty()) {
+  // Reset to ALL if the Imported filter is active but all imported models have been deleted.
+  // During the load the list is also empty, for example after Android ended the process.
+  LaunchedEffect(importedModels.size, uiState.loadingModelAllowlist) {
+    if (activeFilter == ModelFilter.IMPORTED && importedModels.isEmpty() && !uiState.loadingModelAllowlist) {
       activeFilter = ModelFilter.ALL
     }
   }
