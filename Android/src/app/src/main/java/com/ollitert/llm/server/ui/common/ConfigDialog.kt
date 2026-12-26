@@ -252,7 +252,8 @@ fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String,
         onValueChange = {
           textFieldDisplayValue = it
 
-          it.toFloatOrNull()?.let { floatValue ->
+          // Many languages use a comma as the decimal separator.
+          it.replace(',', '.').toFloatOrNull()?.let { floatValue ->
             val clamped = if (config.allowAboveMax) {
               maxOf(floatValue, config.sliderMin)
             } else {

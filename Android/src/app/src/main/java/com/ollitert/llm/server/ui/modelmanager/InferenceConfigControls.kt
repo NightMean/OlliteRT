@@ -109,6 +109,8 @@ internal fun ParameterInputBox(
   val focusManager = LocalFocusManager.current
   var textValue by remember { mutableStateOf(value) }
   var isFocused by remember { mutableStateOf(false) }
+  // An empty field is not a number, so it stands for the value from before the edit.
+  var valueBeforeEdit by remember { mutableStateOf(value) }
   if (!isFocused && textValue != value) {
     textValue = value
   }
@@ -214,11 +216,11 @@ internal fun ParameterInputBox(
           }
           textValue = allowed
           if (isFloat) {
-            allowed.toFloatOrNull()?.let { parsed ->
+            (allowed.toFloatOrNull() ?: valueBeforeEdit.toFloatOrNull())?.let { parsed ->
               if (parsed <= max) onValueChange(parsed)
             }
           } else {
-            allowed.toLongOrNull()?.let { parsed ->
+            (allowed.toLongOrNull() ?: valueBeforeEdit.toLongOrNull())?.let { parsed ->
               if (parsed <= max.toLong()) onValueChange(parsed.toInt())
             }
           }
@@ -245,6 +247,7 @@ internal fun ParameterInputBox(
           .weight(1f)
           .focusRequester(focusRequester)
           .onFocusChanged { state ->
+            if (state.isFocused && !isFocused) valueBeforeEdit = value
             isFocused = state.isFocused
             if (!state.isFocused) commitValue()
           },
