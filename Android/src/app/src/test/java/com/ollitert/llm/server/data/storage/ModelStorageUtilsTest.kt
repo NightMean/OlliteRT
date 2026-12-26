@@ -95,4 +95,22 @@ class ModelStorageUtilsTest {
     cleanupStaleImportTmpFiles(tempDir)
     cleanupStaleImportTmpFiles(tempDir)
   }
+
+  @Test
+  fun `cleanupStaleImportTmpFiles - deletes only caches without their model file`() {
+    val importsDir = File(tempDir, IMPORTS_DIR).also { it.mkdirs() }
+    val model = File(importsDir, "model.litertlm").also {
+      it.writeText("data")
+      it.setLastModified(1_798_262_849_000)
+    }
+    val model2 = File(importsDir, "model.litertlm_1_2.litertlm").also { it.writeText("data") }
+    val used = File(importsDir, "model.litertlm_1798262849_4.xnnpack_cache").also { it.writeText("cache") }
+    val replaced = File(importsDir, "model.litertlm_1700000000_4.xnnpack_cache").also { it.writeText("cache") }
+    val deleted = File(importsDir, "gone.litertlm_1798262849_4.xnnpack_cache").also { it.writeText("cache") }
+
+    cleanupStaleImportTmpFiles(tempDir)
+
+    assertTrue(model.exists() && model2.exists() && used.exists())
+    assertFalse(replaced.exists() || deleted.exists())
+  }
 }

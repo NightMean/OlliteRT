@@ -35,14 +35,33 @@ internal fun File.deleteModelDirectory(
   return !target.exists() || (deleteDirectory(target) && !target.exists())
 }
 
+/** `<model file>_<modified, seconds>_<size>`, then a suffix of the runtime. */
+private val RUNTIME_CACHE_NAME = Regex("""(.+\.litertlm)_(\d+)_(\d+)\D.*""")
+
 /**
- * Deletes stale .tmp files left by interrupted or crashed model imports to reclaim storage.
+ * The runtime writes caches next to an imported model, up to the size of the model. Deletes the
+ * ones whose model was deleted, renamed or replaced: the runtime never uses or deletes them.
+ */
+internal fun deleteOrphanedCaches(importsDir: File) {
+  importsDir.listFiles()?.forEach { file ->
+    val (modelName, modified, size) = RUNTIME_CACHE_NAME.matchEntire(file.name)?.destructured ?: return@forEach
+    if (file.name.endsWith(".litertlm")) return@forEach
+    val model = File(importsDir, modelName)
+    if (model.length().toString() == size && (model.lastModified() / 1000).toString() == modified) return@forEach
+    Log.i(TAG, "Deleting orphaned model cache: ${file.name} (${file.length().bytesToMb()}MB)")
+    if (!file.delete()) Log.w(TAG, "Failed to delete orphaned model cache: ${file.name}")
+  }
+}
+
+/**
+ * Deletes orphaned caches and stale .tmp files left by interrupted or crashed model imports to reclaim storage.
  * Safe to call on every app start — no-ops if the imports directory doesn't exist.
  */
 fun cleanupStaleImportTmpFiles(externalFilesDir: File?) {
   try {
     val importsDir = File(externalFilesDir ?: return, IMPORTS_DIR)
     if (!importsDir.exists()) return
+    deleteOrphanedCaches(importsDir)
     val tmpFiles = importsDir.listFiles { _, name -> name.endsWith(".tmp") } ?: return
     for (file in tmpFiles) {
       Log.i(TAG, "Cleaning up stale import temp file: ${file.name} (${file.length().bytesToMb()}MB)")

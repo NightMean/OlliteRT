@@ -16,6 +16,7 @@
 package com.ollitert.llm.server.data.repository
 
 import androidx.datastore.core.DataStore
+import com.ollitert.llm.server.data.storage.deleteOrphanedCaches
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.PendingImportedRename
 import com.ollitert.llm.server.proto.Settings
@@ -89,10 +90,12 @@ internal class DataStoreImportedRenameStorage(
   override suspend fun deleteFile(name: String) {
     require(name.isNotBlank() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\'))
     Files.deleteIfExists(path(name))
+    importsDirectory()?.let(::deleteOrphanedCaches)
   }
 
   override suspend fun moveFile(oldName: String, newName: String): Boolean {
     Files.move(path(oldName), path(newName))
+    importsDirectory()?.let(::deleteOrphanedCaches)
     return true
   }
 
