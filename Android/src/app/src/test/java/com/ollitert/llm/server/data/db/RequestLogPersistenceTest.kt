@@ -96,7 +96,6 @@ class RequestLogPersistenceTest {
     }
 
     override fun onEntriesCleared() {
-      if (!enabled) return
       runBlocking { dao.deleteAll() }
     }
 
@@ -190,12 +189,12 @@ class RequestLogPersistenceTest {
   }
 
   @Test
-  fun disabledPersistenceDoesNotClearDb() {
+  fun disabledPersistenceStillClearsDb() {
     // Pre-populate DB
     runBlocking { fakeDao.upsert(RequestLogEntity.fromEntry(entry("existing"))) }
     persistence.enabled = false
     RequestLogStore.clear()
-    assertEquals("should not clear DB when disabled", 1, fakeDao.rows.size)
+    assertEquals("saved rows must not survive a clear", 0, fakeDao.rows.size)
   }
 
   // --- Clear ---

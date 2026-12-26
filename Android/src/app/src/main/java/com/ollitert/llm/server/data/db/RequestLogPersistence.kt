@@ -51,7 +51,8 @@ import com.ollitert.llm.server.data.prefs.isLogPersistenceEnabled
  * (create + complete/cancel) — streaming partialText updates are skipped, resulting in
  * exactly 2 DB writes per request.
  *
- * When persistence is disabled (default), no DB operations occur. The callback is still
+ * When persistence is disabled (default), nothing is written. Clearing still deletes the rows
+ * that were saved earlier. The callback is still
  * registered so that enabling persistence mid-session works immediately.
  */
 @Singleton
@@ -113,7 +114,7 @@ class RequestLogPersistence @Inject constructor(
   }
 
   override fun onEntriesCleared() {
-    if (!isEnabled) return
+    // Also while saving is off: rows from before would come back when it is turned on again.
     databaseWriter.enqueue("clear persisted entries") {
       deleteAll()
     }
