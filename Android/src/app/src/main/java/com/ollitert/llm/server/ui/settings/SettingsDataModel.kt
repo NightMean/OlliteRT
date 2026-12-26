@@ -24,6 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.ollitert.llm.server.data.repository.PreferencesRepository
 
+/** Value of a number field without text. No setting accepts it, so Save refuses it. */
+internal const val EMPTY_NUMBER = -1
+
 /**
  * Reactive state holder for a single setting. Tracks both the persisted (saved)
  * value and the current (editable) value, enabling change detection, revert,

@@ -28,6 +28,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
+
+private fun maxEntriesFromText(text: String): Int = text.toIntOrNull() ?: EMPTY_NUMBER
+
+private fun maxEntriesToText(value: Int): String = if (value == EMPTY_NUMBER) "" else value.toString()
 
 @Composable
 internal fun LogPersistenceCard(vm: SettingsViewModel) {
@@ -59,14 +64,18 @@ internal fun LogPersistenceCard(vm: SettingsViewModel) {
 
     SettingDivider(verticalPadding = 8)
 
-    var maxEntriesText by remember { mutableStateOf(vm.logMaxEntriesEntry.current.toString()) }
+    val maxEntries = vm.logMaxEntriesEntry.current
+    var maxEntriesText by remember { mutableStateOf(maxEntriesToText(maxEntries)) }
+    LaunchedEffect(maxEntries) {
+      if (maxEntriesFromText(maxEntriesText) != maxEntries) maxEntriesText = maxEntriesToText(maxEntries)
+    }
     NumericInputRow(
       label = stringResource(R.string.settings_max_log_entries_label),
       description = stringResource(R.string.settings_max_log_entries_desc),
       value = maxEntriesText,
       onValueChange = { text ->
         maxEntriesText = text
-        text.toIntOrNull()?.let { vm.logMaxEntriesEntry.update(it) }
+        vm.logMaxEntriesEntry.update(maxEntriesFromText(text))
         vm.clearError(LOG_MAX_ENTRIES.key)
       },
       searchQuery = vm.searchQuery,

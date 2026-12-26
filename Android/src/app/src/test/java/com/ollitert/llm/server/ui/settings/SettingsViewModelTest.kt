@@ -467,6 +467,20 @@ class SettingsViewModelTest {
     assertTrue(result is SettingsViewModel.SaveResult.Success)
   }
 
+  @Test
+  fun emptyMaxEntriesFieldNeverChangesTheStoredLimit() {
+    every { RequestLogStore.entries } returns mockk { every { value } returns List(100) { mockk() } }
+    val stored = fakePreferences.getLogMaxEntries()
+    vm.logPersistenceEnabledEntry.update(true)
+    vm.logMaxEntriesEntry.update(EMPTY_NUMBER)
+    assertTrue(vm.trySave(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.ValidationError)
+    assertTrue(vm.hasError("log_max_entries"))
+
+    vm.logPersistenceEnabledEntry.update(false)
+    assertTrue(vm.trySave(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.Success)
+    assertEquals(stored, fakePreferences.getLogMaxEntries())
+  }
+
   // --- Reset ---
 
   @Test

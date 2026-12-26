@@ -333,6 +333,8 @@ class SettingsViewModel @Inject constructor(
 
   /** Wrapper that warns if saving would trim existing logs. */
   fun trySave(serverStatus: ServerStatus): SaveResult {
+    // Check first: a number that is not valid must not lead to a question about removed logs.
+    validateAll()?.let { return it }
     val currentCount = RequestLogStore.entries.value.size
     if (logRetention.wouldTrimLogs(logMaxEntriesEntry.current, logMaxEntriesEntry.isChanged)) {
       return SaveResult.NeedsTrimConfirmation(currentCount, logMaxEntriesEntry.current)
@@ -343,14 +345,7 @@ class SettingsViewModel @Inject constructor(
   /** Validates and persists all settings. Returns a result for the UI to act on. */
   fun save(serverStatus: ServerStatus): SaveResult {
     // ── Validation ──
-    validationErrors.clear()
-    for (def in allSettingDefs) {
-      val entry = entryByKey[def.key] ?: continue
-      validateSetting(def, entry)?.let { validationErrors[def.key] = it }
-    }
-    if (validationErrors.isNotEmpty()) {
-      return SaveResult.ValidationError(validationErrors.values.first())
-    }
+    validateAll()?.let { return it }
 
     val port = portText.toIntOrNull() ?: return SaveResult.ValidationError(context.getString(R.string.validation_invalid_port))
     val network = networkPolicy.buildConfig(
@@ -619,6 +614,20 @@ class SettingsViewModel @Inject constructor(
   }
 
   // ─── Validation ──────────────────────────────────────────────────────────
+
+  /** Validates all settings and marks the ones with an error. Returns the first error, or null. */
+  private fun validateAll(): SaveResult.ValidationError? {
+    // A disabled setting is not validated, so a field that was emptied before gets its stored number back.
+    if (logMaxEntriesEntry.current == EMPTY_NUMBER && !isSettingEnabled("log_max_entries")) {
+      logMaxEntriesEntry.update(logMaxEntriesEntry.saved)
+    }
+    validationErrors.clear()
+    for (def in allSettingDefs) {
+      val entry = entryByKey[def.key] ?: continue
+      validateSetting(def, entry)?.let { validationErrors[def.key] = it }
+    }
+    return validationErrors.values.firstOrNull()?.let { SaveResult.ValidationError(it) }
+  }
 
   /** Validates a single setting against its definition's constraints. Returns an error message or null. */
   @Suppress("UNCHECKED_CAST")
