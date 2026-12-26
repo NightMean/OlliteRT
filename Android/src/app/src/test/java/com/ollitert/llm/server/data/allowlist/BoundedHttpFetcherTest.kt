@@ -192,6 +192,25 @@ class BoundedHttpFetcherTest {
     assertEquals(2, callCount)
   }
 
+  @Test
+  fun `fetchBoundedResult - relative redirect stays on the same host`() {
+    val target: HttpURLConnection = mockk(relaxed = true)
+    val opened = mutableListOf<String>()
+    every { mockConnection.responseCode } returns 307
+    every { mockConnection.getHeaderField("Location") } returns "/api/list.json?rev=1"
+    every { target.responseCode } returns 200
+    every { target.getHeaderField("Content-Length") } returns null
+    every { target.inputStream } returns ByteArrayInputStream("list".toByteArray())
+
+    val result = fetchBoundedResult("https://example.com/resolve/main/list.json", "TestAgent") { url ->
+      opened += url
+      if (opened.size == 1) mockConnection else target
+    }
+
+    assertEquals(FetchResult.Success("list"), result)
+    assertEquals("https://example.com/api/list.json?rev=1", opened.last())
+  }
+
   // ── Size limits ────────────────────────────────────────────────────────
 
   @Test

@@ -23,6 +23,7 @@ import android.util.Log
 import java.io.IOException
 import java.io.Reader
 import java.net.HttpURLConnection
+import java.net.MalformedURLException
 import java.net.URL
 
 private const val TAG = "OlliteRT.HttpFetcher"
@@ -92,15 +93,16 @@ fun fetchBoundedResult(
         Log.w(TAG, "Redirect with no Location header")
         return FetchResult.NetworkError("Redirect with no Location header")
       }
-      val isHttps = url.startsWith("https://")
-      val redirectIsHttp = location.startsWith("http://")
-      if (isHttps && redirectIsHttp) {
+      // The target can be relative. Hugging Face answers so for small files, such as a model list.
+      val current = URL(url)
+      val target = try { URL(current, location) } catch (_: MalformedURLException) { null }
+      if (current.protocol == "https" && target?.protocol == "http") {
         Log.w(TAG, "Rejecting HTTPS→HTTP redirect downgrade: $location")
         return FetchResult.NetworkError("Redirect from HTTPS to HTTP is not allowed")
       }
-      if (location.startsWith("https://") || location.startsWith("http://")) {
+      if (target?.protocol == "https" || target?.protocol == "http") {
         connection.disconnect()
-        return fetchBoundedResult(location, userAgent, redirectCount + 1, openConnection)
+        return fetchBoundedResult(target.toString(), userAgent, redirectCount + 1, openConnection)
       }
       Log.w(TAG, "Rejecting redirect to unsupported protocol: $location")
       return FetchResult.NetworkError("Redirect to unsupported protocol")
