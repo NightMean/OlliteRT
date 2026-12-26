@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.common
 
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import com.ollitert.llm.server.data.prefs.DEFAULT_PORT
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +43,8 @@ sealed interface ServerLifecycleState {
     val bindAddress: String,
     val isLoopbackOnly: Boolean,
     val startedAtMs: Long,
+    /** The start on the clock that a change of the date or time does not affect. */
+    val startedAtElapsedMs: Long,
     val isInferring: Boolean = false,
     val isIdleUnloaded: Boolean = false,
   ) : ServerLifecycleState
@@ -77,6 +80,7 @@ sealed interface ServerLifecycleEvent {
     val bindAddress: String?,
     val isLoopbackOnly: Boolean,
     val timestampMs: Long = System.currentTimeMillis(),
+    val elapsedMs: Long = SystemClock.elapsedRealtime(),
   ) : ServerLifecycleEvent
 
   data object InferenceStarted : ServerLifecycleEvent
@@ -122,6 +126,7 @@ object ServerLifecycleReducer {
               bindAddress = event.bindAddress ?: "localhost",
               isLoopbackOnly = event.isLoopbackOnly,
               startedAtMs = event.timestampMs,
+              startedAtElapsedMs = event.elapsedMs,
               isInferring = false,
               isIdleUnloaded = false,
             )
@@ -139,6 +144,7 @@ object ServerLifecycleReducer {
               bindAddress = event.bindAddress ?: "localhost",
               isLoopbackOnly = event.isLoopbackOnly,
               startedAtMs = event.timestampMs,
+              startedAtElapsedMs = event.elapsedMs,
               isInferring = false,
               isIdleUnloaded = false,
             )

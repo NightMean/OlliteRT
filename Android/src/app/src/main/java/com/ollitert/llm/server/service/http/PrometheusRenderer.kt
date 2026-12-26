@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service.http
 
+import android.os.SystemClock
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
@@ -41,12 +42,12 @@ object PrometheusRenderer {
   /**
    * Build the full `/metrics` response body from current [ServerMetrics] state.
    *
-   * @param nowMs current wall-clock time in epoch millis (injectable for testing)
+   * @param nowElapsedMs current [SystemClock.elapsedRealtime] (injectable for testing)
    */
-  fun render(nowMs: Long = System.currentTimeMillis()): String = buildString {
+  fun render(nowElapsedMs: Long = SystemClock.elapsedRealtime()): String = buildString {
     val m = ServerMetrics
-    val uptimeSeconds = if (m.startedAtMs.value > 0L)
-      (nowMs - m.startedAtMs.value) / 1000.0 else 0.0
+    val uptimeSeconds = if (m.startedAtElapsedMs.value > 0L)
+      (nowElapsedMs - m.startedAtElapsedMs.value) / 1000.0 else 0.0
 
     // ── Counters (cumulative, monotonically increasing) ──────────────────
 

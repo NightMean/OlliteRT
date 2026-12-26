@@ -39,7 +39,7 @@ interface ServerStateRepository {
   val port: StateFlow<Int>
   val bindAddress: StateFlow<String?>
   val isLoopbackOnly: StateFlow<Boolean>
-  val startedAtMs: StateFlow<Long>
+  val startedAtElapsedMs: StateFlow<Long>
   val requestCount: StateFlow<Long>
   val tokensGenerated: StateFlow<Long>
   val tokensIn: StateFlow<Long>
@@ -97,7 +97,7 @@ class DefaultServerStateRepository @Inject constructor() : ServerStateRepository
   override val port: StateFlow<Int> get() = ServerMetrics.port
   override val bindAddress: StateFlow<String?> get() = ServerMetrics.bindAddress
   override val isLoopbackOnly: StateFlow<Boolean> get() = ServerMetrics.isLoopbackOnly
-  override val startedAtMs: StateFlow<Long> get() = ServerMetrics.startedAtMs
+  override val startedAtElapsedMs: StateFlow<Long> get() = ServerMetrics.startedAtElapsedMs
   override val requestCount: StateFlow<Long> get() = ServerMetrics.requestCount
   override val tokensGenerated: StateFlow<Long> get() = ServerMetrics.tokensGenerated
   override val tokensIn: StateFlow<Long> get() = ServerMetrics.tokensIn

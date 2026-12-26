@@ -21,6 +21,7 @@ import android.content.Intent
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -59,7 +60,7 @@ internal data class FloatingMonitorSnapshot(
   val decodeSpeed: Double = 0.0,
   val ttfbMs: Long = 0L,
   val errorCount: Long = 0L,
-  val startedAtMs: Long = 0L,
+  val startedAtElapsedMs: Long = 0L,
   val inferenceSettings: FloatingInferenceSettings = FloatingInferenceSettings(),
 )
 
@@ -89,7 +90,7 @@ class FloatingMonitorController @Inject constructor(
     observe(ServerMetrics.lastDecodeSpeed) { snapshot = snapshot.copy(decodeSpeed = it) }
     observe(ServerMetrics.lastTtfbMs) { snapshot = snapshot.copy(ttfbMs = it) }
     observe(ServerMetrics.errorCount) { snapshot = snapshot.copy(errorCount = it) }
-    observe(ServerMetrics.startedAtMs) { snapshot = snapshot.copy(startedAtMs = it) }
+    observe(ServerMetrics.startedAtElapsedMs) { snapshot = snapshot.copy(startedAtElapsedMs = it) }
     observe(ServerMetrics.inferenceSettings) { snapshot = snapshot.copy(inferenceSettings = it) }
     observe(lifecycleProvider.appInForeground) { reconcile() }
     reconcile()
@@ -140,7 +141,7 @@ class FloatingMonitorController @Inject constructor(
       uptimeTicker = scope.launch {
         while (true) {
           delay(1_000L)
-          monitorView?.render(snapshot, System.currentTimeMillis())
+          monitorView?.render(snapshot, SystemClock.elapsedRealtime())
         }
       }
     } catch (e: RuntimeException) {
@@ -150,7 +151,7 @@ class FloatingMonitorController @Inject constructor(
   }
 
   private fun render() {
-    monitorView?.render(snapshot, System.currentTimeMillis())
+    monitorView?.render(snapshot, SystemClock.elapsedRealtime())
   }
 
   private fun updateLayout() {

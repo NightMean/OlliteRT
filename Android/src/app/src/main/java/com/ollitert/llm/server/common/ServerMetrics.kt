@@ -75,9 +75,9 @@ object ServerMetrics {
   private val _isLoopbackOnly = sessionFlow(false)
   val isLoopbackOnly: StateFlow<Boolean> = _isLoopbackOnly.asStateFlow()
 
-  /** Epoch millis when the server entered RUNNING state, or 0 if stopped. */
-  private val _startedAtMs = sessionFlow(0L)
-  val startedAtMs: StateFlow<Long> = _startedAtMs.asStateFlow()
+  /** [android.os.SystemClock.elapsedRealtime] when the server entered RUNNING state, or 0 if stopped. */
+  private val _startedAtElapsedMs = sessionFlow(0L)
+  val startedAtElapsedMs: StateFlow<Long> = _startedAtElapsedMs.asStateFlow()
 
   private val _requestCount = sessionAtomic()
   private val _requestCountFlow = sessionFlow(0L)
@@ -304,7 +304,7 @@ object ServerMetrics {
         _activeModelName.value = state.modelName
         _bindAddress.value = state.bindAddress
         _isLoopbackOnly.value = state.isLoopbackOnly
-        _startedAtMs.value = state.startedAtMs
+        _startedAtElapsedMs.value = state.startedAtElapsedMs
         _modelCreatedAtEpoch.value = state.startedAtMs / 1000
         _loadingStartedAtMs.value = 0L
         _lastError.value = null
@@ -312,7 +312,7 @@ object ServerMetrics {
         _modelLoadPhase.value = ModelLoadPhase.STARTING
       }
       is ServerLifecycleState.Error -> {
-        _startedAtMs.value = 0L
+        _startedAtElapsedMs.value = 0L
         _loadingStartedAtMs.value = 0L
         _activeModelName.value = state.modelName
         _lastError.value = state.message

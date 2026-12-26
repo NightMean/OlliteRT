@@ -23,6 +23,7 @@ import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.data.model.Model
@@ -76,8 +77,8 @@ private data class ServerStatusSnapshot(
 private fun serverStatusSnapshot(activeModel: Model?, idleUnloadedModelName: String?): ServerStatusSnapshot {
   val status = ServerMetrics.status.value
   val isIdle = ServerMetrics.isIdleUnloaded.value
-  val uptimeSeconds = if (ServerMetrics.startedAtMs.value > 0L)
-    (System.currentTimeMillis() - ServerMetrics.startedAtMs.value) / 1000 else null
+  val uptimeSeconds = if (ServerMetrics.startedAtElapsedMs.value > 0L)
+    (SystemClock.elapsedRealtime() - ServerMetrics.startedAtElapsedMs.value) / 1000 else null
   val modelName = activeModel?.name ?: idleUnloadedModelName
   return ServerStatusSnapshot(status, isIdle, uptimeSeconds, modelName)
 }

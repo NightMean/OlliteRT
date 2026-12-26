@@ -71,7 +71,7 @@ internal class FloatingMonitorView(
   private val overlayViewTreeOwner = OverlayViewTreeOwner()
   private var snapshot = FloatingMonitorSnapshot()
   private var headerSnapshot by mutableStateOf(snapshot)
-  private var nowMs = 0L
+  private var nowElapsedMs = 0L
   private var expanded = false
   private var downRawX = 0f
   private var downRawY = 0f
@@ -102,10 +102,10 @@ internal class FloatingMonitorView(
 
   override val lifecycle: Lifecycle get() = overlayViewTreeOwner.lifecycle
 
-  fun render(snapshot: FloatingMonitorSnapshot, nowMs: Long) {
+  fun render(snapshot: FloatingMonitorSnapshot, nowElapsedMs: Long) {
     this.snapshot = snapshot
     headerSnapshot = snapshot
-    this.nowMs = nowMs
+    this.nowElapsedMs = nowElapsedMs
     invalidate()
   }
 
@@ -160,7 +160,7 @@ internal class FloatingMonitorView(
       top.toFloat(),
       cellWidth,
       cellHeight,
-      formatCompactUptime(snapshot.startedAtMs, nowMs),
+      formatCompactUptime(snapshot.startedAtElapsedMs, nowElapsedMs),
       "UPTIME",
     )
     val errorWidth = dp(70).toFloat()

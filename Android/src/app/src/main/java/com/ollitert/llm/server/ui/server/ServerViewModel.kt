@@ -55,7 +55,7 @@ class ServerViewModel @Inject constructor(
   val port = serverStateRepository.port
   val bindAddress = serverStateRepository.bindAddress
   val isLoopbackOnly = serverStateRepository.isLoopbackOnly
-  val startedAtMs = serverStateRepository.startedAtMs
+  val startedAtElapsedMs = serverStateRepository.startedAtElapsedMs
   val requestCount = serverStateRepository.requestCount
   val tokensGenerated = serverStateRepository.tokensGenerated
   val tokensIn = serverStateRepository.tokensIn

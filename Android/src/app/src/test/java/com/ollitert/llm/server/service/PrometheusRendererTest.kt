@@ -20,7 +20,11 @@ import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
+import android.os.SystemClock
 import com.ollitert.llm.server.common.ErrorCategory
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -121,11 +125,16 @@ class PrometheusRendererTest {
   }
 
   @Test
-  fun renderComputesUptimeFromStartedAtMs() {
-    ServerMetrics.onServerRunning("127.0.0.1")
-    val startedAt = ServerMetrics.startedAtMs.value
-    // Render with a fake "now" 10 seconds after start
-    val output = PrometheusRenderer.render(nowMs = startedAt + 10_000)
+  fun renderComputesUptimeFromTheClockThatTheUserCannotChange() {
+    mockkStatic(SystemClock::class)
+    val output = try {
+      every { SystemClock.elapsedRealtime() } returns 5_000L
+      ServerMetrics.onServerRunning("127.0.0.1")
+      every { SystemClock.elapsedRealtime() } returns 15_000L
+      PrometheusRenderer.render()
+    } finally {
+      unmockkStatic(SystemClock::class)
+    }
 
     assertTrue("Uptime should be ~10 seconds", output.contains("ollitert_uptime_seconds 10.0000"))
   }

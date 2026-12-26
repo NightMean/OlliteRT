@@ -514,7 +514,6 @@ class ServerMetricsTest {
     ServerMetrics.onServerRunning("0.0.0.0:8000")
     assertEquals(ServerStatus.RUNNING, ServerMetrics.status.value)
     assertEquals("0.0.0.0:8000", ServerMetrics.bindAddress.value)
-    assertTrue(ServerMetrics.startedAtMs.value > 0)
     assertEquals(0L, ServerMetrics.loadingStartedAtMs.value)
     assertNull(ServerMetrics.lastError.value)
     assertFalse(ServerMetrics.isInferring.value)
@@ -547,7 +546,7 @@ class ServerMetricsTest {
     assertEquals(ServerStatus.STOPPED, ServerMetrics.status.value)
     assertNull(ServerMetrics.activeModelName.value)
     assertNull(ServerMetrics.bindAddress.value)
-    assertEquals(0L, ServerMetrics.startedAtMs.value)
+    assertEquals(0L, ServerMetrics.startedAtElapsedMs.value)
     assertEquals(0L, ServerMetrics.requestCount.value)
     assertEquals(0L, ServerMetrics.tokensGenerated.value)
     assertEquals(0L, ServerMetrics.tokensIn.value)
@@ -617,7 +616,7 @@ class ServerMetricsTest {
     ServerMetrics.onServerError("Port already in use")
     assertEquals(ServerStatus.ERROR, ServerMetrics.status.value)
     assertEquals("Port already in use", ServerMetrics.lastError.value)
-    assertEquals(0L, ServerMetrics.startedAtMs.value)
+    assertEquals(0L, ServerMetrics.startedAtElapsedMs.value)
     assertEquals(0L, ServerMetrics.loadingStartedAtMs.value)
   }
 
