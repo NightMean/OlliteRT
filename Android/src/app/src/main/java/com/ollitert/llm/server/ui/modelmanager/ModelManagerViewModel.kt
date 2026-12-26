@@ -818,15 +818,6 @@ internal constructor(
       clearUpdateHints(model)
     }
 
-    if (preferencesRepository.isVerboseDebugEnabled()) {
-      RequestLogStore.addEvent(
-        "Model deleted: ${model.name} (${model.sizeInBytes.humanReadableSize()})",
-        level = LogLevel.DEBUG,
-        modelName = model.name,
-        category = EventCategory.MODEL,
-      )
-    }
-
     markDownloadStatusChanged(model.name)
     _uiState.update { current ->
       val models = if (current.allReposDisabled && !isDiscoveredSource(model.sourceRepositoryId)) {
@@ -840,6 +831,16 @@ internal constructor(
           (model.name to ModelDownloadStatus(ModelDownloadStatusType.NOT_DOWNLOADED)),
       )
     }
+  }
+
+  private fun logModelDeleted(model: Model) {
+    if (!preferencesRepository.isVerboseDebugEnabled()) return
+    RequestLogStore.addEvent(
+      "Model deleted: ${model.name} (${model.sizeInBytes.humanReadableSize()})",
+      level = LogLevel.DEBUG,
+      modelName = model.name,
+      category = EventCategory.MODEL,
+    )
   }
 
   private fun clearUpdateHints(model: Model) {
@@ -886,6 +887,7 @@ internal constructor(
           return@launch
         }
 
+        logModelDeleted(model)
         invalidateDownloadObservation(model.name)
         if (model.imported) {
           allowlistLoadJob?.cancel()
