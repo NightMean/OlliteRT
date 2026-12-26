@@ -103,9 +103,15 @@ internal class FloatingMonitorView(
   override val lifecycle: Lifecycle get() = overlayViewTreeOwner.lifecycle
 
   fun render(snapshot: FloatingMonitorSnapshot, nowElapsedMs: Long) {
+    val previousHeightPx = desiredHeightPx
     this.snapshot = snapshot
     headerSnapshot = snapshot
     this.nowElapsedMs = nowElapsedMs
+    // The number of model details changes with the model.
+    if (desiredHeightPx != previousHeightPx) {
+      requestLayout()
+      onSizeChanged()
+    }
     invalidate()
   }
 
