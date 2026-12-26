@@ -40,6 +40,7 @@ internal fun SettingsDialogs(
   onRestartServer: () -> Unit,
   onStopServer: () -> Unit,
   onNavigateToModels: () -> Unit,
+  onSourcesReset: () -> Unit,
   onBackClick: () -> Unit,
   performSave: () -> Unit,
   forceSave: () -> Unit,
@@ -226,7 +227,7 @@ internal fun SettingsDialogs(
             if (isServerActive) {
               onStopServer()
             }
-            vm.resetToDefaults()
+            vm.resetToDefaults(onSourcesReset)
             val window = (context as? android.app.Activity)?.window
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             Toast.makeText(context, settingsResetText, Toast.LENGTH_SHORT).show()

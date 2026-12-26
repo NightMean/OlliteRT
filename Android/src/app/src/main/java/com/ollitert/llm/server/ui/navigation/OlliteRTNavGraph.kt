@@ -327,6 +327,7 @@ fun OlliteRTNavHost(
             popUpTo<OlliteRTRoute.Settings> { inclusive = true }
           }
         },
+        onSourcesReset = { modelManagerViewModel.loadModelAllowlist() },
         downloadedModelNames = downloadedModelNames,
         onSetTopBarTrailingContent = onSetTopBarTrailingContent,
         onSettingsSaved = {

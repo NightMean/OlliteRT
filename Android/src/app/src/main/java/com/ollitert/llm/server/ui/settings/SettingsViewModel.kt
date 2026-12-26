@@ -56,7 +56,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import com.ollitert.llm.server.service.resetKeepAliveTimer
 import com.ollitert.llm.server.service.updateClientIpAccessPolicy
@@ -534,9 +536,12 @@ class SettingsViewModel @Inject constructor(
     logRetention.clearAllLogs()
   }
 
-  /** Reset all settings to factory defaults using SettingDef metadata. */
+  /**
+   * Reset all settings to factory defaults using SettingDef metadata.
+   * @param onSourcesReset called on a background thread when the custom model sources are gone.
+   */
   @Suppress("UNCHECKED_CAST")
-  fun resetToDefaults() {
+  fun resetToDefaults(onSourcesReset: () -> Unit = {}) {
     preferencesRepository.resetToDefaults()
 
     // Reset each entry to its definition's resetDefault (not fresh-install default)
@@ -574,24 +579,28 @@ class SettingsViewModel @Inject constructor(
     ServerService.updateClientIpAccessPolicy(ClientIpAccessPolicy.ALLOW_ALL)
 
     viewModelScope.launch(ioDispatcher) {
-      try {
-        protoDataStoreRepository.resetRepositories()
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        // The sources stay in place, so their cached lists must stay too.
-        Log.e(TAG, "Failed to reset the model sources", e)
-        return@launch
+      // The screen closes right after a reset, and that must not stop the work halfway.
+      withContext(NonCancellable) {
+        try {
+          protoDataStoreRepository.resetRepositories()
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          // The sources stay in place, so their cached lists must stay too.
+          Log.e(TAG, "Failed to reset the model sources", e)
+          return@withContext
+        }
+        val dir = context.getExternalFilesDir(null)
+        if (dir != null) {
+          // Delete only custom repo caches; keep the built-in official allowlist which ships with the APK.
+          dir.listFiles { _, name ->
+            name.startsWith(MODEL_ALLOWLIST_CACHE_PREFIX) && name.endsWith(".json")
+              && name != MODEL_ALLOWLIST_OFFICIAL_FILENAME
+          }?.forEach { it.delete() }
+        }
+        refreshRepositoryCounts()
+        onSourcesReset()
       }
-      val dir = context.getExternalFilesDir(null)
-      if (dir != null) {
-        // Delete only custom repo caches; keep the built-in official allowlist which ships with the APK.
-        dir.listFiles { _, name ->
-          name.startsWith(MODEL_ALLOWLIST_CACHE_PREFIX) && name.endsWith(".json")
-            && name != MODEL_ALLOWLIST_OFFICIAL_FILENAME
-        }?.forEach { it.delete() }
-      }
-      refreshRepositoryCounts()
     }
   }
 
