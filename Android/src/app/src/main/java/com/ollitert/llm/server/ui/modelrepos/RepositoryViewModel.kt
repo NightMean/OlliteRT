@@ -291,6 +291,7 @@ class RepositoryViewModel @Inject constructor(
         else -> context.getString(R.string.repo_error_http, result.code)
       })
       is FetchResult.NetworkError -> return AddRepoResult.Error(result.message)
+      FetchResult.PublicHttpRefused -> return AddRepoResult.Error(context.getString(R.string.http_only_in_own_network))
     }
 
     val allowlist: ModelAllowlist

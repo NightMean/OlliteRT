@@ -133,7 +133,8 @@ OlliteRT supports custom model sources — JSON-based model lists fetched from a
 
 ### Security Considerations
 
-- **Use HTTPS URLs** — model source data is fetched over whatever protocol the URL specifies. HTTP URLs transmit data in plain text and are vulnerable to man-in-the-middle attacks that could serve a tampered model list
+- **HTTP works only in your own network** — OlliteRT accepts `http://` for model lists and model files only when the address is private (for example `192.168.x.x`, `10.x.x.x`, a Tailscale address, or a name that resolves only to such addresses). Everything else needs `https://`. On HTTP, other devices in the same network can read or change the data, so use it only in a network you trust
+- **Access tokens are never sent over HTTP** — Hugging Face and ModelScope tokens go only to the HTTPS addresses of these sites
 - **Only add sources you trust** — a model source controls which models appear in your model list and where they are downloaded from
 - **Fetching is periodic** — each enabled model source is fetched approximately every 24 hours to check for model updates. Only the HTTP request is sent; no device data, usage metrics, or personal information is included
 - **Per-source isolation** — a failure or timeout fetching one model source does not affect others
@@ -141,6 +142,6 @@ OlliteRT supports custom model sources — JSON-based model lists fetched from a
 ## Model Security
 
 - Models are downloaded from [HuggingFace](https://huggingface.co/litert-community) (for the built-in Official source) or from URLs specified by custom model sources
-- Downloads use HTTPS and are pinned to a specific commit hash, but there is no post-download checksum verification
+- Downloads use HTTPS, except for files that a custom source hosts in your own network over HTTP. Downloads from Hugging Face are pinned to a specific commit hash, but there is no post-download checksum verification
 - Models are stored in the app's private storage directory — not accessible to other apps
 - Imported models from local storage are copied to app-private storage

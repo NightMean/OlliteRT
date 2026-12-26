@@ -25,6 +25,7 @@ import java.io.Reader
 import java.net.HttpURLConnection
 import java.net.MalformedURLException
 import java.net.URL
+import java.net.UnknownHostException
 
 private const val TAG = "OlliteRT.HttpFetcher"
 private const val HTTP_ERROR_PREFIX_CHARS = 4096
@@ -53,6 +54,8 @@ sealed class FetchResult {
   data class Success(val body: String) : FetchResult()
   data class HttpError(val code: Int) : FetchResult()
   data class NetworkError(val message: String) : FetchResult()
+  /** An http:// address outside the user's own network. */
+  data object PublicHttpRefused : FetchResult()
 }
 
 /** Users attach the log to public issues, and a query or user info can hold an access token. */
@@ -80,7 +83,14 @@ fun fetchBoundedResult(
     return FetchResult.NetworkError("Too many redirects")
   }
   val connection = try {
+    requireOwnNetworkForHttp(URL(url))
     openConnection(url)
+  } catch (_: PublicHttpException) {
+    Log.w(TAG, "Rejecting http outside the own network for ${loggableUrl(url)}")
+    return FetchResult.PublicHttpRefused
+  } catch (e: UnknownHostException) {
+    Log.w(TAG, "Unknown host for ${loggableUrl(url)}")
+    return FetchResult.NetworkError(e.message ?: "Unknown host")
   } catch (e: Exception) {
     Log.w(TAG, "Invalid URL (${e.javaClass.simpleName})")
     return FetchResult.NetworkError("Invalid URL")

@@ -73,7 +73,7 @@ Each entry in the `models` array.
 | `badge` | `string` | `null` | Badge key for UI display. Known keys: `best_overall`, `new`, `fastest`. Unknown keys render as title-cased text |
 | `minDeviceMemoryInGb` | `int` | `null` | Minimum device RAM in GB (shows warning dialog if insufficient) |
 | `localModelFilePathOverride` | `string` | `null` | Override path for local testing |
-| `url` | `string` | `null` | Complete direct model file download URL (overrides HuggingFace URL construction); a mirror's homepage is not a download URL |
+| `url` | `string` | `null` | Complete direct model file download URL (overrides HuggingFace URL construction); a mirror's homepage is not a download URL. `http://` is accepted only for addresses in the user's own network |
 | `runtimeType` | `string` | `null` | Runtime type: `litert_lm` or `unknown` |
 | `socToModelFiles` | `object` | `null` | Per-SoC model file overrides (see below) |
 | `pinned` | `boolean` | `null` | Pin model to top of the list |

@@ -202,6 +202,7 @@
   <string name="import_model_list_error_newer_version">This model list requires a newer app version</string>
   <string name="import_model_list_error_invalid_url">Invalid URL</string>
   <string name="http_warning">This URL uses an unencrypted connection. Data may be intercepted on untrusted networks.</string>
+  <string name="http_only_in_own_network">http:// works only in your own network. Use https:// for other addresses.</string>
   <string name="import_model_list_error_fetch">Could not reach this URL</string>
   <string name="import_model_list_error_too_large">File is too large (max %1$s)</string>
   <string name="label_import_from_url">From model list URL (.json)</string>

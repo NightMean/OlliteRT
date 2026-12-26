@@ -44,6 +44,7 @@ import com.ollitert.llm.server.data.allowlist.readErrorPrefix
 import com.ollitert.llm.server.data.allowlist.modelScopeSiteForUrl
 import com.ollitert.llm.server.data.allowlist.ModelScopeSite
 import com.ollitert.llm.server.data.allowlist.ModelScopeRateLimitException
+import com.ollitert.llm.server.data.allowlist.PublicHttpException
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.storage.DOWNLOAD_UNZIP_BUFFER_SIZE
 import com.ollitert.llm.server.data.storage.KEY_MODEL_COMMIT_HASH
@@ -291,7 +292,7 @@ class DownloadWorker @AssistedInject internal constructor(
               isHuggingFaceUrl(file.url) -> openHuggingFaceDownloadConnection(url, outputFileBytes, hfAccess, getToken = {
                 configuredHfTokenOrNull(ServerPrefs.getHfToken(applicationContext))
               })
-              else -> (url.openConnection() as HttpURLConnection).apply { configureDownloadRequest(outputFileBytes) }
+              else -> openDirectDownloadConnection(url, outputFileBytes)
             }
             try {
               Log.d(TAG, "response code: ${connection.responseCode}")
@@ -486,6 +487,7 @@ class DownloadWorker @AssistedInject internal constructor(
               )
               is DownloadFinalizationException ->
                 applicationContext.getString(R.string.download_error_finalize)
+              is PublicHttpException -> applicationContext.getString(R.string.http_only_in_own_network)
               is ModelScopeRateLimitException -> applicationContext.getString(R.string.modelscope_rate_limited)
               is ModelScopeDownloadAccessException -> applicationContext.getString(R.string.modelscope_access_denied)
               is HttpErrorException -> when {

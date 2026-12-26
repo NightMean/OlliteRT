@@ -33,7 +33,7 @@ OlliteRT uses the following outbound connections.
 | **Model downloads** | When you check access or download a file | Repository, revision, file path and, for resumed downloads, a byte range. The provider can redirect the file request to its storage service. A configured token is sent when the request uses the matching provider. | Import models from local storage |
 | **Provider token checks** | When you tap **Test** in Settings → Provider Tokens. OlliteRT also checks a saved Hugging Face token when an authenticated download access check returns HTTP 401. | The provider token, sent to that service's account endpoint | Skip the manual test. Remove the saved Hugging Face token to prevent automatic token checks. |
 | **GitHub update check** | Periodically (configurable) | HTTP request to GitHub Releases API | Disable in Settings → App Updates |
-| **Model source refresh** | Periodically (~24 hours) and on pull-to-refresh | HTTPS request to each enabled model source URL to fetch the model list JSON | Remove the source in Settings → Model Sources |
+| **Model source refresh** | Periodically (~24 hours) and on pull-to-refresh | HTTPS request (HTTP is possible for sources in your own network) to each enabled model source URL to fetch the model list JSON | Remove the source in Settings → Model Sources |
 
 Custom model sources are fetched from URLs you configure. The built-in Official source points to a JSON file hosted on GitHub. If you add a custom model source, OlliteRT will periodically fetch its URL — only the HTTP request itself is sent; no device data, usage metrics, or personal information is included.
 

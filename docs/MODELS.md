@@ -177,6 +177,18 @@ Custom model sources can be enabled, disabled, or removed at any time. Disabled 
 
 When enabled sources list the same model ID, the Official source takes precedence. Disable it to use a custom entry for that model. In a custom model list, `url` must be a direct URL to the model file, not a mirror's homepage; `sizeInBytes` must match the file's exact size.
 
+### Host Models in Your Own Network
+
+You can put a model list and `.litertlm` files on a computer or NAS in your network. HTTPS is not necessary there:
+
+- Add the list with its address, for example `http://192.168.1.10:8080/models.json`
+- Set `url` of each model to the direct address of the file, for example `http://192.168.1.10:8080/model.litertlm`
+
+`http://` works only for addresses in your own network, such as `192.168.x.x`, `10.x.x.x`, or Tailscale addresses. A host name also works when all its addresses are private. If OlliteRT refuses a name, use the IP address. All other addresses need `https://`.
+
+> [!NOTE]
+> The phone must be in the same network to refresh the list or download a model. Use HTTP only in a network you trust, because other devices in it can read or change the data.
+
 ### Community Model Sources
 
 OlliteRT can browse Hugging Face directly: open **Models → + → Explore Hugging Face** to search for and add `.litertlm` models.

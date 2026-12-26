@@ -54,12 +54,14 @@ class ModelListImportManager(
     if (parsed.protocol != "https" && parsed.protocol != "http") {
       return context.getString(R.string.import_model_list_error_invalid_url)
     }
-    val body = try {
-      fetchBounded(normalizedUrl, userAgent = "OlliteRT-ModelListImport")
+    val result = try {
+      fetchBoundedResult(normalizedUrl, userAgent = "OlliteRT-ModelListImport")
     } catch (e: Exception) {
       Log.e(TAG, "Failed to fetch model list from URL", e)
       null
     }
+    if (result is FetchResult.PublicHttpRefused) return context.getString(R.string.http_only_in_own_network)
+    val body = (result as? FetchResult.Success)?.body
     if (body.isNullOrBlank()) return context.getString(R.string.import_model_list_error_fetch)
     return validateAndSave(body, repoUrl = normalizedUrl)
   }
