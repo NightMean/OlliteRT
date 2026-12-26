@@ -80,6 +80,7 @@ class ModelLifecycle(
   companion object {
     private const val TAG = "OlliteRT.Lifecycle"
     private const val IDLE_RELOAD_RETRY_SECONDS = 30
+    private const val NATIVE_WORK_CHECK_MS = 50L
   }
 
   // ── State ──────────────────────────────────────────────────────────────────
@@ -148,7 +149,14 @@ class ModelLifecycle(
   @Volatile private var nextIdleReloadAtMs = 0L
 
   private var activeRequestAdmissions = 0
-  private var isDestroyed = false
+  @Volatile private var isDestroyed = false
+
+  /**
+   * True while the runtime works on a request. That can be longer than the request itself:
+   * the client can leave during a model load or before the native cancellation ends. The
+   * engine must not be closed during that time.
+   */
+  @Volatile internal var hasNativeWork: () -> Boolean = { false }
   @Volatile private var idleCleanupFinished: CountDownLatch? = null
   private data class EmergencyUnloadState(
     val model: Model,
@@ -186,7 +194,7 @@ class ModelLifecycle(
       data class UnloadInfo(val model: Model, val minutes: Int, val cleanupFinished: CountDownLatch)
       val info: UnloadInfo = synchronized(keepAliveLock) {
         if (isDestroyed) return@launch
-        if (activeRequestAdmissions > 0 || ServerMetrics.isInferring.value) {
+        if (activeRequestAdmissions > 0 || ServerMetrics.isInferring.value || hasNativeWork()) {
           val recheckMs = ServerPrefs.getTimeoutKeepAliveRecheckSeconds(context) * 1000
           keepAliveHandler.postDelayed(keepAliveRunnable, recheckMs)
           Log.i(TAG, "Keep-alive: model has active requests, will recheck in ${recheckMs / 1000}s")
@@ -257,7 +265,7 @@ class ModelLifecycle(
       if (activeRequestAdmissions == 0) {
         val emergency = emergencyUnloadState
         if (emergency != null) {
-          if (!ServerMetrics.isInferring.value) emergency.cleanupReady.countDown()
+          emergency.cleanupReady.countDown()
         } else if (!isDestroyed) {
           resetKeepAliveTimer()
         }
@@ -294,6 +302,9 @@ class ModelLifecycle(
    * Returns true when the next request loads the model again, so the server still works.
    */
   fun emergencyUnloadOnOom(): Boolean {
+    // A reload replaces this function, but the old engine belongs to the old work.
+    val hasWorkOnEngine = hasNativeWork
+    val ownership: Int
     val emergency = synchronized(keepAliveLock) {
       if (isDestroyed) return false
       if (emergencyUnloadState != null) return true
@@ -301,6 +312,7 @@ class ModelLifecycle(
       Log.w(TAG, "OOM: emergency-unloading model ${model.name}")
       keepAliveUnloadedRef.set(model.name to model.prefsKey)
       defaultModel = null
+      ownership = modelOwnership
       modelCache.remove(model.name, model)
       ServerMetrics.onModelIdleUnloaded()
       val cleanupReady = CountDownLatch(1)
@@ -308,9 +320,7 @@ class ModelLifecycle(
       idleCleanupFinished = cleanupFinished
       EmergencyUnloadState(model, cleanupReady, cleanupFinished).also { state ->
         emergencyUnloadState = state
-        if (activeRequestAdmissions == 0 && !ServerMetrics.isInferring.value) {
-          state.cleanupReady.countDown()
-        }
+        if (activeRequestAdmissions == 0) state.cleanupReady.countDown()
       }
     }
 
@@ -318,6 +328,7 @@ class ModelLifecycle(
     // for the final pre-OOM admission, and survives service-scope cancellation.
     ServerCleanupCoordinator.enqueueCleanup("OlliteRT-OomCleanup") {
       awaitLatchUninterruptibly(emergency.cleanupReady)
+      awaitNativeWork(hasWorkOnEngine, ownership)
       try {
         ServerLlmModelHelper.safeCleanup(emergency.model)
       } finally {
@@ -328,6 +339,16 @@ class ModelLifecycle(
       }
     }
     return true
+  }
+
+  /** After a stop or reload the wait has a limit, because the next load waits for this cleanup. */
+  private fun awaitNativeWork(hasWorkOnEngine: () -> Boolean, ownership: Int) {
+    var waitedAfterStopMs = 0L
+    while (hasWorkOnEngine() && waitedAfterStopMs < ServerCleanupCoordinator.NATIVE_WORK_STOP_TIMEOUT_MS) {
+      SystemClock.sleep(NATIVE_WORK_CHECK_MS)
+      val isStopped = isDestroyed || synchronized(keepAliveLock) { ownership != modelOwnership }
+      if (isStopped) waitedAfterStopMs += NATIVE_WORK_CHECK_MS
+    }
   }
 
   private fun awaitLatchUninterruptibly(latch: CountDownLatch) {

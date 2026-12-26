@@ -21,8 +21,10 @@ import com.ollitert.llm.server.service.inference.*
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -706,6 +708,8 @@ class InferenceGatewayTest {
       cancelledJob.join()
 
       assertEquals("client_disconnected", cancelledResult?.error)
+      val quarantineDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+      while (!runtimeHealth.isQuarantined() && System.nanoTime() < quarantineDeadline) Thread.sleep(5)
       assertTrue(runtimeHealth.isQuarantined())
       val rejected = InferenceGateway.execute(
         prompt = "must-not-queue",
@@ -724,6 +728,48 @@ class InferenceGatewayTest {
       assertTrue(!runtimeHealth.isQuarantined())
     } finally {
       releaseCancel.countDown()
+      threadPool.shutdownNow()
+    }
+  }
+
+  @Test
+  fun hungStartIsQuarantinedAfterTheClientLeft() = runBlocking {
+    val threadPool = Executors.newSingleThreadExecutor()
+    val runtimeHealth = InferenceRuntimeHealth()
+    val control = AtomicReference<InferenceGateway.InferenceControl>()
+    val startEntered = CountDownLatch(1)
+    val releaseStart = CountDownLatch(1)
+    try {
+      InferenceGateway.executeStreaming(
+        prompt = "hung-start",
+        executor = threadPool,
+        inferenceLock = lock,
+        resetConversation = {},
+        runInference = { _, _, _ ->
+          startEntered.countDown()
+          releaseStart.await()
+        },
+        cancelInference = {},
+        onToken = { _, _, _ -> },
+        onError = {},
+        onExecutionReady = { control.set(it) },
+        runtimeHealth = runtimeHealth,
+        startLimitMs = 50,
+      )
+      assertTrue(startEntered.await(5, TimeUnit.SECONDS))
+      // Must return although the runtime does not.
+      withTimeout(5_000) {
+        withContext(Dispatchers.IO) { control.get().cancel(InferenceGateway.CancellationReason.CALLER) }
+      }
+      withTimeout(5_000) { while (!runtimeHealth.isQuarantined()) delay(5) }
+      assertTrue(runtimeHealth.hasActiveWork())
+
+      releaseStart.countDown()
+      threadPool.submit {}.get(5, TimeUnit.SECONDS)
+      assertTrue(!runtimeHealth.isQuarantined())
+      assertTrue(!runtimeHealth.hasActiveWork())
+    } finally {
+      releaseStart.countDown()
       threadPool.shutdownNow()
     }
   }

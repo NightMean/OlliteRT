@@ -53,6 +53,8 @@ import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.response.respondTextWriter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicReference
@@ -64,6 +66,9 @@ internal val INFERENCE_PATHS = setOf(
   "/generate", "/v1/completions", "/v1/chat/completions", "/v1/responses", "/v1/audio/transcriptions",
   "/v1/messages", "/v1/messages/count_tokens",
 )
+
+/** Tells the disconnect watcher that the stream ended normally. */
+private class StreamFinishedException : kotlinx.coroutines.CancellationException("Stream finished")
 
 /**
  * Converts an [HttpResponse] sealed class into the appropriate Ktor response.
@@ -100,11 +105,21 @@ suspend fun ApplicationCall.respondHttpResponse(resp: HttpResponse) {
 
     is HttpResponse.Sse -> {
       respondTextWriter(contentType = ContentType.Text.EventStream) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-          kotlinx.coroutines.withTimeout(resp.outerTimeoutMs) {
-            val writer = KtorSseWriterImpl(this@respondTextWriter)
-            resp.writer(writer)
+        val writer = KtorSseWriterImpl(this@respondTextWriter)
+        // Ktor cancels the call when the client disconnects. The writer itself must not be
+        // cancelled, because it still has to settle the generation and the log entry.
+        val disconnectWatcher = kotlinx.coroutines.CoroutineScope(currentCoroutineContext()).launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+          try {
+            kotlinx.coroutines.awaitCancellation()
+          } catch (e: kotlinx.coroutines.CancellationException) {
+            if (e !is StreamFinishedException) writer.clientDisconnected()
+            throw e
           }
+        }
+        try {
+          kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { resp.writer(writer) }
+        } finally {
+          disconnectWatcher.cancel(StreamFinishedException())
         }
       }
     }

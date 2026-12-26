@@ -134,8 +134,9 @@ object AudioPreprocessor {
           bitsPerSample = readInt16LE(bytes, fmtOffset + 14),
         )
       }
+      if (chunkSize > bytes.size - pos - 8) break
+      // RIFF chunks are padded to even byte boundaries
       pos += 8 + chunkSize + (chunkSize and 1)
-      if (chunkSize == Int.MAX_VALUE) break
     }
     return null
   }
@@ -187,13 +188,10 @@ object AudioPreprocessor {
         }
       }
 
+      // The size of the last chunk can be too large in a truncated or streamed file.
+      if (chunkSize > bytes.size - pos - 8) break
       // RIFF chunks are padded to even byte boundaries
       pos += 8 + chunkSize + (chunkSize and 1)
-
-      // Guard against corrupt size fields that would cause an infinite loop —
-      // chunkSize was clamped from negative to Int.MAX_VALUE above, so any
-      // resulting pos that didn't advance (or overflowed) would loop forever
-      if (chunkSize == Int.MAX_VALUE) break
     }
 
     val resolvedFmtOffset =

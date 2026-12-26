@@ -98,10 +98,13 @@ internal class StreamState(
   // OAI-shape formats ignore it.
   var matchedStopSequence: String? = null
 
+  /** Only the inference thread calls this. */
   fun markStarted() {
-    if (inferenceStartedFlag.compareAndSet(false, true)) {
-      ServerMetrics.onInferenceStarted()
-    }
+    if (inferenceStarted) return
+    // Count first: a client can disconnect at any time, and the end of the stream removes
+    // the count only when the flag is set.
+    ServerMetrics.onInferenceStarted()
+    inferenceStartedFlag.set(true)
   }
 
   fun markCompleted() {

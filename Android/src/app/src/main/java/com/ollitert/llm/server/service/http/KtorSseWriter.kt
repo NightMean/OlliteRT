@@ -39,6 +39,18 @@ class KtorSseWriterImpl(
   override var isCancelled: Boolean = false
     private set
 
+  @Volatile private var disconnectAction: (() -> Unit)? = null
+
+  override fun onClientDisconnected(action: () -> Unit) {
+    disconnectAction = action
+    if (isCancelled) action()
+  }
+
+  fun clientDisconnected() {
+    isCancelled = true
+    disconnectAction?.invoke()
+  }
+
   // Serializes SSE frame writes. The streaming heartbeat coroutine can emit ping
   // events concurrently with token deltas from the consume loop — without this
   // lock two coroutines could interleave partial frames on the shared Writer.
@@ -52,10 +64,10 @@ class KtorSseWriterImpl(
       }
     } catch (e: IOException) {
       Log.d(TAG, "SSE write failed (client disconnect): ${e.javaClass.simpleName}")
-      isCancelled = true
+      clientDisconnected()
     } catch (e: Exception) {
       Log.w(TAG, "SSE write failed (unexpected): ${e.javaClass.simpleName}: ${e.message}")
-      isCancelled = true
+      clientDisconnected()
     }
   }
 

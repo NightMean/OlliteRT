@@ -52,13 +52,12 @@ const val STREAMING_TIMEOUT_SECONDS = 90L
 // Default timeout for non-streaming (blocking) inference.
 const val BLOCKING_TIMEOUT_SECONDS = 30L
 
-// Streaming SSE coroutine safety buffer: the outer `withTimeout` wrapping channel
-// consumption is `inferenceTimeoutSeconds + this`, giving the inner inference
-// timeout room to fire and unwind before the outer timeout cancels the coroutine.
+// A stream ends when the runtime has not answered at all for this long.
 const val STREAM_OUTER_TIMEOUT_SAFETY_BUFFER_SECONDS = 30L
 
-// Fallback outer-timeout (ms) for SSE responses that don't run real inference.
-const val DEFAULT_SSE_OUTER_TIMEOUT_MS = 150_000L
+// From the queue to a running generation. This can include a new load of a large model, for
+// example with vision, which takes minutes on a slow phone.
+const val INFERENCE_START_LIMIT_MS = 300_000L
 
 // Interval between SSE ping events sent during long prefill.
 const val SSE_PING_INTERVAL_MS = 10_000L

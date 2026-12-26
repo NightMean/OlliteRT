@@ -35,6 +35,12 @@ private const val TAG = "OlliteRT.Service"
 internal object ServerCleanupCoordinator {
 
   /**
+   * The runtime can crash the app if an engine is closed while it still works. A slow phone
+   * can need more than 15 seconds to stop. The limit is for a runtime that never returns.
+   */
+  const val NATIVE_WORK_STOP_TIMEOUT_MS = 60_000L
+
+  /**
    * Latch that the background cleanup thread in onDestroy signals when native memory is released.
    * The next service instance's model load thread waits on this before initializing to avoid
    * racing with the old instance's Engine/Conversation cleanup.
@@ -143,7 +149,7 @@ internal object ServerCleanupCoordinator {
         modelLifecycle.awaitIdleCleanup()
         modelLifecycle.awaitIdleReload()
         loadJob?.let { job -> kotlinx.coroutines.runBlocking { job.join() } }
-        if (inferenceExecutor?.awaitTermination(15, java.util.concurrent.TimeUnit.SECONDS) == false) {
+        if (inferenceExecutor?.awaitTermination(NATIVE_WORK_STOP_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) == false) {
           Log.w(TAG, "Inference executor did not terminate during $source")
         }
         for (model in modelsToCleanUp) {

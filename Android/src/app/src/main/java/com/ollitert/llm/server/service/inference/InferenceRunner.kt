@@ -106,6 +106,8 @@ class InferenceRunner(
 
   private val runtimeHealth = InferenceRuntimeHealth()
 
+  fun hasActiveWork(): Boolean = runtimeHealth.hasActiveWork()
+
   private val streamingCoordinator = InferenceStreamingCoordinator(
     context = context,
     executor = executor,

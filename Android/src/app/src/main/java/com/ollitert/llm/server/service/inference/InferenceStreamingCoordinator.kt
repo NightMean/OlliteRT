@@ -45,6 +45,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.atomic.AtomicReference
 import com.ollitert.llm.server.data.prefs.isStreamLogsPreview
 private const val TAG = "OlliteRT.InferenceStream"
+private const val WATCHDOG_INTERVAL_MS = 1_000L
 
 internal class InferenceStreamingCoordinator(
   private val context: Context,
@@ -147,8 +148,7 @@ internal class InferenceStreamingCoordinator(
     val streamPreview = prefs?.streamLogsPreview ?: ServerPrefs.isStreamLogsPreview(context)
     val keepPartial = prefs?.keepPartialResponse ?: ServerPrefs.isKeepPartialResponse(context)
 
-    val outerTimeoutMs = (timeoutSeconds + 2 * STREAM_OUTER_TIMEOUT_SAFETY_BUFFER_SECONDS) * 1000
-    return HttpResponse.Sse(outerTimeoutMs = outerTimeoutMs) { writer ->
+    return HttpResponse.Sse { writer ->
       val channel = Channel<StreamEvent>(Channel.UNLIMITED)
       channelRef.set(channel)
       val state = StreamState(
@@ -175,102 +175,120 @@ internal class InferenceStreamingCoordinator(
         }
       }
 
-      // Dedicated scope for the heartbeat: this lambda always runs inside
-      // withContext(NonCancellable) (see respondHttpResponse), so a child of the
-      // ambient coroutine context would ignore HTTP-call cancellation and only die
-      // via the explicit cancel in the finally below. An owned SupervisorJob makes
-      // that ownership explicit and cancels everything in one call.
-      val heartbeatScope = if (format.emitsHeaderEarly) {
-        CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
-      } else null
-      val heartbeatJob = heartbeatScope?.launch {
-        try {
-          while (isActive) {
-            delay(SSE_PING_INTERVAL_MS)
-            // Run until inference completes, not just until the first token — every
-            // ping write is also a liveness probe that detects half-open client
-            // connections during long generations. Ping events between deltas are
-            // spec-legal for Anthropic; other formats never start a heartbeat.
-            if (writer.isCancelled || state.inferenceCompleted) break
-            try {
-              format.emitPing(writer)
-            } catch (e: Exception) {
-              Log.w(TAG, "Heartbeat ping failed for $requestId", e)
-              break
-            }
-          }
-        } catch (_: kotlinx.coroutines.CancellationException) {
-        }
-      }
-
-      InferenceGateway.executeStreaming(
-        prompt = prompt,
-        timeoutSeconds = timeoutSeconds,
-        executor = executor,
-        inferenceLock = inferenceLock,
-        resetConversation = {
-          session.resetConversation(cancellationBridge.cancellationWasAccepted()) {
-            state.markStarted()
-          }
-        },
-        runInference = session::runInference,
-        cancelInference = { ServerLlmModelHelper.stopResponse(model) },
-        recoverConversation = session::recoverConversation,
-        onToken = { partial, done, thought ->
-          channel.trySend(StreamEvent.Token(partial, done, thought))
-        },
-        onError = { error ->
-          channel.trySend(StreamEvent.Error(error))
-        },
-        onInferenceFinished = {
-          state.markMetricsCompleted()
-        },
-        onCaughtThrowable = { t -> emitDebugStackTrace(t, format.sourceTag, model.name) },
-        onExecutionReady = { control ->
-          inferenceControl.set(control)
-          cancellationBridge.attach(control)
-          if (cancellationBridge.cancellationWasAccepted()) channel.close()
-        },
-        runtimeHealth = runtimeHealth,
-      )
-
+      // The writer runs in NonCancellable (see respondHttpResponse), so its helper
+      // coroutines need an own scope that the finally below cancels.
+      val helperScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
       try {
-        kotlinx.coroutines.withTimeout((timeoutSeconds + STREAM_OUTER_TIMEOUT_SAFETY_BUFFER_SECONDS) * 1000) {
-          for (event in channel) {
+        if (format.emitsHeaderEarly) {
+          helperScope.launch {
+            while (isActive) {
+              delay(SSE_PING_INTERVAL_MS)
+              // Until the generation completes, not only until the first token. Clients
+              // with an idle timeout need it, and Anthropic allows pings between events.
+              if (writer.isCancelled || state.inferenceCompleted) break
+              try {
+                format.emitPing(writer)
+              } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+              } catch (e: Exception) {
+                Log.w(TAG, "Heartbeat ping failed for $requestId", e)
+                break
+              }
+            }
+          }
+        }
+
+        // The gateway limits the time of each generation, and a request can wait behind others
+        // for longer than that. Only a runtime that hangs ends the stream from here.
+        helperScope.launch {
+          var quarantinedMs = 0L
+          while (isActive && !state.inferenceCompleted) {
+            delay(WATCHDOG_INTERVAL_MS)
+            // A runtime that only ends slowly recovers, and the queue continues.
+            quarantinedMs = if (runtimeHealth.isQuarantined()) quarantinedMs + WATCHDOG_INTERVAL_MS else 0L
+            if (quarantinedMs <= STREAM_OUTER_TIMEOUT_SAFETY_BUFFER_SECONDS * 1000) continue
+            channel.trySend(StreamEvent.Error(INFERENCE_RUNTIME_QUARANTINED_ERROR))
+            inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
+            break
+          }
+        }
+
+        writer.onClientDisconnected {
+          channel.close()
+          inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
+        }
+
+        InferenceGateway.executeStreaming(
+          prompt = prompt,
+          timeoutSeconds = timeoutSeconds,
+          executor = executor,
+          inferenceLock = inferenceLock,
+          resetConversation = {
+            session.resetConversation(cancellationBridge.cancellationWasAccepted()) {
+              state.markStarted()
+            }
+          },
+          runInference = session::runInference,
+          cancelInference = { ServerLlmModelHelper.stopResponse(model) },
+          recoverConversation = session::recoverConversation,
+          onToken = { partial, done, thought ->
+            channel.trySend(StreamEvent.Token(partial, done, thought))
+          },
+          onError = { error ->
+            channel.trySend(StreamEvent.Error(error))
+          },
+          onInferenceFinished = {
+            state.markMetricsCompleted()
+          },
+          onCaughtThrowable = { t -> emitDebugStackTrace(t, format.sourceTag, model.name) },
+          onExecutionReady = { control ->
+            inferenceControl.set(control)
+            cancellationBridge.attach(control)
+            if (cancellationBridge.cancellationWasAccepted()) channel.close()
             if (writer.isCancelled) {
-              val elapsedMs = state.elapsedMs()
-              Log.i(TAG, "STREAM_DISCONNECT requestId=$requestId endpoint=$endpoint elapsedMs=$elapsedMs " +
-                "firstTokenMs=${state.firstTokenMs} headerWritten=${state.headerWritten} " +
-                "fullText.len=${state.fullText.length} fullThinking.len=${state.fullThinking.length}")
-              inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
-              state.markCompleted()
-              state.logCancellation()
-              format.emitCancellation(writer, state.headerWritten)
               channel.close()
-              break
+              control.cancel(InferenceGateway.CancellationReason.CALLER)
+            }
+          },
+          runtimeHealth = runtimeHealth,
+        )
+
+        for (event in channel) {
+          // The channel still delivers what it had when it was closed.
+          if (state.inferenceCompleted) continue
+          if (writer.isCancelled) {
+            val elapsedMs = state.elapsedMs()
+            Log.i(TAG, "STREAM_DISCONNECT requestId=$requestId endpoint=$endpoint elapsedMs=$elapsedMs " +
+              "firstTokenMs=${state.firstTokenMs} headerWritten=${state.headerWritten} " +
+              "fullText.len=${state.fullText.length} fullThinking.len=${state.fullThinking.length}")
+            state.markCompleted()
+            state.logCancellation()
+            format.emitCancellation(writer, state.headerWritten)
+            channel.close()
+            inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
+            break
+          }
+
+          when (event) {
+            is StreamEvent.Token -> {
+              try {
+                state.handleToken(event, format, writer, prompt, maxOutputToken, prefs, streamPreview, channel, capturedNativeToolCalls)
+              } catch (e: Exception) {
+                if (logId != null) RequestLogStore.unregisterCancellation(logId)
+                state.markCompleted()
+                Log.w(TAG, "Stream write failed for request $requestId", e)
+                logEvent("request_error id=$requestId endpoint=$endpoint error=stream_write_failed streaming=true")
+                if (logId != null) {
+                  val errorJson = ResponseRenderer.renderJsonError("stream_write_failed")
+                  RequestLogStore.update(logId) { it.copy(partialText = null, responseBody = errorJson, isPending = false, latencyMs = state.elapsedMs(), level = LogLevel.ERROR) }
+                }
+                try { writer.finish() } catch (e2: Exception) { Log.w(TAG, "writer.finish() failed during cleanup", e2) }
+                channel.close()
+              }
             }
 
-            when (event) {
-              is StreamEvent.Token -> {
-                try {
-                  state.handleToken(event, format, writer, prompt, maxOutputToken, prefs, streamPreview, channel, capturedNativeToolCalls)
-                } catch (e: Exception) {
-                  if (logId != null) RequestLogStore.unregisterCancellation(logId)
-                  state.markCompleted()
-                  Log.w(TAG, "Stream write failed for request $requestId", e)
-                  logEvent("request_error id=$requestId endpoint=$endpoint error=stream_write_failed streaming=true")
-                  if (logId != null) {
-                    val errorJson = ResponseRenderer.renderJsonError("stream_write_failed")
-                    RequestLogStore.update(logId) { it.copy(partialText = null, responseBody = errorJson, isPending = false, latencyMs = state.elapsedMs(), level = LogLevel.ERROR) }
-                  }
-                  try { writer.finish() } catch (e2: Exception) { Log.w(TAG, "writer.finish() failed during cleanup", e2) }
-                  channel.close()
-                }
-              }
-
-              is StreamEvent.Error -> {
-                state.handleError(event.error, writer, channel, format)
-              }
+            is StreamEvent.Error -> {
+              state.handleError(event.error, writer, channel, format)
             }
           }
         }
@@ -279,28 +297,11 @@ internal class InferenceStreamingCoordinator(
           state.logCancellation()
           try { format.emitCancellation(writer, state.headerWritten) } catch (e: Exception) { Log.w(TAG, "emitCancellation failed during cleanup", e) }
         }
-      } catch (_: kotlinx.coroutines.CancellationException) {
-        inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
-        channel.close()
-        if (!state.inferenceCompleted) {
-          state.markCompleted()
-          state.logCancellation()
-          try {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-              format.emitCancellation(writer, state.headerWritten)
-            }
-          } catch (e: Exception) {
-            Log.w(TAG, "emitCancellation failed after stream cancellation for $requestId", e)
-          }
-        } else if (logId != null) {
-          RequestLogStore.unregisterCancellation(logId)
-        }
       } finally {
         state.markCompleted()
         state.markMetricsCompleted()
         if (state.inferenceStarted) state.finishConversation(isReusable = false)
-        heartbeatJob?.cancel()
-        heartbeatScope?.cancel()
+        helperScope.cancel()
       }
     }
   }

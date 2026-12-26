@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service.inference
 
+import com.ollitert.llm.server.data.prefs.INFERENCE_START_LIMIT_MS
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -30,8 +31,10 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
-import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 data class InferenceResult(
   val output: String?,
@@ -76,9 +79,9 @@ private fun reportGatewayFailure(
 object InferenceGateway {
 
   private val cancellationSettlementMonitor =
-    Executors.newSingleThreadScheduledExecutor { task ->
+    ScheduledThreadPoolExecutor(1) { task ->
       Thread(task, "OlliteRT-CancelSettlement").apply { isDaemon = true }
-    }
+    }.apply { removeOnCancelPolicy = true }
 
   internal enum class CancellationReason {
     CALLER,
@@ -104,76 +107,62 @@ object InferenceGateway {
   private enum class ExecutionPhase {
     QUEUED,
     PREPARING,
-    DISPATCHING,
     RUNNING,
     SETTLING,
     FINISHED,
   }
 
-  /** Owns native-dispatch and terminal-state decisions for one request. */
+  /**
+   * Owns native-dispatch and terminal-state decisions for one request.
+   *
+   * There is no lock: a cancellation can come from the main thread, and it must not wait for
+   * a runtime that hangs in a native call. The first [outcome] wins. After [beginPreparation],
+   * only the inference thread changes the phase, and it starts the native cancellation itself.
+   */
   private class RequestExecution(
     private val cancelNative: () -> Unit,
     private val onNativeCancellationStarting: (RequestExecution) -> Unit,
   ) : InferenceControl {
-    private val stateLock = Any()
     private val terminalSignal = CountDownLatch(1)
     private val settledSignal = CountDownLatch(1)
-    private var phase = ExecutionPhase.QUEUED
-    private var outcome: ExecutionOutcome? = null
+    private val phase = AtomicReference(ExecutionPhase.QUEUED)
+    private val outcome = AtomicReference<ExecutionOutcome?>(null)
     private var nativeDispatched = false
     private var nativeCancellationStarted = false
 
     override fun cancel(reason: CancellationReason): Boolean {
-      var settledBeforeDispatch = false
-      val accepted = synchronized(stateLock) {
-        if (outcome != null || phase == ExecutionPhase.FINISHED) return@synchronized false
-        outcome = ExecutionOutcome.Cancelled(reason)
-        terminalSignal.countDown()
-        if (phase == ExecutionPhase.QUEUED) {
-          phase = ExecutionPhase.FINISHED
-          settledBeforeDispatch = true
-        }
-        true
+      val accepted = complete(ExecutionOutcome.Cancelled(reason))
+      // Nothing to settle for a request that still waits in the queue.
+      if (accepted && phase.compareAndSet(ExecutionPhase.QUEUED, ExecutionPhase.FINISHED)) {
+        settledSignal.countDown()
       }
-      if (settledBeforeDispatch) settledSignal.countDown()
       return accepted
     }
 
     override fun stopSuccessfully(): Boolean = complete(ExecutionOutcome.Stopped)
 
-    fun beginPreparation(): Boolean = synchronized(stateLock) {
-      if (phase != ExecutionPhase.QUEUED || outcome != null) return@synchronized false
-      phase = ExecutionPhase.PREPARING
-      true
-    }
+    fun beginPreparation(): Boolean =
+      phase.compareAndSet(ExecutionPhase.QUEUED, ExecutionPhase.PREPARING)
 
-    /** Linearizes external cancellation with the synchronous native dispatch call. */
-    fun dispatch(startNative: () -> Unit): Boolean = synchronized(stateLock) {
-      if (phase != ExecutionPhase.PREPARING || outcome != null) return@synchronized false
-      phase = ExecutionPhase.DISPATCHING
+    /** Does not start the runtime when the request already has an outcome. */
+    fun dispatch(startNative: () -> Unit) {
+      if (outcome.get() != null) return
       nativeDispatched = true
-      try {
-        startNative()
-      } catch (t: Throwable) {
-        phase = ExecutionPhase.SETTLING
-        throw t
-      }
-      phase = if (outcome == null) ExecutionPhase.RUNNING else ExecutionPhase.SETTLING
-      true
+      phase.set(ExecutionPhase.RUNNING)
+      startNative()
     }
 
-    fun complete(candidate: ExecutionOutcome): Boolean = synchronized(stateLock) {
-      if (outcome != null || phase == ExecutionPhase.FINISHED) return@synchronized false
-      outcome = candidate
+    fun complete(candidate: ExecutionOutcome): Boolean {
+      if (!outcome.compareAndSet(null, candidate)) return false
       terminalSignal.countDown()
-      true
+      return true
     }
 
     fun awaitTerminal(timeoutSeconds: Long): ExecutionOutcome {
       if (!terminalSignal.await(timeoutSeconds, TimeUnit.SECONDS)) {
         complete(ExecutionOutcome.Timeout)
       }
-      return synchronized(stateLock) { requireNotNull(outcome) }
+      return requireNotNull(outcome.get())
     }
 
     fun settle(
@@ -181,19 +170,10 @@ object InferenceGateway {
       finish: () -> Unit,
       onFailure: (Throwable) -> Unit,
     ) {
-      val terminal = synchronized(stateLock) {
-        phase = ExecutionPhase.SETTLING
-        requireNotNull(outcome)
-      }
-      val shouldCancelNative = synchronized(stateLock) {
-        if (terminal.requiresNativeCancellation() && nativeDispatched && !nativeCancellationStarted) {
-          nativeCancellationStarted = true
-          true
-        } else {
-          false
-        }
-      }
-      if (shouldCancelNative) {
+      val terminal = requireNotNull(outcome.get())
+      phase.set(ExecutionPhase.SETTLING)
+      if (terminal.requiresNativeCancellation() && nativeDispatched && !nativeCancellationStarted) {
+        nativeCancellationStarted = true
         onNativeCancellationStarting(this)
         try {
           cancelNative()
@@ -213,7 +193,7 @@ object InferenceGateway {
       } catch (t: Throwable) {
         onFailure(t)
       } finally {
-        synchronized(stateLock) { phase = ExecutionPhase.FINISHED }
+        phase.set(ExecutionPhase.FINISHED)
         settledSignal.countDown()
       }
     }
@@ -228,7 +208,7 @@ object InferenceGateway {
 
     fun isSettled(): Boolean = settledSignal.count == 0L
 
-    fun acceptsCallbacks(): Boolean = synchronized(stateLock) { outcome == null }
+    fun acceptsCallbacks(): Boolean = outcome.get() == null
 
     private fun ExecutionOutcome.requiresNativeCancellation(): Boolean =
       this !is ExecutionOutcome.Success
@@ -265,6 +245,7 @@ object InferenceGateway {
     onExecutionReady: ((InferenceControl) -> Unit)? = null,
     runtimeHealth: InferenceRuntimeHealth = InferenceRuntimeHealth(),
     postCancelSettlementTimeoutMs: Long = POST_CANCEL_SETTLEMENT_TIMEOUT_MS,
+    startLimitMs: Long = INFERENCE_START_LIMIT_MS,
   ) {
     val runtimeOwner = Any()
     if (!runtimeHealth.tryAdmit(runtimeOwner)) {
@@ -274,7 +255,9 @@ object InferenceGateway {
     val execution = RequestExecution(
       cancelNative = cancelInference,
       onNativeCancellationStarting = { pendingExecution ->
-        monitorSettlement(pendingExecution, runtimeHealth, runtimeOwner, postCancelSettlementTimeoutMs)
+        monitorSettlement(
+          pendingExecution, runtimeHealth, runtimeOwner, postCancelSettlementTimeoutMs, "cancellation",
+        )
       },
     )
     onExecutionReady?.invoke(execution)
@@ -285,6 +268,7 @@ object InferenceGateway {
             runtimeHealth.markSettled(runtimeOwner)
             return@synchronized
           }
+          val startMonitor = monitorSettlement(execution, runtimeHealth, runtimeOwner, startLimitMs, "start")
           val terminal = try {
             resetConversation()
             execution.dispatch {
@@ -302,6 +286,7 @@ object InferenceGateway {
                 { message -> execution.complete(ExecutionOutcome.Error(message)) },
               )
             }
+            startMonitor.cancel(false)
             execution.awaitTerminal(timeoutSeconds)
           } catch (t: Throwable) {
             if (t is OutOfMemoryError) System.gc()
@@ -332,6 +317,7 @@ object InferenceGateway {
                 reportGatewayFailure(onCaughtThrowable, "Streaming settlement step failed", t)
               },
             )
+            startMonitor.cancel(false)
             runtimeHealth.markSettled(runtimeOwner)
           }
         }
@@ -375,6 +361,7 @@ object InferenceGateway {
     onExecutionReady: ((InferenceControl) -> Unit)? = null,
     runtimeHealth: InferenceRuntimeHealth = InferenceRuntimeHealth(),
     postCancelSettlementTimeoutMs: Long = POST_CANCEL_SETTLEMENT_TIMEOUT_MS,
+    startLimitMs: Long = INFERENCE_START_LIMIT_MS,
   ): InferenceResult {
     val sb = StringBuilder()
     val thinkingSb = StringBuilder()
@@ -394,7 +381,9 @@ object InferenceGateway {
     val execution = RequestExecution(
       cancelNative = cancelInference,
       onNativeCancellationStarting = { pendingExecution ->
-        monitorSettlement(pendingExecution, runtimeHealth, runtimeOwner, postCancelSettlementTimeoutMs)
+        monitorSettlement(
+          pendingExecution, runtimeHealth, runtimeOwner, postCancelSettlementTimeoutMs, "cancellation",
+        )
       },
     )
     onExecutionReady?.invoke(execution)
@@ -406,6 +395,7 @@ object InferenceGateway {
             runtimeHealth.markSettled(runtimeOwner)
             return@synchronized
           }
+          val startMonitor = monitorSettlement(execution, runtimeHealth, runtimeOwner, startLimitMs, "start")
           try {
             resetConversation()
             execution.dispatch {
@@ -427,6 +417,7 @@ object InferenceGateway {
                 { message -> execution.complete(ExecutionOutcome.Error(message)) },
               )
             }
+            startMonitor.cancel(false)
             execution.awaitTerminal(timeoutSeconds)
           } catch (t: Throwable) {
             if (t is OutOfMemoryError) System.gc()
@@ -440,6 +431,7 @@ object InferenceGateway {
                 reportGatewayFailure(onCaughtThrowable, "Inference settlement step failed", t)
               },
             )
+            startMonitor.cancel(false)
             runtimeHealth.markSettled(runtimeOwner)
           }
         }
@@ -463,23 +455,13 @@ object InferenceGateway {
       }
     } catch (_: InterruptedException) {
       execution.cancel(CancellationReason.CALLER)
-      awaitPostCancelSettlement(
-        execution,
-        runtimeHealth,
-        runtimeOwner,
-        postCancelSettlementTimeoutMs,
-      )
+      awaitPostCancelSettlement(execution, postCancelSettlementTimeoutMs)
     } catch (_: CancellationException) {
       execution.cancel(CancellationReason.CALLER)
       // Deliberately not a suspend call: the coroutine is already cancelled here,
       // so any withContext/suspend entry would rethrow CancellationException and
       // skip the settlement wait entirely.
-      awaitPostCancelSettlement(
-        execution,
-        runtimeHealth,
-        runtimeOwner,
-        postCancelSettlementTimeoutMs,
-      )
+      awaitPostCancelSettlement(execution, postCancelSettlementTimeoutMs)
     }
     if (execution.isSettled()) runtimeHealth.markSettled(runtimeOwner)
     val totalMs = elapsedMs() - startMs
@@ -513,38 +495,35 @@ object InferenceGateway {
    * every queued request behind the inference lock — indefinitely, even though
    * the client has already disconnected. On timeout we proceed with the already
    * recorded Cancelled outcome; late settlement is harmless because terminal
-   * arbitration in [RequestExecution] ignores it.
+   * arbitration in [RequestExecution] ignores it. The timeout alone does not mean that the
+   * runtime hangs, because it can load a model again. [monitorSettlement] decides that.
    *
    * Blocking (non-suspending) by design: both call sites run inside a catch block
    * of an already-cancelled coroutine, where suspend calls throw on entry.
    */
   private fun awaitPostCancelSettlement(
     execution: RequestExecution,
-    runtimeHealth: InferenceRuntimeHealth,
-    runtimeOwner: Any,
     timeoutMs: Long,
   ) {
-    val settled = execution.awaitSettlement(timeoutMs)
-    if (!settled) {
-      runtimeHealth.quarantine(runtimeOwner)
-      Log.w(TAG, "Inference runtime quarantined after settlement exceeded ${timeoutMs}ms")
+    if (!execution.awaitSettlement(timeoutMs)) {
+      Log.w(TAG, "The runtime still works on a request whose client left ${timeoutMs}ms ago")
     }
   }
 
+  /** Blocks new requests when [step] takes longer than [timeoutMs], until the request settles. */
   private fun monitorSettlement(
     execution: RequestExecution,
     runtimeHealth: InferenceRuntimeHealth,
     runtimeOwner: Any,
     timeoutMs: Long,
-  ) {
-    cancellationSettlementMonitor.schedule(
-      {
-        if (!execution.isSettled() && runtimeHealth.quarantine(runtimeOwner)) {
-          Log.w(TAG, "Inference runtime quarantined after native cancellation exceeded ${timeoutMs}ms")
-        }
-      },
-      timeoutMs,
-      TimeUnit.MILLISECONDS,
-    )
-  }
+    step: String,
+  ): ScheduledFuture<*> = cancellationSettlementMonitor.schedule(
+    {
+      if (!execution.isSettled() && runtimeHealth.quarantine(runtimeOwner)) {
+        Log.w(TAG, "Inference runtime quarantined after native $step exceeded ${timeoutMs}ms")
+      }
+    },
+    timeoutMs,
+    TimeUnit.MILLISECONDS,
+  )
 }

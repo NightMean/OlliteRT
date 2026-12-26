@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service.inference
 
+import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -170,6 +171,7 @@ class AudioTranscriptionHandler(
       prompt = hintText,
       requestId = "transcription-${System.currentTimeMillis()}",
       endpoint = "/v1/audio/transcriptions",
+      timeoutSeconds = ServerPrefs.getTimeoutBlocking(context),
       audioClips = listOf(audioBytes),
       logId = logId,
       configSnapshot = configSnapshot,

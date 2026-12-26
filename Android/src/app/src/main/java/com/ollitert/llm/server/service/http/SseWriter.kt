@@ -22,6 +22,10 @@ import com.ollitert.llm.server.service.inference.*
 
 interface SseWriter {
   val isCancelled: Boolean
+
+  /** Calls [action] when the client closes the connection, also while nothing is written. */
+  fun onClientDisconnected(action: () -> Unit) {}
+
   suspend fun emit(text: String)
   suspend fun finish()
 }

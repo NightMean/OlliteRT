@@ -45,5 +45,8 @@ internal class InferenceRuntimeHealth {
     }
   }
 
+  /** True while the runtime works on a request, also when its client is gone. */
+  fun hasActiveWork(): Boolean = synchronized(stateLock) { activeOwners.isNotEmpty() }
+
   fun isQuarantined(): Boolean = synchronized(stateLock) { quarantinedOwner != null }
 }
