@@ -67,7 +67,10 @@ internal fun AdvancedSettingsCard(vm: SettingsViewModel) {
       Spacer(modifier = Modifier.height(4.dp))
       OutlinedTextField(
         value = vm.defaultSeedEntry.current,
-        onValueChange = { value -> vm.defaultSeedEntry.update(value.filter { it.isDigit() }) },
+        onValueChange = { value ->
+          vm.defaultSeedEntry.update(value.filter { it.isDigit() })
+          vm.clearError(DEFAULT_SEED.key)
+        },
         placeholder = { Text(stringResource(R.string.settings_default_seed_placeholder)) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
