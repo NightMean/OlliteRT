@@ -41,6 +41,7 @@ internal class ResponsesApiFormat(
 
   private var started = false
   private var messageOpen = false
+  private var hasNativeToolCalls = false
 
   override suspend fun emitHeader(writer: SseWriter) {
     if (started) return
@@ -91,6 +92,7 @@ internal class ResponsesApiFormat(
     stopSequenceTriggered: Boolean,
     matchedStopSequence: String?,
   ): List<ToolCall> {
+    hasNativeToolCalls = nativeToolCalls.isNotEmpty()
     val parsedToolCalls = nativeToolCalls.ifEmpty {
       if (tools != null) ToolCallParser.parseAll(fullText, tools) else emptyList()
     }
@@ -132,7 +134,7 @@ internal class ResponsesApiFormat(
     reachedMaxTokens: Boolean,
   ): String {
     return if (parsedToolCalls.isNotEmpty()) {
-      json.encodeToString(PayloadBuilders.responsesResponseWithToolCalls(modelName, parsedToolCalls, promptLen = promptLen))
+      json.encodeToString(PayloadBuilders.responsesResponseWithToolCalls(modelName, parsedToolCalls, promptLen = promptLen, text = if (hasNativeToolCalls) combinedText else ""))
     } else {
       json.encodeToString(PayloadBuilders.responsesResponseWithText(modelName, combinedText, promptLen = promptLen, reachedMaxTokens = reachedMaxTokens))
     }

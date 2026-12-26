@@ -250,9 +250,8 @@ class InferenceRunner(
     if (logId != null) RequestLogStore.unregisterCancellation(logId)
 
     val nativeCalls = session.capturedNativeToolCalls.get()
-    if (nativeCalls != null && nativeCalls.isNotEmpty() && onNativeToolCalls != null) {
-      onNativeToolCalls(SchemaInjectionBridge.convertNativeToolCalls(nativeCalls))
-    }
+    val convertedNativeCalls = if (nativeCalls.isNullOrEmpty()) emptyList() else SchemaInjectionBridge.convertNativeToolCalls(nativeCalls)
+    if (convertedNativeCalls.isNotEmpty()) onNativeToolCalls?.invoke(convertedNativeCalls)
 
     if (result.error == "client_disconnected") {
       return handleCancellation(result, logId, requestId, endpoint, prefs, logSuffix = "client_disconnected=true", returnMessage = "Client disconnected")
@@ -275,7 +274,8 @@ class InferenceRunner(
       val outputLen = result.output?.length ?: 0
       // Rough token estimate: ~4 chars per token
       val inputTokens = estimateTokensLong(countedPrompt ?: prompt)
-      val outputTokens = estimateTokensLongByLength(outputLen)
+      val outputTokens = estimateTokensLongByLength(outputLen) +
+        estimateTokensLong(convertedNativeCalls.joinToString("") { it.function.arguments })
       val maxCtx = model.maxContextTokens?.toLong() ?: 0L
       ServerMetrics.addTokens(outputTokens)
       ServerMetrics.recordLatency(result.totalMs)

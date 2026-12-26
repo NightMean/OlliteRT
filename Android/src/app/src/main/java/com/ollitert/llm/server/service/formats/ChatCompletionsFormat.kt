@@ -62,6 +62,8 @@ internal class ChatCompletionsFormat(
   }
   override fun estimateInputTokens(prompt: String): Long = estimateTokensLong(prompt)
   override fun estimateInputTokensInt(prompt: String): Int = estimateTokens(prompt)
+  private var hasNativeToolCalls = false
+
   override suspend fun emitCompletion(
     writer: SseWriter,
     fullText: String,
@@ -75,6 +77,7 @@ internal class ChatCompletionsFormat(
     stopSequenceTriggered: Boolean,
     matchedStopSequence: String?,
   ): List<ToolCall> {
+    hasNativeToolCalls = nativeToolCalls.isNotEmpty()
     val parsedToolCalls = nativeToolCalls.ifEmpty {
       if (tools != null) ToolCallParser.parseAll(fullText, tools) else emptyList()
     }
@@ -114,7 +117,7 @@ internal class ChatCompletionsFormat(
   ): String {
     val timings = PayloadBuilders.buildTimingsFromValues(promptTokens, completionTokens, ttfbMs, totalLatencyMs)
     return if (parsedToolCalls.isNotEmpty()) {
-      json.encodeToString(PayloadBuilders.chatResponseWithToolCalls(modelName, parsedToolCalls, promptLen = promptLen, timings = timings))
+      json.encodeToString(PayloadBuilders.chatResponseWithToolCalls(modelName, parsedToolCalls, promptLen = promptLen, text = if (hasNativeToolCalls) combinedText else "", timings = timings))
     } else {
       json.encodeToString(PayloadBuilders.chatResponseWithText(modelName, combinedText, promptLen = promptLen, timings = timings, finishReason = FinishReason.of(reachedMaxTokens)))
     }

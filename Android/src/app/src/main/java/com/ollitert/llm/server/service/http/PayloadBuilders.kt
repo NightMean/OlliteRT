@@ -385,12 +385,12 @@ object PayloadBuilders {
     )
   }
 
-  fun chatResponseWithToolCalls(modelName: String, toolCalls: List<ToolCall>, promptLen: Int = 0, timings: InferenceTimings? = null): ChatResponse {
+  fun chatResponseWithToolCalls(modelName: String, toolCalls: List<ToolCall>, promptLen: Int = 0, timings: InferenceTimings? = null, text: String = ""): ChatResponse {
     val promptTokens = estimateTokensByLength(promptLen)
-    val completionTokens = estimateTokens(toolCalls.joinToString("") { it.function.arguments })
+    val completionTokens = estimateTokens(text) + estimateTokens(toolCalls.joinToString("") { it.function.arguments })
     return ChatResponse(
       id = BridgeUtils.generateChatCompletionId(), created = BridgeUtils.epochSeconds(), model = modelName,
-      choices = listOf(ChatChoice(0, ChatMessage("assistant", ChatContent(""), tool_calls = toolCalls), finish_reason = FinishReason.TOOL_CALLS)),
+      choices = listOf(ChatChoice(0, ChatMessage("assistant", ChatContent(text), tool_calls = toolCalls), finish_reason = FinishReason.TOOL_CALLS)),
       usage = Usage(promptTokens, completionTokens),
       timings = timings,
     )
@@ -409,14 +409,14 @@ object PayloadBuilders {
     ),
   )
 
-  fun responsesResponseWithToolCalls(modelName: String, toolCalls: List<ToolCall>, promptLen: Int = 0) = ResponsesResponse(
+  fun responsesResponseWithToolCalls(modelName: String, toolCalls: List<ToolCall>, promptLen: Int = 0, text: String = "") = ResponsesResponse(
     id = BridgeUtils.generateResponseId(), created = BridgeUtils.epochSeconds(), model = modelName,
-    output = toolCalls.map { tc ->
+    output = listOfNotNull(text.ifEmpty { null }?.let { RespMessage(content = listOf(RespContent(text = it))) }) + toolCalls.map { tc ->
       RespFunctionCall(call_id = tc.id, name = tc.function.name, arguments = tc.function.arguments)
     },
     usage = ResponsesUsage(
       input_tokens = estimateTokensByLength(promptLen),
-      output_tokens = estimateTokens(toolCalls.joinToString("") { it.function.arguments }),
+      output_tokens = estimateTokens(text) + estimateTokens(toolCalls.joinToString("") { it.function.arguments }),
     ),
   )
 }

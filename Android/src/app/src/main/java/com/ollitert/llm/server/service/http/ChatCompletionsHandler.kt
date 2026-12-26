@@ -401,11 +401,14 @@ internal class ChatCompletionsHandler(
         }
         if (toolCalls.isNotEmpty()) {
           if (logId != null) RequestLogStore.update(logId) { it.copy(hasToolCalls = true) }
-          val source = if (useSchemaInjection && schemaInjectionToolCalls.isNotEmpty()) "schema_injection" else "text_parse"
+          val isNativeCall = useSchemaInjection && schemaInjectionToolCalls.isNotEmpty()
+          val source = if (isNativeCall) "schema_injection" else "text_parse"
+          // Text before a native call is an answer. Text with a parsed call contains the call itself.
+          val answerText = if (isNativeCall) text else ""
           logEvent("request_tool_calls id=$requestId endpoint=$endpoint tools=${toolCalls.joinToString(",") { it.function.name }} count=${toolCalls.size} source=$source")
-          val completionTokens = estimateTokens(toolCalls.joinToString("") { it.function.arguments })
+          val completionTokens = estimateTokens(answerText) + estimateTokens(toolCalls.joinToString("") { it.function.arguments })
           val timings = PayloadBuilders.buildTimings(promptTokens, completionTokens)
-          val responseJson = json.encodeToString(PayloadBuilders.chatResponseWithToolCalls(model.name, toolCalls, promptLen = countedPrompt.length, timings = timings))
+          val responseJson = json.encodeToString(PayloadBuilders.chatResponseWithToolCalls(model.name, toolCalls, promptLen = countedPrompt.length, timings = timings, text = answerText))
           captureResponse(responseJson)
           cachePublication.finish(
             isConversationReusable = !stopSequenceTriggered,

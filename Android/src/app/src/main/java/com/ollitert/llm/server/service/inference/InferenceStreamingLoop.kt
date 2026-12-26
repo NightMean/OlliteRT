@@ -281,7 +281,14 @@ internal class StreamState(
     if (logId != null) RequestLogStore.unregisterCancellation(logId)
     val outputLen = fullText.length
     val inputTokens = format.estimateInputTokens(prompt)
-    val outputTokens = estimateTokensLongByLength(outputLen)
+    val nativeCalls = capturedNativeToolCalls.get()
+    val convertedNativeCalls = if (nativeCalls != null && nativeCalls.isNotEmpty()) {
+      SchemaInjectionBridge.convertNativeToolCalls(nativeCalls)
+    } else emptyList()
+    val textTokens = estimateTokensByLength(outputLen)
+    // The runtime removes native tool calls from the text, so count their arguments here.
+    val completionTokens = textTokens + estimateTokens(convertedNativeCalls.joinToString("") { it.function.arguments })
+    val outputTokens = completionTokens.toLong()
     val totalLatencyMs = elapsedMs()
     val ttfbMs = if (firstTokenMs > 0) firstTokenMs - streamStartMs else 0L
     val maxCtx = model.maxContextTokens?.toLong() ?: 0L
@@ -303,19 +310,14 @@ internal class StreamState(
     )
     markCompleted()
     val promptTokens = format.estimateInputTokensInt(prompt)
-    val completionTokens = estimateTokensByLength(outputLen)
 
     if (!format.bufferAllTokens && thinkingTagOpened) {
       thinkingTagOpened = false
       format.emitThinkingClose(writer)
     }
 
-    val nativeCalls = capturedNativeToolCalls.get()
-    val convertedNativeCalls = if (nativeCalls != null && nativeCalls.isNotEmpty()) {
-      SchemaInjectionBridge.convertNativeToolCalls(nativeCalls)
-    } else emptyList()
     val reachedMaxTokens = !stopSequenceTriggered && FinishReason.reachedLimit(
-      countForLimit(model, completionTokens + estimateTokensByLength(fullThinking.length), generatedChunks),
+      countForLimit(model, textTokens + estimateTokensByLength(fullThinking.length), generatedChunks),
       effectiveOutputLimit(maxOutputToken, model.maxContextTokens),
     )
     val parsedToolCalls = format.emitCompletion(
@@ -336,9 +338,10 @@ internal class StreamState(
       val combinedText = StreamingFormat.buildCombinedText(fullText, fullThinking)
       val responseJson = format.buildLogResponseJson(combinedText, prompt.length, promptTokens, completionTokens, ttfbMs, totalLatencyMs, parsedToolCalls, reachedMaxTokens)
       val generationMs = totalLatencyMs - ttfbMs
-      val reqDecodeSpeed = if (outputTokens > 0 && generationMs > 0) outputTokens.toDouble() / (generationMs / 1000.0) else 0.0
+      // Without a first token there is no start time for the generation, as for an answer with only tool calls.
+      val reqDecodeSpeed = if (ttfbMs > 0 && outputTokens > 0 && generationMs > 0) outputTokens.toDouble() / (generationMs / 1000.0) else 0.0
       val reqPrefillSpeed = if (inputTokens > 0 && ttfbMs > 0) inputTokens.toDouble() / (ttfbMs / 1000.0) else 0.0
-      val reqItlMs = if (outputTokens > 1 && generationMs > 0) generationMs.toDouble() / (outputTokens - 1) else 0.0
+      val reqItlMs = if (ttfbMs > 0 && outputTokens > 1 && generationMs > 0) generationMs.toDouble() / (outputTokens - 1) else 0.0
       RequestLogStore.update(logId) {
         it.copy(
           responseBody = responseJson,

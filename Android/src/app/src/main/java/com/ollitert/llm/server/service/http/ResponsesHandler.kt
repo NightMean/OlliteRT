@@ -169,7 +169,9 @@ internal class ResponsesHandler(
         }
         if (toolCalls.isNotEmpty()) {
           if (logId != null) RequestLogStore.update(logId) { it.copy(hasToolCalls = true) }
-          val responseJson = json.encodeToString(PayloadBuilders.responsesResponseWithToolCalls(model.name, toolCalls, promptLen = countedPrompt.length))
+          // Text before a native call is an answer. Text with a parsed call contains the call itself.
+          val answerText = if (schemaInjectionToolCallsResp.isNotEmpty()) text else ""
+          val responseJson = json.encodeToString(PayloadBuilders.responsesResponseWithToolCalls(model.name, toolCalls, promptLen = countedPrompt.length, text = answerText))
           captureResponse(responseJson)
           return httpOkJson(responseJson)
         }
