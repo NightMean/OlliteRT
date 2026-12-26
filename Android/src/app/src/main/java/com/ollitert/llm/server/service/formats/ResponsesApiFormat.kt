@@ -41,6 +41,7 @@ internal class ResponsesApiFormat(
 
   private var started = false
   private var messageOpen = false
+  private val sentText = StringBuilder()
   private var hasNativeToolCalls = false
 
   override suspend fun emitHeader(writer: SseWriter) {
@@ -57,24 +58,19 @@ internal class ResponsesApiFormat(
     messageOpen = true
   }
 
-  override suspend fun emitThinkingDelta(writer: SseWriter, text: String) {
+  private suspend fun emitTextDelta(writer: SseWriter, text: String) {
     openMessage(writer)
-    val esc = BridgeUtils.escapeSseText(text)
-    writer.emit(ResponseRenderer.buildTextDeltaSseEvent(msgId, esc))
+    sentText.append(text)
+    writer.emit(ResponseRenderer.buildTextDeltaSseEvent(msgId, BridgeUtils.escapeSseText(text)))
   }
-  override suspend fun emitContentDelta(writer: SseWriter, text: String) {
-    openMessage(writer)
-    val esc = BridgeUtils.escapeSseText(text)
-    writer.emit(ResponseRenderer.buildTextDeltaSseEvent(msgId, esc))
-  }
-  override suspend fun emitThinkingClose(writer: SseWriter) {
-    openMessage(writer)
-    val esc = BridgeUtils.escapeSseText("</think>")
-    writer.emit(ResponseRenderer.buildTextDeltaSseEvent(msgId, esc))
-  }
+
+  override suspend fun emitThinkingDelta(writer: SseWriter, text: String) = emitTextDelta(writer, text)
+  override suspend fun emitContentDelta(writer: SseWriter, text: String) = emitTextDelta(writer, text)
+  override suspend fun emitThinkingClose(writer: SseWriter) = emitTextDelta(writer, "</think>")
   override suspend fun emitCancellation(writer: SseWriter, headerWritten: Boolean) {
     openMessage(writer)
-    writer.emit(ResponseRenderer.buildStreamingFooter(modelName, respId, msgId, now, ""))
+    // Clients take the complete text from the final events, so it must match the deltas.
+    writer.emit(ResponseRenderer.buildStreamingFooter(modelName, respId, msgId, now, BridgeUtils.escapeSseText(sentText.toString())))
     writer.finish()
   }
   override fun estimateInputTokens(prompt: String): Long = estimateTokensLongByLength(prompt.length)

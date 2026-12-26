@@ -191,6 +191,20 @@ class StreamingFormatsTest {
     assertEquals(listOf("message", "function_call"), output.map { it.jsonObject["type"]?.jsonPrimitive?.content })
   }
 
+  @Test
+  fun stoppedResponsesStreamKeepsItsTextInTheFinalEvents() = runBlocking {
+    val (sw, writer) = createWriter()
+    val format = ResponsesApiFormat("m", 1L, json = json, tools = null)
+    format.emitHeader(writer)
+    format.emitContentDelta(writer, "One \"mo")
+    format.emitContentDelta(writer, "ment")
+    format.emitCancellation(writer, headerWritten = true)
+
+    val events = sw.toString().lines().filter { it.startsWith("data: {") }.map { json.parseToJsonElement(it.removePrefix("data: ")).jsonObject }
+    val done = events.single { it["type"]?.jsonPrimitive?.content == "response.output_text.done" }
+    assertEquals("One \"moment", done.getValue("text").jsonPrimitive.content)
+  }
+
   // ── CompletionsFormat ───────────────────────────────────────────────────
 
   @Test
