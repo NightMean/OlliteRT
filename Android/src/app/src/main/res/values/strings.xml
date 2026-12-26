@@ -867,7 +867,7 @@
   <string name="getting_started_step2_title">Start the server</string>
   <string name="getting_started_step2_desc">Select your model and tap start</string>
   <string name="getting_started_step3_title">Connect your client</string>
-  <string name="getting_started_step3_desc">Point any OpenAI-compatible app to your phone’s local network IP address</string>
+  <string name="getting_started_step3_desc">Point any OpenAI-compatible app to your device’s local network IP address</string>
   <string name="getting_started_step_cd">Step %1$d: %2$s. %3$s</string>
 
   <!-- Models screen: Search & filters -->
