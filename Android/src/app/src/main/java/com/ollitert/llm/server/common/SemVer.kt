@@ -23,7 +23,7 @@ package com.ollitert.llm.server.common
  * Comparison rules:
  * - Major.minor.patch compared numerically
  * - Stable (no pre-release) is higher than any pre-release of the same version
- * - Pre-release suffixes compared lexicographically ("beta" < "beta.1" < "beta.5", "dev" < "dev.1")
+ * - Pre-release suffixes compared part by part ("beta" < "beta.1" < "beta.9" < "beta.10" < "dev")
  */
 data class SemVer(
   val major: Int,
@@ -39,8 +39,26 @@ data class SemVer(
     // Stable (no preRelease) is higher than any pre-release of the same version
     if (preRelease == null && other.preRelease != null) return 1
     if (preRelease != null && other.preRelease == null) return -1
-    // Both pre-release: compare lexicographically (dev > beta since 'd' > 'b', beta.2 > beta.1)
-    return (preRelease ?: "").compareTo(other.preRelease ?: "")
+    return comparePreRelease(preRelease.orEmpty(), other.preRelease.orEmpty())
+  }
+
+  /** Compares the parts between the dots. Numbers compare as numbers, so beta.10 > beta.9. */
+  private fun comparePreRelease(a: String, b: String): Int {
+    val aParts = a.split(".")
+    val bParts = b.split(".")
+    for ((x, y) in aParts.zip(bParts)) {
+      val xNumber = x.toLongOrNull()
+      val yNumber = y.toLongOrNull()
+      val order = when {
+        xNumber != null && yNumber != null -> xNumber.compareTo(yNumber)
+        // Numbers are lower than words.
+        xNumber != null -> -1
+        yNumber != null -> 1
+        else -> x.compareTo(y)
+      }
+      if (order != 0) return order
+    }
+    return aParts.size.compareTo(bParts.size)
   }
 
   override fun toString(): String = buildString {
