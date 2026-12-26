@@ -204,9 +204,10 @@ class RepositoryManager @Inject constructor(
           continue
         }
 
-        // Compare against both stored contentVersion and bundled asset (for Official repo)
-        // to prevent a regressed remote JSON from overwriting a newer bundled version.
-        var minVersion = repo.contentVersion
+        // Compare against the saved list and the bundled asset (for Official repo) to prevent
+        // a regressed remote JSON from overwriting a newer version. A list that is missing or
+        // damaged on disk has no version, so it is saved again.
+        var minVersion = allowlistLoader.readFromDiskCache(repo.cacheFilename)?.contentVersion ?: -1
         if (repo.isBuiltIn) {
           val bundled = allowlistLoader.readFromAssets()
           if (bundled != null && bundled.contentVersion > minVersion) {
@@ -222,7 +223,8 @@ class RepositoryManager @Inject constructor(
         }
 
         allowlistLoader.saveToDisk(rawJson, repo.cacheFilename)
-        if (allowlistLoader.readFromDiskCache(repo.cacheFilename) == null) {
+        // With a full storage the previous version of the file can still be there.
+        if (allowlistLoader.readFromDiskCache(repo.cacheFilename)?.contentVersion != allowlist.contentVersion) {
           Log.w(TAG, "Disk cache write failed for '${repo.id}' — skipping DataStore update")
           failedIds.add(repo.id)
           continue

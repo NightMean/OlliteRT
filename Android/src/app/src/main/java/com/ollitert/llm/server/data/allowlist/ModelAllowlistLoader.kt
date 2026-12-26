@@ -43,10 +43,10 @@ class ModelAllowlistLoader(
 
   /** Save allowlist JSON to disk for future offline use. */
   override fun saveToDisk(content: String, filename: String) {
+    val tmpFile = File(externalFilesDir, "$filename.tmp")
     try {
       Log.d(TAG, "Saving model allowlist to disk: $filename")
       val file = File(externalFilesDir, filename)
-      val tmpFile = File(externalFilesDir, "$filename.tmp")
       tmpFile.writeText(content)
       if (!tmpFile.renameTo(file)) {
         Log.e(TAG, "Failed to rename tmp file to $filename")
@@ -55,6 +55,7 @@ class ModelAllowlistLoader(
       Log.d(TAG, "Done: saving model allowlist to disk.")
     } catch (e: Exception) {
       Log.e(TAG, "failed to write model allowlist to disk", e)
+      tmpFile.delete()
     }
   }
 

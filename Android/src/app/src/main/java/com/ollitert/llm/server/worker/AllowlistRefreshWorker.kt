@@ -31,8 +31,10 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.MainActivity
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.SemVer
 import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.allowlist.MAX_MODELS_PER_REPO
@@ -81,9 +83,11 @@ class AllowlistRefreshWorker @AssistedInject constructor(
     val allUpdatableModels = mutableListOf<UpdatableInfo>()
     val nonUpdatableDownloaded = mutableListOf<String>()
     val seenModelIds = mutableSetOf<String>()
+    val appVersion = SemVer.parse(BuildConfig.VERSION_NAME)
 
     for (refreshed in refreshResult.refreshed) {
-      for (allowedModel in refreshed.allowlist.models.take(MAX_MODELS_PER_REPO)) {
+      val models = appVersion?.let { refreshed.allowlist.filterCompatible(it) } ?: refreshed.allowlist
+      for (allowedModel in models.models.take(MAX_MODELS_PER_REPO)) {
         if (allowedModel.modelId in seenModelIds) continue
         seenModelIds.add(allowedModel.modelId)
         val model = allowedModel.toModel()

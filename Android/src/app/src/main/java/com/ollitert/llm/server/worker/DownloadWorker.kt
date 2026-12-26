@@ -24,6 +24,7 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Environment
 import android.os.StatFs
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
@@ -350,7 +351,7 @@ class DownloadWorker @AssistedInject internal constructor(
                 deltaBytes += bytesRead
 
                 // Report progress every 200 ms.
-                val curTs = System.currentTimeMillis()
+                val curTs = SystemClock.elapsedRealtime()
                 if (curTs - lastSetProgressTs > DOWNLOAD_PROGRESS_UPDATE_INTERVAL_MS) {
                   // Calculate download rate.
                   var bytesPerMs = 0f

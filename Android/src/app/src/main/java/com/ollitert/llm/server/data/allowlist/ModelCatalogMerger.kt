@@ -46,7 +46,7 @@ class ModelCatalogMerger internal constructor(
   /** Returns the current list of allowed models, falling back to cache on error. */
   fun load(): List<AllowedModel> {
     val raw = readFromFiles()
-    val fresh = if (raw != null && appVersion != null) raw.filterCompatible(appVersion) else raw
+    val fresh = raw?.compatible()
     val remote = if (fresh != null && fresh.models.isNotEmpty()) {
       cached = fresh
       lastContentVersion = fresh.contentVersion
@@ -62,6 +62,8 @@ class ModelCatalogMerger internal constructor(
     }
     return remote + discovered
   }
+
+  private fun ModelAllowlist.compatible() = if (appVersion != null) filterCompatible(appVersion) else this
 
   private fun readFromFiles(): ModelAllowlist? {
     if (externalFilesDir == null) {
@@ -150,7 +152,8 @@ class ModelCatalogMerger internal constructor(
         bestContentVersion = decoded.contentVersion
       }
 
-      for (model in decoded.models) {
+      // Filter first: an entry for another app version must not hide the entry for this one.
+      for (model in decoded.compatible().models) {
         if (model.modelId !in seenModelIds) {
           seenModelIds.add(model.modelId)
           allModels.add(model)
