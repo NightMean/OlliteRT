@@ -45,7 +45,7 @@ import kotlinx.serialization.json.put
  * Unsupported features (rejected with `invalid_request_error`):
  *   - URL-source image blocks (`{type:"image", source:{type:"url", ...}}`)
  *   - Document/PDF blocks (`type == "document"`)
- *   - Computer-use tools (`computer_20241022`, `text_editor_20241022`, `bash_20241022`)
+ *   - Computer-use tools (`computer_*`, `text_editor_*`, `bash_*`)
  *
  * Silently dropped (no-op):
  *   - `cache_control` on any content block
@@ -54,11 +54,8 @@ import kotlinx.serialization.json.put
  */
 object AnthropicConverter {
 
-  private val UNSUPPORTED_TOOL_TYPES = setOf(
-    "computer_20241022",
-    "text_editor_20241022",
-    "bash_20241022",
-  )
+  /** Computer-use tools have no input schema, so a local model cannot call them. The date in the type changes. */
+  private val UNSUPPORTED_TOOL_TYPE_PREFIXES = listOf("computer_", "text_editor_", "bash_")
 
   /**
    * Parse a raw Anthropic request body into typed form. Throws
@@ -271,10 +268,10 @@ object AnthropicConverter {
   // ── Tools ───────────────────────────────────────────────────────────────────
 
   private fun translateToolDef(def: AnthropicToolDef): ToolSpec {
-    if (def.name in UNSUPPORTED_TOOL_TYPES) {
+    if (UNSUPPORTED_TOOL_TYPE_PREFIXES.any { def.type.orEmpty().startsWith(it) }) {
       throw AnthropicConversionError(
         "invalid_request_error",
-        "Unsupported tool type: '${def.name}' (computer-use tools are not implemented)",
+        "Unsupported tool type: '${def.type}' (computer-use tools are not implemented)",
       )
     }
     return ToolSpec(

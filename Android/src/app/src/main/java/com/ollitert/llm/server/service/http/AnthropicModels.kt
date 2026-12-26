@@ -74,6 +74,8 @@ data class AnthropicMessage(
 @Serializable
 data class AnthropicToolDef(
   val name: String,
+  /** Absent or "custom" for client tools. Anthropic's own tools use a versioned type, such as "bash_20250124". */
+  val type: String? = null,
   val description: String? = null,
   /** JSON Schema for the tool's input — passed straight through to the OAI `parameters` field. */
   val input_schema: JsonElement? = null,
