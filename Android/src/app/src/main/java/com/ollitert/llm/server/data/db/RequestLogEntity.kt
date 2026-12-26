@@ -182,6 +182,34 @@ data class RequestLogEntity(
   companion object {
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** Android reads a row through a 2 MB window. A larger row cannot be read at all. */
+    internal const val MAX_READABLE_EXTRAS_BYTES = 1_900_000
+
+    // A character needs at most 3 bytes in UTF-8, so this is always below the limit above.
+    private const val MAX_EXTRAS_CHARS = 600_000
+    private const val MAX_SHORTENED_TEXT_CHARS = 60_000
+
+    /** Shortens the large texts when the row would be too large to read again. */
+    private fun encodeExtras(ext: ExtrasJson): String {
+      val full = json.encodeToString(ext)
+      if (full.length <= MAX_EXTRAS_CHARS) return full
+      return json.encodeToString(
+        ext.copy(
+          requestBody = shorten(ext.requestBody),
+          responseBody = shorten(ext.responseBody),
+          compactedPrompt = shorten(ext.compactedPrompt),
+          partialText = shorten(ext.partialText),
+        ),
+      )
+    }
+
+    private fun shorten(text: String?): String? =
+      if (text == null || text.length <= MAX_SHORTENED_TEXT_CHARS) {
+        text
+      } else {
+        text.take(MAX_SHORTENED_TEXT_CHARS) + "… [truncated, ${text.length} characters in total]"
+      }
+
     /** Convert an in-memory [RequestLogEntry] to a persistable entity. */
     fun fromEntry(entry: RequestLogEntry): RequestLogEntity {
       val ext = ExtrasJson(
@@ -221,7 +249,7 @@ data class RequestLogEntity(
         isStreaming = entry.isStreaming,
         inputTokenEstimate = entry.inputTokenEstimate,
         maxContextTokens = entry.maxContextTokens,
-        extras = json.encodeToString(ext),
+        extras = encodeExtras(ext),
       )
     }
   }

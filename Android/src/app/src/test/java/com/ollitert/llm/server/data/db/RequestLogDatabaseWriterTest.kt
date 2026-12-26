@@ -44,6 +44,8 @@ class RequestLogDatabaseWriterTest {
     override suspend fun getRecent(limit: Int): List<RequestLogEntity> =
       rows.values.sortedByDescending { it.timestamp }.take(limit)
 
+    override suspend fun clearOversizedExtras(maxBytes: Int) = Unit
+
     override suspend fun deleteAll() {
       writes += "clear"
       rows.clear()
@@ -59,6 +61,20 @@ class RequestLogDatabaseWriterTest {
     }
 
     override suspend fun count(): Int = rows.size
+  }
+
+  @Test
+  fun largeTextsAreShortenedBecauseALargeRowCannotBeReadAgain() {
+    val entry = RequestLogEntry(
+      id = "large", method = "POST", path = "/v1/chat/completions",
+      requestBody = "\u4e2d".repeat(1_000_000), responseBody = "short answer",
+    )
+
+    val entity = RequestLogEntity.fromEntry(entry)
+
+    assertTrue(entity.extras.toByteArray().size < RequestLogEntity.MAX_READABLE_EXTRAS_BYTES)
+    assertEquals("short answer", entity.toEntry().responseBody)
+    assertTrue(entity.toEntry().requestBody.orEmpty().endsWith("1000000 characters in total]"))
   }
 
   @Test

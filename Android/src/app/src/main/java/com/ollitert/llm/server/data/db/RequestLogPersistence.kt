@@ -149,6 +149,8 @@ class RequestLogPersistence @Inject constructor(
     val maxEntries = ServerPrefs.getLogMaxEntries(context)
     val dbLimit = startupLoadLimit(maxEntries)
     databaseWriter.enqueue("load persisted entries") {
+      // One row that is too large makes the whole query fail, and the history stays empty.
+      clearOversizedExtras(RequestLogEntity.MAX_READABLE_EXTRAS_BYTES)
       val entities = getRecent(dbLimit)
       if (entities.isNotEmpty()) {
         RequestLogStore.loadEntries(entities.map { it.toEntry() })
@@ -178,6 +180,9 @@ class RequestLogPersistence @Inject constructor(
    * Schedule periodic pruning based on the user's auto-delete setting.
    * Interval = configured retention period, clamped between 1 minute and 6 hours.
    * If auto-delete is disabled (0), falls back to 6 hours for count-based pruning only.
+   *
+   * The job lives as long as the process, also while the server is stopped: [initialize]
+   * runs once per process, so nothing would start it again with the next server start.
    */
   override fun schedulePruning() {
     pruningJob?.cancel()
@@ -197,13 +202,6 @@ class RequestLogPersistence @Inject constructor(
         prune()
       }
     }
-  }
-
-  override fun shutdown() {
-    pruningJob?.cancel()
-    // Do NOT cancel the scope — pending DB writes (e.g., "Server stopped" event,
-    // clear-on-stop onEntriesCleared()) are launched on this scope earlier in onDestroy().
-    // The scope will be GC'd when the process exits.
   }
 
   companion object {

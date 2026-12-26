@@ -37,6 +37,10 @@ interface RequestLogDao {
   @Query("SELECT * FROM request_logs ORDER BY timestamp DESC, id DESC LIMIT :limit")
   suspend fun getRecent(limit: Int): List<RequestLogEntity>
 
+  /** Removes the details of rows that are too large to read. The rest of the entry stays. */
+  @Query("UPDATE request_logs SET extras = '{}' WHERE length(CAST(extras AS BLOB)) > :maxBytes")
+  suspend fun clearOversizedExtras(maxBytes: Int)
+
   /** Delete all persisted log entries. */
   @Query("DELETE FROM request_logs")
   suspend fun deleteAll()

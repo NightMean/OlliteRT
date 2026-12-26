@@ -41,7 +41,4 @@ interface RequestLogRepository {
 
   /** Load persisted log entries from the database into the in-memory store. */
   fun loadFromDb()
-
-  /** Shut down background jobs and cancel scheduled pruning. */
-  fun shutdown()
 }

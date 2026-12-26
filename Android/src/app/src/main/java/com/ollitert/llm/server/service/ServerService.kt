@@ -578,14 +578,6 @@ class ServerService : Service() {
     if (::wakeLockHelper.isInitialized) {
       wakeLockHelper.release()
     }
-    try {
-      val entryPoint = dagger.hilt.android.EntryPointAccessors.fromApplication(
-        applicationContext, OlliteRTApplication.PersistenceEntryPoint::class.java
-      )
-      entryPoint.requestLogPersistence().shutdown()
-    } catch (e: Exception) {
-      Log.w(TAG, "Failed to shut down RequestLogPersistence", e)
-    }
     modelLifecycle.destroy()
     serviceScope.cancel()
     super.onDestroy()

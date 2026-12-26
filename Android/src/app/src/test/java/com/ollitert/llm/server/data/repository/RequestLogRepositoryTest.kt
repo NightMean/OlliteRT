@@ -41,10 +41,4 @@ class RequestLogRepositoryTest {
     repository.clearPersistedLogs()
     verify { repository.clearPersistedLogs() }
   }
-
-  @Test
-  fun `shutdown calls repository contract`() {
-    repository.shutdown()
-    verify { repository.shutdown() }
-  }
 }

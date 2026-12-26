@@ -56,6 +56,8 @@ class RequestLogPersistenceTest {
     }
     override suspend fun getRecent(limit: Int): List<RequestLogEntity> =
       rows.values.sortedByDescending { it.timestamp }.take(limit)
+    override suspend fun clearOversizedExtras(maxBytes: Int) = Unit
+
     override suspend fun deleteAll() { rows.clear(); deleteAllCount++ }
     override suspend fun deleteOlderThan(olderThanMs: Long) {
       deleteOlderThanCalls.add(olderThanMs)
