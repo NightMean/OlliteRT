@@ -93,6 +93,52 @@ object BridgeUtils {
 
   private const val MARKER = ";base64,"
 
+  private const val DATA_KEY = "\"data\""
+
+  /**
+   * Replaces long base64 values of a JSON `data` key. Anthropic images and OpenAI `input_audio`
+   * send the payload this way, without the `data:` prefix of a URI.
+   */
+  private fun compactBareBase64(body: String): String {
+    var sb: StringBuilder? = null
+    var copied = 0
+    var keyIdx = body.indexOf(DATA_KEY)
+    while (keyIdx >= 0) {
+      var start = skipJsonWhitespace(body, keyIdx + DATA_KEY.length)
+      if (body.getOrNull(start) == ':') start = skipJsonWhitespace(body, start + 1)
+      var end = start
+      if (body.getOrNull(start) == '"') {
+        start++
+        end = start
+        while (end < body.length && isBase64Char(body[end])) end++
+        if (body.getOrNull(end) == '"' && end - start >= BASE64_COMPACT_THRESHOLD_CHARS) {
+          val out = sb ?: StringBuilder(body.length / 4).also { sb = it }
+          out.append(body, copied, start)
+          out.append("▌ PLACEHOLDER — ${decodedBase64Size(body, start, end)} base64 data ▌")
+          copied = end
+        }
+      }
+      keyIdx = body.indexOf(DATA_KEY, maxOf(end, keyIdx + DATA_KEY.length))
+    }
+    return sb?.append(body, copied, body.length)?.toString() ?: body
+  }
+
+  private fun skipJsonWhitespace(body: String, from: Int): Int {
+    var i = from
+    while (i < body.length && body[i].isWhitespace()) i++
+    return i
+  }
+
+  /** The backslash is included because JSON can escape "/" as "\/". */
+  private fun isBase64Char(ch: Char): Boolean =
+    ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '+' || ch == '/' || ch == '=' || ch == '\\'
+
+  private fun decodedBase64Size(body: String, start: Int, end: Int): String {
+    var chars = 0L
+    for (i in start until end) if (body[i] != '=' && body[i] != '\\') chars++
+    return (chars * 3L / 4L).humanReadableSize()
+  }
+
   /**
    * Replaces long base64 data URIs with a placeholder showing the MIME type and decoded size.
    *
@@ -105,7 +151,8 @@ object BridgeUtils {
    * → "data:image/png;base64,▌ PLACEHOLDER — 3.2 MB image data ▌"
    * ```
    */
-  fun compactBase64DataUris(body: String): String {
+  fun compactBase64DataUris(rawBody: String): String {
+    val body = compactBareBase64(rawBody)
     if (!body.contains(MARKER)) return body
 
     val sb = StringBuilder(body.length / 4)
@@ -139,14 +186,7 @@ object BridgeUtils {
       // Scan forward to find end of base64 payload
       val payloadStart = markerIdx + MARKER.length
       var payloadEnd = payloadStart
-      while (payloadEnd < body.length) {
-        val ch = body[payloadEnd]
-        if (ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '+' || ch == '/' || ch == '=' || ch == '\\') {
-          payloadEnd++
-        } else {
-          break
-        }
-      }
+      while (payloadEnd < body.length && isBase64Char(body[payloadEnd])) payloadEnd++
 
       val payloadLen = payloadEnd - payloadStart
       if (payloadLen < BASE64_COMPACT_THRESHOLD_CHARS) {
@@ -157,9 +197,7 @@ object BridgeUtils {
       }
 
       // Replace with placeholder
-      val base64Chars = body.substring(payloadStart, payloadEnd).count { it != '=' && it != '\\' }
-      val decodedBytes = (base64Chars * 3L) / 4L
-      val sizeLabel = decodedBytes.humanReadableSize()
+      val sizeLabel = decodedBase64Size(body, payloadStart, payloadEnd)
       val cleanMime = mimeType.replace("\\/", "/")
       val category = cleanMime.substringBefore('/')
 
