@@ -68,6 +68,12 @@ internal object InferenceModelPreparer {
       model.instance = null
       return err
     }
+    // Only a server stop or reload interrupts this thread. Its cleanup can be over already,
+    // and then nothing else would close the new engine.
+    if (Thread.currentThread().isInterrupted) {
+      ServerLlmModelHelper.safeCleanup(model)
+      return "server stopped"
+    }
     model.initializedWithVision = supportImage
     ServerMetrics.setActiveAccelerator(model.loadedAccelerator)
     return null
