@@ -128,30 +128,33 @@ class ModelCatalogMerger internal constructor(
       if (assetContent != null) bundledAllowlist = ModelAllowlistJson.decode(assetContent)
     } catch (e: Exception) { onError("bundled-asset", e) }
 
-    val seenModelIds = mutableSetOf<String>()
-    for (file in filesToProcess) {
+    val decodedFiles = filesToProcess.mapNotNull { file ->
       try {
-        var decoded = ModelAllowlistJson.decode(file.readText())
-
-        // For Official file: use bundled asset if it has higher contentVersion
-        if (file.name == MODEL_ALLOWLIST_OFFICIAL_FILENAME && bundledAllowlist != null) {
-          if (bundledAllowlist.contentVersion > decoded.contentVersion) {
-            decoded = bundledAllowlist
-          }
-        }
-
-        if (decoded.contentVersion > bestContentVersion) {
-          bestContentVersion = decoded.contentVersion
-        }
-
-        for (model in decoded.models) {
-          if (model.modelId !in seenModelIds) {
-            seenModelIds.add(model.modelId)
-            allModels.add(model)
-          }
-        }
+        file.name to ModelAllowlistJson.decode(file.readText())
       } catch (e: Exception) {
         onError(file.name, e)
+        null
+      }
+    }.toMap()
+
+    // The bundled list replaces an official file that is older, missing or damaged. Without
+    // it, a custom source that is downloaded first hides all built-in models.
+    val official = if (officialEnabled) {
+      listOfNotNull(decodedFiles[MODEL_ALLOWLIST_OFFICIAL_FILENAME], bundledAllowlist)
+        .maxByOrNull { it.contentVersion }
+    } else null
+
+    val seenModelIds = mutableSetOf<String>()
+    for (decoded in listOfNotNull(official) + (decodedFiles - MODEL_ALLOWLIST_OFFICIAL_FILENAME).values) {
+      if (decoded.contentVersion > bestContentVersion) {
+        bestContentVersion = decoded.contentVersion
+      }
+
+      for (model in decoded.models) {
+        if (model.modelId !in seenModelIds) {
+          seenModelIds.add(model.modelId)
+          allModels.add(model)
+        }
       }
     }
 

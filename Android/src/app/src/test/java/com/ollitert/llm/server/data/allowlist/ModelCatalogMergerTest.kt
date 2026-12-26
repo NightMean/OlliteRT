@@ -309,6 +309,27 @@ class ModelCatalogMergerTest {
   }
 
   @Test
+  fun customSourceDoesNotHideBuiltInModelsWhenOfficialFileIsMissingOrDamaged() {
+    val dir = createTempDirectory("allowlist-custom-only").toFile()
+    try {
+      File(dir, "model_allowlist_custom.json").writeText(minimalAllowlistJson.replace("TestModel", "CustomModel"))
+      fun load(enabled: Set<String>?) = ModelCatalogMerger(
+        externalFilesDir = dir,
+        assetReader = { minimalAllowlistJson },
+        enabledCacheFilenames = { enabled },
+      ).load().map { it.name }
+
+      assertEquals(listOf("TestModel", "CustomModel"), load(enabled = null))
+      assertEquals(listOf("CustomModel"), load(enabled = setOf("model_allowlist_custom.json")))
+
+      File(dir, MODEL_ALLOWLIST_OFFICIAL_FILENAME).writeText("{ damaged")
+      assertEquals(listOf("TestModel", "CustomModel"), load(enabled = null))
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
   fun loadsAndMergesMultipleRepoFiles() {
     val dir = createTempDirectory("allowlist-multi").toFile()
     try {
