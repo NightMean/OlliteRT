@@ -295,8 +295,8 @@ fun OlliteRTNavHost(
         if (reposChanged.value) {
           settingsViewModel.refreshRepositoryCounts()
           settingsBackStackEntry.savedStateHandle["reposChanged"] = false
-          navController.previousBackStackEntry?.savedStateHandle
-            ?.set("reposChanged", true)
+          // Settings can be opened from any tab, so do not leave this to the previous screen.
+          modelManagerViewModel.loadModelAllowlist()
         }
       }
       val settingsServerStatus by serverViewModel.status.collectAsStateWithLifecycle()
