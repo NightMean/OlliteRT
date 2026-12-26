@@ -93,6 +93,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 
 private const val TAG = "OlliteRT.Download"
+private const val HTTP_RANGE_NOT_SATISFIABLE = 416
 
 private sealed interface DownloadOutcome {
   data object Completed : DownloadOutcome
@@ -224,7 +225,7 @@ class DownloadWorker @AssistedInject internal constructor(
         val createdTmpFiles: MutableList<File> = mutableListOf()
         return@withContext try {
           // Set the worker as a foreground service immediately.
-          setForeground(createForegroundInfo(progress = 0, modelName = modelName))
+          showProgressNotification(progress = 0, modelName = modelName)
 
           // Collect data for all files.
           val allFiles: MutableList<DownloadFile> = mutableListOf()
@@ -262,6 +263,17 @@ class DownloadWorker @AssistedInject internal constructor(
             // Read the tmp file and see if it is partially downloaded.
             val outputTmpFile = File(outputDir, "${file.fileName}.$TMP_FILE_EXT")
             createdTmpFiles.add(outputTmpFile)
+            // The process can end between the last byte and the rename. A server answers a
+            // request for the bytes after the end with an error, so do not ask it.
+            if (file.expectedBytes > 0 && outputTmpFile.length() >= file.expectedBytes) {
+              if (validateDownloadedArtifact(outputTmpFile, file.expectedBytes) == null) {
+                currentCoroutineContext().ensureActive()
+                finalizeDownloadedFile(outputTmpFile, originalFile)
+                downloadedBytes += originalFile.length()
+                continue
+              }
+              if (!outputTmpFile.delete()) Log.w(TAG, "Could not remove invalid staging file: ${outputTmpFile.name}")
+            }
             val outputFileBytes = outputTmpFile.length()
 
             val originalSite = modelScopeSiteForUrl(file.url)
@@ -317,6 +329,8 @@ class DownloadWorker @AssistedInject internal constructor(
                 val repoNotFound = originalSite == null &&
                   connection.readErrorPrefix()?.contains("Repository Not Found", ignoreCase = true) == true
                 Log.w(TAG, "Download failed: HTTP ${connection.responseCode}")
+                // The partial file does not match the file on the server. The next try starts again.
+                if (connection.responseCode == HTTP_RANGE_NOT_SATISFIABLE) outputTmpFile.delete()
                 throw HttpErrorException(connection.responseCode, isRepoNotFound = repoNotFound, isModelScope = originalSite != null)
               }
 
@@ -365,11 +379,9 @@ class DownloadWorker @AssistedInject internal constructor(
                   // the visible progress far less often.
                   if (curTs - lastForegroundUpdateTs > DOWNLOAD_FOREGROUND_UPDATE_INTERVAL_MS) {
                     lastForegroundUpdateTs = curTs
-                    setForeground(
-                      createForegroundInfo(
-                        progress = if (totalBytes > 0) (downloadedBytes * 100 / totalBytes).toInt() else 0,
-                        modelName = modelName,
-                      )
+                    showProgressNotification(
+                      progress = if (totalBytes > 0) (downloadedBytes * 100 / totalBytes).toInt() else 0,
+                      modelName = modelName,
                     )
                   }
                   Log.d(TAG, "downloadedBytes: $downloadedBytes")
@@ -533,6 +545,24 @@ class DownloadWorker @AssistedInject internal constructor(
       if (staging.exists()) staging.deleteRecursively()
     }
     archive.delete()
+  }
+
+  private var isForegroundRefused = false
+
+  /**
+   * Android can refuse a foreground service, for example when WorkManager starts a waiting
+   * download while the app is closed. The download then continues without the notification.
+   */
+  private suspend fun showProgressNotification(progress: Int, modelName: String) {
+    if (isForegroundRefused) return
+    try {
+      setForeground(createForegroundInfo(progress = progress, modelName = modelName))
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: IllegalStateException) {
+      isForegroundRefused = true
+      Log.w(TAG, "Foreground service not allowed, the download continues without it", e)
+    }
   }
 
   override suspend fun getForegroundInfo(): ForegroundInfo {
