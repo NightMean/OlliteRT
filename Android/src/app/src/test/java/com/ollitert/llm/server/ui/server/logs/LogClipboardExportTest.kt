@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.ui.server.logs
 
+import com.ollitert.llm.server.common.DeviceDetails
 import com.ollitert.llm.server.data.model.RequestLogEntry
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -28,10 +29,12 @@ class LogClipboardExportTest {
   /** The export is assembled from parts, so every entry count must still give valid JSON. */
   @Test
   fun exportIsValidJsonForEveryEntryCount() {
+    val device = DeviceDetails("OnePlus \"12\"", "16 (API 36)", "SM8650 (Snapdragon 8 Gen 3)", "Hexagon V75", "12.0 GB")
     val body = "line 1\nline \"2\""
     for (count in 0..2) {
       val entries = List(count) { RequestLogEntry(id = "$it", method = "POST", path = "/v1/completions", compactedPrompt = body) }
-      val root = Json.parseToJsonElement(buildString { writeLogsJson(entries, this) }).jsonObject
+      val root = Json.parseToJsonElement(buildString { writeLogsJson(entries, device, this) }).jsonObject
+      assertEquals(device.chip, root.getValue("chip").jsonPrimitive.content)
       assertEquals("$count", root.getValue("entry_count").jsonPrimitive.content)
       val exported = root.getValue("entries").jsonArray.map { it.jsonObject }
       assertEquals(entries.map { it.id to body }, exported.map {

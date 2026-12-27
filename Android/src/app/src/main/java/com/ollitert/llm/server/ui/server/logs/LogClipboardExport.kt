@@ -24,6 +24,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.DeviceDetails
 import com.ollitert.llm.server.common.copyToClipboard
 import com.ollitert.llm.server.common.createDirectories
 import com.ollitert.llm.server.common.isCausedByFullStorage
@@ -103,7 +104,7 @@ private val prettyJson = Json { prettyPrint = true; prettyPrintIndent = "  " }
  * Write the full JSON export as formatted text. Entries are converted one at a time, because
  * the bodies of all entries together can be larger than the memory that a loaded model leaves.
  */
-internal fun writeLogsJson(entries: List<RequestLogEntry>, out: Appendable) {
+internal fun writeLogsJson(entries: List<RequestLogEntry>, device: DeviceDetails, out: Appendable) {
   val header = buildJsonObject {
     put("exported_at", formatTimestamp(System.currentTimeMillis()))
     put("app", "OlliteRT")
@@ -112,6 +113,11 @@ internal fun writeLogsJson(entries: List<RequestLogEntry>, out: Appendable) {
     put("app_flavor", BuildConfig.FLAVOR)
     put("app_build_type", BuildConfig.BUILD_TYPE)
     put("app_git_hash", BuildConfig.GIT_HASH)
+    put("device", device.device)
+    put("android", device.android)
+    put("chip", device.chip)
+    put("npu", device.npu)
+    put("memory", device.memory)
     put("entry_count", entries.size)
   }
   out.append(prettyJson.encodeToString(JsonElement.serializer(), header).removeSuffix("\n}"))
@@ -126,7 +132,7 @@ internal fun writeLogsJson(entries: List<RequestLogEntry>, out: Appendable) {
 /** Build JSON on a background thread to avoid UI jank with large log sets (2500+ entries). */
 internal suspend fun copyAllLogsToClipboard(context: Context, entries: List<RequestLogEntry>) {
   try {
-    val json = withContext(Dispatchers.Default) { buildString { writeLogsJson(entries, this) } }
+    val json = withContext(Dispatchers.Default) { buildString { writeLogsJson(entries, DeviceDetails.read(context), this) } }
     copyToClipboard(
       context, "OlliteRT Logs", json,
       toastOverride = context.getString(R.string.toast_copied_entries_json, entries.size)
@@ -176,7 +182,7 @@ internal suspend fun exportLogsAsJson(context: Context, entries: List<RequestLog
     val file = withContext(Dispatchers.IO) {
       val f = newExportFile(context, "ollitert_logs_", "json")
       try {
-        f.bufferedWriter().use { writeLogsJson(entries, it) }
+        f.bufferedWriter().use { writeLogsJson(entries, DeviceDetails.read(context), it) }
       } catch (e: OutOfMemoryError) {
         f.delete()
         // One very large entry can still be too much. The server must keep running.
@@ -239,9 +245,10 @@ internal suspend fun exportLogcat(context: Context) {
           .redirectErrorStream(true)
           .start()
         // Stream directly from process to file to avoid holding the entire buffer in memory.
-        // Prepend a version header so bug reports always carry build identifiers even when
+        // Prepend a version header so bug reports always carry build and device details even when
         // the dump is pasted in fragments.
         f.outputStream().use { output ->
+          val device = DeviceDetails.read(context)
           val header = buildString {
             appendLine("=== OlliteRT logcat export ===")
             appendLine("exported_at: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
@@ -250,6 +257,11 @@ internal suspend fun exportLogcat(context: Context) {
             appendLine("app_flavor: ${BuildConfig.FLAVOR}")
             appendLine("app_build_type: ${BuildConfig.BUILD_TYPE}")
             appendLine("app_git_hash: ${BuildConfig.GIT_HASH}")
+            appendLine("device: ${device.device}")
+            appendLine("android: ${device.android}")
+            appendLine("chip: ${device.chip}")
+            appendLine("npu: ${device.npu}")
+            appendLine("memory: ${device.memory}")
             appendLine("==============================")
           }
           output.write(header.toByteArray(Charsets.UTF_8))

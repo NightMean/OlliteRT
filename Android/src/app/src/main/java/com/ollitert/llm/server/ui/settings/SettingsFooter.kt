@@ -18,7 +18,6 @@ package com.ollitert.llm.server.ui.settings
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -54,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.google.android.gms.oss.licenses.v2.OssLicensesMenuActivity
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.DeviceDetails
 import com.ollitert.llm.server.common.GitHubConfig
 
 import com.ollitert.llm.server.ui.common.openLink
@@ -102,10 +102,14 @@ internal fun ColumnScope.SettingsFooter(vm: SettingsViewModel, context: Context)
         .clip(RoundedCornerShape(8.dp))
         .clickable {
           val activeModel = vm.activeModelName.value ?: "None"
+          val device = DeviceDetails.read(context)
           val deviceInfo = listOf(
             "- App version: OlliteRT v${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH}) [${BuildConfig.CHANNEL}]",
-            "- Device: ${Build.MANUFACTURER} ${Build.MODEL}",
-            "- Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            "- Device: ${device.device}",
+            "- Android: ${device.android}",
+            "- Chip: ${device.chip}",
+            "- NPU: ${device.npu}",
+            "- Memory: ${device.memory}",
             "- LLM Model: $activeModel",
           ).joinToString("\n")
           val encoded = URLEncoder.encode(deviceInfo, "UTF-8")

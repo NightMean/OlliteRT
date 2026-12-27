@@ -103,6 +103,8 @@ body:
         - App version: OlliteRT v___ (e.g. v0.8.0)
         - Device: [manufacturer] [model] (e.g. Samsung Galaxy S23 Ultra)
         - Android: [version] (e.g. Android 14)
+        - Chip: [name] (e.g. Snapdragon 8 Gen 3)
+        - Memory: [size] (e.g. 12 GB)
         - LLM Model: [LLM model name used] (e.g. Gemma-4-E2B-it)
     validations:
       required: true

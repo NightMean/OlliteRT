@@ -45,12 +45,11 @@ data class MemoryReading(
         appHeapUsedBytes = runtime.totalMemory() - runtime.freeMemory(),
         appTotalPssBytes = Debug.getPss() * 1024L,
         deviceAvailRamBytes = device.availMem,
-        deviceTotalRamBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-          device.advertisedMem
-        } else {
-          device.totalMem
-        },
+        deviceTotalRamBytes = device.totalRamBytes,
       )
     }
   }
 }
+
+internal val ActivityManager.MemoryInfo.totalRamBytes: Long
+  get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) advertisedMem else totalMem
