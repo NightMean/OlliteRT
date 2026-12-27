@@ -694,7 +694,12 @@ private suspend fun withRequestLoggingBody(
     emitDebugStackTrace(t, "ktor_serve_catch_all", null)
     responseBodySnapshot = t.message
     val errorMsg = if (t is OutOfMemoryError) "out_of_memory" else "internal_error"
-    val suggestion = if (t is OutOfMemoryError) "Try a smaller model or reduce max_tokens" else null
+    // The app's own memory was full, which a large request causes. Most model memory is outside of it.
+    val suggestion = if (t is OutOfMemoryError) {
+      "Send a smaller image or audio file, or a shorter prompt. If it still fails, try a smaller model."
+    } else {
+      null
+    }
     errorInClientFormat(httpInternalError(errorMsg, suggestion))
   }
 
