@@ -18,7 +18,12 @@ package com.ollitert.llm.server.ui.modelrepos
 
 import android.content.Context
 import android.util.Log
+import com.ollitert.llm.server.data.allowlist.AllowedModel
+import com.ollitert.llm.server.data.allowlist.DefaultConfig
+import com.ollitert.llm.server.data.allowlist.ModelAllowlist
+import com.ollitert.llm.server.data.model.Repository
 import com.ollitert.llm.server.data.repository.FakeProtoDataStoreRepository
+import com.ollitert.llm.server.data.repository.ModelStorageRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -26,10 +31,13 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -45,6 +53,8 @@ class RepositoryViewModelHelpersTest {
     Dispatchers.setMain(testDispatcher)
     mockkStatic(Log::class)
     every { Log.d(any(), any()) } returns 0
+    every { Log.w(any<String>(), any<String>()) } returns 0
+    every { Log.w(any<String>(), any<String>(), any()) } returns 0
     every { Log.e(any(), any()) } returns 0
     every { Log.e(any(), any(), any()) } returns 0
     val mockContext: Context = mockk(relaxed = true)
@@ -103,5 +113,69 @@ class RepositoryViewModelHelpersTest {
     assertEquals(2, result.size)
     assertTrue(result.contains("model-a"))
     assertTrue(result.contains("model-c"))
+  }
+
+  @Test
+  fun loadRepoDetailSkipsEntriesWithoutUsableAccelerators() = runTest(testDispatcher) {
+    val dataStore = FakeProtoDataStoreRepository()
+    val repo = Repository(
+      id = "custom",
+      url = "https://example.test/list.json",
+      enabled = true,
+      isBuiltIn = false,
+      contentVersion = 1,
+      lastRefreshMs = 0L,
+      lastError = "",
+      name = "Custom",
+    )
+    dataStore.addRepository(repo)
+
+    val storage = mockk<ModelStorageRepository>(relaxed = true)
+    every { storage.readFromDiskCache(repo.cacheFilename) } returns ModelAllowlist(
+      models = listOf(
+        AllowedModel(
+          name = "BadAccel",
+          modelId = "test/bad",
+          modelFile = "bad.litertlm",
+          description = "invalid accel",
+          sizeInBytes = 100L,
+          defaultConfig = DefaultConfig(accelerators = "vulkan"),
+        ),
+        AllowedModel(
+          name = "GoodModel",
+          modelId = "test/good",
+          modelFile = "good.litertlm",
+          description = "valid",
+          sizeInBytes = 100L,
+          defaultConfig = DefaultConfig(accelerators = "cpu"),
+          url = "https://example.test/good.litertlm",
+        ),
+        AllowedModel(
+          name = "RefusedModel",
+          modelId = "test/refused",
+          modelFile = "refused.litertlm",
+          description = "refused",
+          sizeInBytes = 100L,
+          defaultConfig = DefaultConfig(accelerators = "cpu"),
+          url = "http://8.8.8.8/refused.litertlm",
+        ),
+      ),
+    )
+
+    val mockContext: Context = mockk(relaxed = true)
+    val detailVm = RepositoryViewModel(
+      protoDataStoreRepository = dataStore,
+      context = mockContext,
+      modelStorageRepository = storage,
+      ioDispatcher = testDispatcher,
+    )
+
+    detailVm.loadRepoDetail("custom")
+    advanceUntilIdle()
+
+    val details = detailVm.uiState.value.detailModels
+    assertEquals(listOf("GoodModel", "RefusedModel"), details.map { it.name })
+    assertFalse(details[0].downloadRefused)
+    assertTrue(details[1].downloadRefused)
   }
 }

@@ -38,9 +38,14 @@ internal data class ModelGroup(val variants: List<Model>) {
  * Puts each variant in the group of its parent from the same source. Other models stay on their own,
  * also those that cannot be used, because only their own card can show the reason.
  */
-internal fun groupModelVariants(models: List<Model>): List<ModelGroup> {
+internal fun groupModelVariants(
+  models: List<Model>,
+  isDownloaded: (Model) -> Boolean = { false },
+): List<ModelGroup> {
   fun key(model: Model, name: String) = model.sourceRepositoryId to name
-  fun canBeUsed(model: Model) = model.incompatibilityReason == null && !model.downloadRefused
+  // An already-downloaded model remains usable even if its remote download link is now refused.
+  fun canBeUsed(model: Model) =
+    model.incompatibilityReason == null && (!model.downloadRefused || isDownloaded(model))
   val parents = models.filter { it.parentModelName.isEmpty() && canBeUsed(it) }
     .mapTo(mutableSetOf()) { key(it, it.name) }
   val (variants, primaries) = models.partition {

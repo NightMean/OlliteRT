@@ -22,6 +22,7 @@ import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 
 import android.content.Context
 import android.util.Log
+import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.SemVer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -138,9 +139,12 @@ class RepositoryManager @Inject constructor(
       val repoDesc = truncateMetadata(allowlist.sourceDescription, MAX_REPO_DESCRIPTION_LENGTH)
       val repoIcon = truncateMetadata(allowlist.sourceIconUrl, MAX_REPO_ICON_URL_LENGTH)
 
-      compatibleModels[entry.id] = filtered.models.take(MAX_MODELS_PER_REPO)
-      val validModels = filtered.models
-        .filter { isValidDownloadFileName(it.modelFile) && modelFilter(it) }
+      val sanitizedCompatible = filtered.models
+        .filter { it.hasValidArtifactPaths() }
+        .map { it.copy(localModelFilePathOverride = null) }
+      compatibleModels[entry.id] = sanitizedCompatible.take(MAX_MODELS_PER_REPO)
+      val validModels = sanitizedCompatible
+        .filter(modelFilter)
         .withUsableAccelerator()
         .take(MAX_MODELS_PER_REPO)
 
@@ -192,17 +196,41 @@ class RepositoryManager @Inject constructor(
     )
   }
 
-  suspend fun refreshAll(allowlistLoader: AllowlistLoader): RefreshResult = withContext(Dispatchers.IO) {
+  suspend fun refreshAll(allowlistLoader: AllowlistLoader): RefreshResult =
+    refreshAll(allowlistLoader, ::fetchBoundedJsonResult)
+
+  internal suspend fun refreshAll(
+    allowlistLoader: AllowlistLoader,
+    fetchJson: (String) -> FetchResult,
+  ): RefreshResult = withContext(Dispatchers.IO) {
     val repos = protoDataStoreRepository.readRepositories()
     val failedIds = mutableSetOf<String>()
     val refreshed = mutableListOf<RefreshedRepo>()
     for (repo in repos) {
       if (!repo.enabled || repo.url.isBlank()) continue
       try {
-        val rawJson = fetchBoundedJson(repo.url)
-        if (rawJson == null) {
-          failedIds.add(repo.id)
-          continue
+        val rawJson = when (val fetchResult = fetchJson(repo.url)) {
+          is FetchResult.Success -> fetchResult.body
+          is FetchResult.HttpError -> {
+            val errorMessage = "HTTP ${fetchResult.code}".take(MAX_REPO_ERROR_LENGTH)
+            failedIds.add(repo.id)
+            protoDataStoreRepository.changeRepository(repo.id) { it.copy(lastError = errorMessage) }
+            continue
+          }
+          is FetchResult.NetworkError -> {
+            val errorMessage = fetchResult.message.ifBlank { UNKNOWN_ERROR_FALLBACK }.take(MAX_REPO_ERROR_LENGTH)
+            failedIds.add(repo.id)
+            protoDataStoreRepository.changeRepository(repo.id) { it.copy(lastError = errorMessage) }
+            continue
+          }
+          FetchResult.PublicHttpRefused -> {
+            val errorMessage = context.getString(R.string.http_only_in_own_network)
+              .ifBlank { "http:// is allowed only in the own network" }
+              .take(MAX_REPO_ERROR_LENGTH)
+            failedIds.add(repo.id)
+            protoDataStoreRepository.changeRepository(repo.id) { it.copy(lastError = errorMessage) }
+            continue
+          }
         }
         val allowlist = ModelAllowlistJson.decode(rawJson)
         if (allowlist.models.isEmpty()) {
@@ -255,8 +283,8 @@ class RepositoryManager @Inject constructor(
     RefreshResult(failedRepoIds = failedIds, refreshed = refreshed)
   }
 
-  private fun fetchBoundedJson(url: String): String? =
-    fetchBounded(url, userAgent = "OlliteRT-RepoRefresh")
+  private fun fetchBoundedJsonResult(url: String): FetchResult =
+    fetchBoundedResult(url, userAgent = "OlliteRT-RepoRefresh")
 
   companion object {
     /** Dedup with [ModelListMerger] — first repo wins. Returns (AllowedModel, repoName, repoId) triples. */
@@ -298,9 +326,7 @@ class RepositoryManager @Inject constructor(
       }
     }
 
-    fun isValidDownloadFileName(filename: String): Boolean =
-      filename.isNotEmpty() && !filename.contains('/') && !filename.contains('\\')
-        && filename != "." && filename != ".."
+    fun isValidDownloadFileName(filename: String): Boolean = isSafePathSegment(filename)
 
     fun truncateMetadata(value: String, maxLength: Int): String = value.take(maxLength)
   }

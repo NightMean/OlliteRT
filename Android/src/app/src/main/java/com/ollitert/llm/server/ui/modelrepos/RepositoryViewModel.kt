@@ -26,9 +26,11 @@ import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.SemVer
 import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 import com.ollitert.llm.server.data.allowlist.FetchResult
+import com.ollitert.llm.server.data.allowlist.downloadUrls
 import com.ollitert.llm.server.data.allowlist.fetchBoundedResult
 import com.ollitert.llm.server.data.allowlist.findPublicHttpUrls
 import com.ollitert.llm.server.data.allowlist.hasOnlyRefusedDownloads
+import com.ollitert.llm.server.data.allowlist.withUsableAccelerator
 import com.ollitert.llm.server.data.allowlist.ModelAllowlist
 import com.ollitert.llm.server.data.allowlist.ModelAllowlistJson
 import com.ollitert.llm.server.data.allowlist.REPO_LIMIT_WARNING_THRESHOLD
@@ -104,6 +106,8 @@ class RepositoryViewModel @Inject constructor(
           isLoading = false,
           repoCountWarning = userRepoCount >= REPO_LIMIT_WARNING_THRESHOLD,
         ) }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e(TAG, "Failed to load repositories", e)
         _uiState.update { it.copy(isLoading = false) }
@@ -196,6 +200,8 @@ class RepositoryViewModel @Inject constructor(
       _uiState.update { it.copy(isLoading = true) }
       val repos = try {
         protoDataStoreRepository.readRepositories()
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e(TAG, "Failed to read repositories for detail", e)
         _uiState.update { it.copy(isLoading = false) }
@@ -218,9 +224,14 @@ class RepositoryViewModel @Inject constructor(
             contentVersion = maxOf(repo.contentVersion, allowlist.contentVersion),
             modelCount = allowlist.models.size,
           )
-          val urls = allowlist.models.map { it.toModel().url }
-          val refusedUrls = findPublicHttpUrls(urls)
-          val detailModels = allowlist.models.zip(urls) { m, url ->
+          val usableEntries = allowlist.models.mapNotNull { m ->
+            m.withUsableAccelerator()?.let { m to it.toModel() }
+          }
+          val refusedUrls = findPublicHttpUrls(
+            usableEntries.flatMap { (_, model) -> model.downloadUrls() },
+            dispatcher = ioDispatcher,
+          )
+          val detailModels = usableEntries.map { (m, model) ->
             val compatible = m.isCompatibleWith(appVersion)
             RepoDetailModel(
               name = m.name,
@@ -232,13 +243,15 @@ class RepositoryViewModel @Inject constructor(
                 !compatible && m.maxAppVersion != null -> "Not available after v${m.maxAppVersion}"
                 else -> ""
               },
-              downloadRefused = url in refusedUrls,
+              downloadRefused = model.downloadUrls().any { it in refusedUrls },
             )
           }.sortedBy { it.isIncompatible || it.downloadRefused }
           enriched to detailModels
         } else {
           repo to emptyList()
         }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.w(TAG, "Failed to read disk cache for repo '$repoId'", e)
         repo to emptyList()

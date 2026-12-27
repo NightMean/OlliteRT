@@ -18,6 +18,7 @@ package com.ollitert.llm.server.worker
 
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.common.SemVer
+import com.ollitert.llm.server.data.allowlist.readBoundedText
 import com.ollitert.llm.server.data.prefs.HTTP_CONNECT_TIMEOUT_MS
 import com.ollitert.llm.server.data.prefs.HTTP_READ_TIMEOUT_MS
 import kotlinx.serialization.json.Json
@@ -25,6 +26,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -43,6 +45,8 @@ internal sealed class GitHubResponse {
 internal class UpdateCheckException(val httpCode: Int, val url: String) : Exception("HTTP $httpCode: $url")
 
 internal object GitHubReleaseClient {
+  internal const val MAX_GITHUB_RESPONSE_CHARS = 2 * 1024 * 1024
+
   // Tag patterns for channel-aware filtering (internal for testability)
   val STABLE_TAG_PATTERN = Regex("^v\\d+\\.\\d+\\.\\d+$")
   val BETA_TAG_PATTERN = Regex("^v\\d+\\.\\d+\\.\\d+(-beta\\.\\d+)?$")
@@ -58,8 +62,15 @@ internal object GitHubReleaseClient {
     return ownPattern.matches(tag)
   }
 
-  fun fetchGitHub(url: String, etag: String?): GitHubResponse {
-    val connection = URL(url).openConnection() as HttpURLConnection
+  fun fetchGitHub(url: String, etag: String?): GitHubResponse =
+    fetchGitHub(url, etag) { URL(it).openConnection() as HttpURLConnection }
+
+  internal fun fetchGitHub(
+    url: String,
+    etag: String?,
+    openConnection: (String) -> HttpURLConnection,
+  ): GitHubResponse {
+    val connection = openConnection(url)
     try {
       connection.connectTimeout = HTTP_CONNECT_TIMEOUT_MS
       connection.readTimeout = HTTP_READ_TIMEOUT_MS
@@ -73,7 +84,13 @@ internal object GitHubReleaseClient {
       return when {
         code == 304 -> GitHubResponse.NotModified
         code in 200..299 -> {
-          val body = connection.inputStream.bufferedReader().use { it.readText() }
+          val contentLength = connection.getHeaderField("Content-Length")?.toLongOrNull()
+          if (contentLength != null && contentLength > MAX_GITHUB_RESPONSE_CHARS) {
+            throw IOException("GitHub API response too large ($contentLength bytes)")
+          }
+          val body = connection.inputStream.bufferedReader().use {
+            it.readBoundedText(MAX_GITHUB_RESPONSE_CHARS)
+          } ?: throw IOException("GitHub API response exceeded size limit")
           val responseEtag = connection.getHeaderField("ETag")
           GitHubResponse.Success(body, responseEtag)
         }

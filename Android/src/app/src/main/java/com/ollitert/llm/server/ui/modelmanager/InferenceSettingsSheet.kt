@@ -74,7 +74,21 @@ import com.ollitert.llm.server.data.model.isNpu
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.llmSupportThinking
 import com.ollitert.llm.server.data.prefs.ConfigKeys
+import com.ollitert.llm.server.data.prefs.DEFAULT_MAX_TOKEN
+import com.ollitert.llm.server.data.prefs.DEFAULT_TEMPERATURE
 import com.ollitert.llm.server.data.prefs.DEFAULT_THINKING_BUDGET_TOKENS
+import com.ollitert.llm.server.data.prefs.DEFAULT_TOPK
+import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
+import com.ollitert.llm.server.data.prefs.MAX_MAX_TOKENS
+import com.ollitert.llm.server.data.prefs.MAX_TEMPERATURE
+import com.ollitert.llm.server.data.prefs.MAX_THINKING_BUDGET_TOKENS
+import com.ollitert.llm.server.data.prefs.MAX_TOPK
+import com.ollitert.llm.server.data.prefs.MAX_TOPP
+import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
+import com.ollitert.llm.server.data.prefs.MIN_TEMPERATURE
+import com.ollitert.llm.server.data.prefs.MIN_THINKING_BUDGET_TOKENS
+import com.ollitert.llm.server.data.prefs.MIN_TOPK
+import com.ollitert.llm.server.data.prefs.MIN_TOPP
 import com.ollitert.llm.server.data.prefs.NumberSliderConfig
 import com.ollitert.llm.server.data.prefs.configSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.prefs.configTemperature
@@ -89,9 +103,6 @@ import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
 import com.ollitert.llm.server.ui.common.TooltipIconButton
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import java.util.Locale
-
-/** Lower bound of the thinking budget slider — below this, reasoning is rarely coherent. */
-private const val MIN_THINKING_BUDGET_TOKENS = 128
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,16 +126,16 @@ fun InferenceSettingsSheet(
   val fixedContextTokens = model.fixedContextTokens
 
   var temperature by remember {
-    mutableFloatStateOf(configValues.configTemperature() ?: 1.0f)
+    mutableFloatStateOf(configValues.configTemperature() ?: DEFAULT_TEMPERATURE)
   }
   var maxTokens by remember {
-    mutableIntStateOf(fixedContextTokens ?: configValues.maxTokensInt() ?: 1024)
+    mutableIntStateOf(fixedContextTokens ?: configValues.maxTokensInt() ?: DEFAULT_MAX_TOKEN)
   }
   var topK by remember {
-    mutableIntStateOf(configValues.configTopK() ?: 40)
+    mutableIntStateOf(configValues.configTopK() ?: DEFAULT_TOPK)
   }
   var topP by remember {
-    mutableFloatStateOf(configValues.configTopP() ?: 0.95f)
+    mutableFloatStateOf(configValues.configTopP() ?: DEFAULT_TOPP)
   }
   var enableThinking by remember {
     mutableStateOf(configValues.configThinkingEnabled() ?: false)
@@ -159,10 +170,10 @@ fun InferenceSettingsSheet(
       return if (c is NumberSliderConfig) c.sliderMin to c.sliderMax else null
     }
     mapOf(
-      "temp" to (range(ConfigKeys.TEMPERATURE) ?: (0f to 2f)),
-      "maxTokens" to (range(ConfigKeys.MAX_TOKENS) ?: (1f to 4096f)),
-      "topK" to (range(ConfigKeys.TOPK) ?: (1f to 100f)),
-      "topP" to (range(ConfigKeys.TOPP) ?: (0f to 1f)),
+      "temp" to (range(ConfigKeys.TEMPERATURE) ?: (MIN_TEMPERATURE to MAX_TEMPERATURE)),
+      "maxTokens" to (range(ConfigKeys.MAX_TOKENS) ?: (MIN_MAX_TOKENS.toFloat() to MAX_MAX_TOKENS.toFloat())),
+      "topK" to (range(ConfigKeys.TOPK) ?: (MIN_TOPK.toFloat() to MAX_TOPK.toFloat())),
+      "topP" to (range(ConfigKeys.TOPP) ?: (MIN_TOPP to MAX_TOPP)),
     )
   }
   val tempRange = limits.getValue("temp")
@@ -339,10 +350,12 @@ fun InferenceSettingsSheet(
       )
 
       // Budget row appears only while thinking is enabled for a thinking-capable model.
+      val maxThinkingBudget = minOf(maxTokensRange.second.toInt(), MAX_THINKING_BUDGET_TOKENS)
+        .coerceAtLeast(MIN_THINKING_BUDGET_TOKENS)
       if (model.llmSupportThinking && enableThinking) {
         ThinkingBudgetCard(
           budgetTokens = thinkingBudget,
-          maxTokens = maxTokensRange.second.toInt(),
+          maxTokens = maxThinkingBudget,
           onValueChange = { thinkingBudget = it },
         )
       }
@@ -455,7 +468,10 @@ fun InferenceSettingsSheet(
           newValues[ConfigKeys.ENABLE_THINKING.id] = enableThinking
           if (model.llmSupportThinking && enableThinking) {
             // Clamp defensively — the slider can't leave the range but typed values can.
-            val clampedBudget = thinkingBudget.coerceIn(MIN_THINKING_BUDGET_TOKENS, maxTokensRange.second.toInt())
+            val clampedBudget = thinkingBudget.coerceIn(
+              MIN_THINKING_BUDGET_TOKENS,
+              maxThinkingBudget,
+            )
             newValues[ConfigKeys.THINKING_BUDGET.id] = clampedBudget
             thinkingBudget = clampedBudget
           } else {

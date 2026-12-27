@@ -16,14 +16,19 @@
 
 package com.ollitert.llm.server.data.allowlist
 
-import java.net.HttpURLConnection
-import java.net.URL
+import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.ModelDataFile
 import com.ollitert.llm.server.worker.openDirectDownloadConnection
 import io.mockk.every
 import io.mockk.mockk
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Uses numeric addresses only, so no test asks a name server. */
@@ -85,5 +90,50 @@ class LocalNetworkHttpTest {
     }
     assertSame(storage, result)
     assertEquals("bytes=123-", range)
+  }
+
+  @Test fun hasOnlyRefusedDownloadsSkipsInvalidAcceleratorsWithoutCrashing() = runTest {
+    val invalidAccelerator = AllowedModel(
+      name = "InvalidAccel",
+      modelId = "test/invalid",
+      modelFile = "invalid.litertlm",
+      description = "test",
+      sizeInBytes = 100,
+      defaultConfig = DefaultConfig(accelerators = "vulkan"),
+      url = "http://8.8.8.8/invalid.litertlm",
+    )
+    val emptyAccelerator = invalidAccelerator.copy(
+      name = "EmptyAccel",
+      defaultConfig = DefaultConfig(accelerators = ""),
+    )
+    val refusedValid = AllowedModel(
+      name = "RefusedValid",
+      modelId = "test/refused",
+      modelFile = "refused.litertlm",
+      description = "test",
+      sizeInBytes = 100,
+      defaultConfig = DefaultConfig(accelerators = "cpu"),
+      url = "http://8.8.8.8/refused.litertlm",
+    )
+
+    assertFalse(ModelAllowlist(models = listOf(invalidAccelerator, emptyAccelerator)).hasOnlyRefusedDownloads())
+    assertTrue(ModelAllowlist(models = listOf(invalidAccelerator, refusedValid)).hasOnlyRefusedDownloads())
+  }
+
+  @Test fun markRefusedDownloadsChecksExtraDataFileUrls() = runTest {
+    val httpsWithRefusedExtra = Model(
+      name = "ExtraRefused",
+      url = "https://example.test/main.litertlm",
+      extraDataFiles = listOf(ModelDataFile("http://8.8.8.8/extra.bin", "extra.bin", 10L)),
+    )
+    val httpsWithLanExtra = Model(
+      name = "ExtraLan",
+      url = "https://example.test/main.litertlm",
+      extraDataFiles = listOf(ModelDataFile("http://192.168.1.5/extra.bin", "extra.bin", 10L)),
+    )
+
+    val marked = listOf(httpsWithRefusedExtra, httpsWithLanExtra).markRefusedDownloads()
+    assertTrue(marked[0].downloadRefused)
+    assertFalse(marked[1].downloadRefused)
   }
 }

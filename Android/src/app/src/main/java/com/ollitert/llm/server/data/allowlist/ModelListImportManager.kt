@@ -23,7 +23,9 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.ollitert.llm.server.R
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 
@@ -86,7 +88,19 @@ class ModelListImportManager(
       )
     }
     val body = try {
-      context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+      val inputStream = context.contentResolver.openInputStream(uri)
+      if (inputStream == null) {
+        null
+      } else {
+        // Content providers may report statSize == -1 for streamed/virtual files; enforce a hard
+        // byte cap while reading so oversized inputs cannot exhaust heap memory.
+        val bytes = inputStream.use { it.readBoundedBytes(MAX_ALLOWLIST_RESPONSE_BYTES) }
+          ?: return context.getString(
+            R.string.import_model_list_error_too_large,
+            "${MAX_ALLOWLIST_RESPONSE_BYTES / 1024 / 1024}MB",
+          )
+        bytes.toString(Charsets.UTF_8)
+      }
     } catch (e: Exception) {
       Log.e(TAG, "Failed to read model list file", e)
       return context.getString(R.string.import_model_list_error_read)
@@ -160,6 +174,24 @@ class ModelListImportManager(
   }
 }
 
+
+/**
+ * Reads at most [maxBytes] bytes from this stream. Returns null if the stream exceeds [maxBytes]
+ * without buffering unbounded data into memory.
+ */
+internal fun InputStream.readBoundedBytes(maxBytes: Long): ByteArray? {
+  require(maxBytes >= 0)
+  val output = ByteArrayOutputStream()
+  val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+  var total = 0L
+  while (true) {
+    val read = read(buffer)
+    if (read == -1) return output.toByteArray()
+    total += read
+    if (total > maxBytes) return null
+    output.write(buffer, 0, read)
+  }
+}
 
 /**
  * Migrate the legacy single-file allowlist cache to per-repo naming.

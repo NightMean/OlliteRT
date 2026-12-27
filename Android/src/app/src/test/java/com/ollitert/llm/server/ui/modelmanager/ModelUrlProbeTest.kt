@@ -113,11 +113,35 @@ class ModelUrlProbeTest {
     every { connection.getHeaderField("X-Error-Code") } returns "GatedRepo"
     assertEquals(ModelUrlResult.Success(HttpURLConnection.HTTP_FORBIDDEN, gatedRepository = true),
       probeModelUrl("https://huggingface.co/org/repo/resolve/main/model", "example") { connection })
-    for (url in listOf("https://example.com/model", "http://huggingface.co/model", "https://huggingface.co.example/model")) {
+    for (url in listOf("https://example.com/model", "http://127.0.0.1/model", "https://huggingface.co.example/model")) {
       assertEquals(ModelUrlResult.Success(HttpURLConnection.HTTP_FORBIDDEN),
         probeModelUrl(url, "example") { connection })
     }
     verify(exactly = 1) { connection.setRequestProperty("Authorization", "Bearer example") }
+  }
+
+  @Test fun rejectsPublicHttpUrlBeforeOpeningConnection() {
+    val opened = mutableListOf<String>()
+    val result = probeModelUrl("http://8.8.8.8/model.litertlm", "example") { url ->
+      opened += url
+      mockk(relaxed = true)
+    }
+    assertEquals(ModelUrlResult.Error("PublicHttpException"), result)
+    assertEquals(emptyList<String>(), opened)
+  }
+
+  @Test fun rejectsRedirectFromOwnNetworkHttpToPublicHttp() {
+    val initial = mockk<HttpURLConnection>(relaxed = true)
+    every { initial.responseCode } returns HttpURLConnection.HTTP_MOVED_TEMP
+    every { initial.getHeaderField("Location") } returns "http://8.8.8.8/model.litertlm"
+    val opened = mutableListOf<String>()
+
+    val result = probeModelUrl("http://192.168.1.5/model.litertlm", null) { url ->
+      opened += url
+      initial
+    }
+    assertEquals(ModelUrlResult.Error("PublicHttpException"), result)
+    assertEquals(listOf("http://192.168.1.5/model.litertlm"), opened)
   }
 
   @Test fun aRelativeRenameKeepsTheTrustedHubAccessDecision() {

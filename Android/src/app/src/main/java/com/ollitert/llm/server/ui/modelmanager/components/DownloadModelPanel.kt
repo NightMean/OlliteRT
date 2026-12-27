@@ -110,8 +110,8 @@ fun DownloadModelPanel(
       Spacer(modifier = Modifier.width(8.dp))
     }
 
-    // Update button — shown when a newer version is available in the allowlist.
-    if (model.updatable && downloadSucceeded) {
+    // Update button — shown when a newer version is available and its download link is allowed.
+    if (model.updatable && downloadSucceeded && !model.downloadRefused) {
       val isServerActive = serverStatus == ServerStatus.RUNNING || serverStatus == ServerStatus.LOADING
       Box {
         Button(

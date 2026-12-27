@@ -66,6 +66,12 @@ class ModelCatalogMerger internal constructor(
 
   private fun ModelAllowlist.compatible() = if (appVersion != null) filterCompatible(appVersion) else this
 
+  private fun filterUsableModels(allowlist: ModelAllowlist): List<AllowedModel> =
+    allowlist.compatible().models
+      .filter { it.hasValidArtifactPaths() && isSupported(it) }
+      .withUsableAccelerator()
+      .map { it.copy(localModelFilePathOverride = null) }
+
   private fun readFromFiles(): ModelAllowlist? {
     if (externalFilesDir == null) {
       val assetContent = assetReader()
@@ -74,7 +80,7 @@ class ModelCatalogMerger internal constructor(
           val decoded = ModelAllowlistJson.decode(assetContent)
           lastSource = "asset"
           lastContentVersion = decoded.contentVersion
-          return decoded
+          return decoded.copy(models = filterUsableModels(decoded))
         } catch (e: Exception) { onError("asset", e) }
       }
       lastSource = "empty"
@@ -114,7 +120,7 @@ class ModelCatalogMerger internal constructor(
           val decoded = ModelAllowlistJson.decode(assetContent)
           lastSource = "asset"
           lastContentVersion = decoded.contentVersion
-          return decoded
+          return decoded.copy(models = filterUsableModels(decoded))
         } catch (e: Exception) {
           onError("asset", e)
           lastSource = "error"
@@ -155,10 +161,11 @@ class ModelCatalogMerger internal constructor(
       }
 
       // Filter first: an entry that this app or phone cannot use must not hide the entry for this one.
-      allModels.addAll(merger.accept(decoded.compatible().models.filter(isSupported).withUsableAccelerator()))
+      allModels.addAll(merger.accept(filterUsableModels(decoded)))
     }
 
-    lastSource = "external:${filesToProcess.first().absolutePath}"
+    // Expose only the filename, never the full device filesystem directory path.
+    lastSource = "external:${filesToProcess.first().name}"
     lastContentVersion = bestContentVersion
     return ModelAllowlist(
       schemaVersion = 1,

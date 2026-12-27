@@ -25,6 +25,7 @@ import android.content.Context
 import android.util.Log
 import com.ollitert.llm.server.R
 import java.io.File
+import java.io.IOException
 
 private const val TAG = "OlliteRT.FileMgr"
 
@@ -48,32 +49,57 @@ class ModelFileManager(
     cleanupStaleImportTmpFiles(externalFilesDir)
   }
 
-  fun isFileInExternalFilesDir(fileName: String): Boolean {
-    if (externalFilesDir != null) {
-      val file = File(externalFilesDir, fileName)
-      return file.exists()
-    } else {
-      return false
+  private fun resolveInExternalFilesDir(fileName: String): File? {
+    val root = try {
+      externalFilesDir?.canonicalFile
+    } catch (_: IOException) {
+      return null
+    } ?: return null
+    if (fileName.isBlank()) return null
+    val target = try {
+      File(root, fileName).canonicalFile
+    } catch (_: IOException) {
+      return null
     }
+    val rootPrefix = root.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+    return target.takeIf { it.path.startsWith(rootPrefix) }
+  }
+
+  fun isFileInExternalFilesDir(fileName: String): Boolean {
+    return resolveInExternalFilesDir(fileName)?.exists() == true
   }
 
   fun deleteFileFromExternalFilesDir(fileName: String) {
-    if (isFileInExternalFilesDir(fileName)) {
-      val file = File(externalFilesDir, fileName)
+    val file = resolveInExternalFilesDir(fileName) ?: return
+    if (file.exists()) {
       file.delete()
     }
   }
 
   /**
-   * Deletes files from the model imports directory whose absolute paths start with a given prefix.
+   * Deletes files from the model imports directory whose canonical paths start with a given prefix.
    */
   fun deleteFilesFromImportDir(fileName: String) {
     val dir = context.getExternalFilesDir(null) ?: return
-
-    val prefixAbsolutePath = File(dir, fileName).absolutePath
+    val importsDir = try {
+      File(dir, IMPORTS_DIR).canonicalFile
+    } catch (_: IOException) {
+      return
+    }
+    val importsPrefix = importsDir.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+    val prefixCanonicalPath = try {
+      File(dir, fileName).canonicalPath
+    } catch (_: IOException) {
+      return
+    }
+    if (!prefixCanonicalPath.startsWith(importsPrefix)) return
     val filesToDelete =
-      File(dir, IMPORTS_DIR).listFiles { dirFile, name ->
-        File(dirFile, name).absolutePath.startsWith(prefixAbsolutePath, ignoreCase = true)
+      importsDir.listFiles { dirFile, name ->
+        try {
+          File(dirFile, name).canonicalPath.startsWith(prefixCanonicalPath, ignoreCase = true)
+        } catch (_: IOException) {
+          false
+        }
       } ?: arrayOf()
     for (file in filesToDelete) {
       Log.d(TAG, "Deleting file: ${file.name}")

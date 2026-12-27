@@ -89,7 +89,7 @@ fun ModelItem(
   }
 
   // A model that is already on the device does not need its download link.
-  val isDownloadRefused = model.downloadRefused && downloadStatus?.status == ModelDownloadStatusType.NOT_DOWNLOADED
+  val isDownloadRefused = model.downloadRefused && downloadStatus?.status != ModelDownloadStatusType.SUCCEEDED
   val isUnavailable = model.incompatibilityReason != null || isDownloadRefused
   val isServerRunning = serverStatus == ServerStatus.RUNNING
   val isModelLoading = serverStatus == ServerStatus.LOADING && activeModelName == model.name

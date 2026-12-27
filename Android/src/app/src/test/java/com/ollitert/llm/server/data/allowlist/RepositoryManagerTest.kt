@@ -17,9 +17,11 @@
 package com.ollitert.llm.server.data.allowlist
 import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.ModelFile
 import com.ollitert.llm.server.data.model.Repository
 import com.ollitert.llm.server.data.model.UnsupportedModelVariant
 import com.ollitert.llm.server.data.model.repoCacheFilename
+import com.ollitert.llm.server.data.repository.FakeProtoDataStoreRepository
 import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 import io.mockk.coEvery
 import io.mockk.every
@@ -244,11 +246,86 @@ class RepositoryManagerTest {
     assertTrue(RepositoryManager.isValidDownloadFileName("model.litertlm"))
     assertTrue(RepositoryManager.isValidDownloadFileName("model-v2.litertlm"))
     assertFalse(RepositoryManager.isValidDownloadFileName(""))
+    assertFalse(RepositoryManager.isValidDownloadFileName("   "))
     assertFalse(RepositoryManager.isValidDownloadFileName("."))
     assertFalse(RepositoryManager.isValidDownloadFileName(".."))
     assertFalse(RepositoryManager.isValidDownloadFileName("../evil.bin"))
     assertFalse(RepositoryManager.isValidDownloadFileName("path/to/file.bin"))
     assertFalse(RepositoryManager.isValidDownloadFileName("path\\to\\file.bin"))
+    assertFalse(RepositoryManager.isValidDownloadFileName("bad\u0000name.bin"))
+  }
+
+  @Test
+  fun loadAllRejectsTraversalInCommitHashSocFilesAndUpdatableFiles() = runTest {
+    val valid = makeAllowedModel("Valid", modelId = "test/valid").copy(
+      commitHash = "abc123",
+      socToModelFiles = mapOf("tensor g5" to SocModelFile(modelFile = "soc.litertlm", commitHash = "def456")),
+      updatableModelFiles = listOf(ModelFile(fileName = "old.litertlm", commitHash = "old123")),
+      localModelFilePathOverride = "/etc/passwd",
+    )
+    val badCommit = makeAllowedModel("BadCommit", modelId = "test/bad-commit").copy(commitHash = "../escape")
+    val blankCommit = makeAllowedModel("BlankCommit", modelId = "test/blank-commit").copy(commitHash = "   ")
+    val badSocFile = makeAllowedModel("BadSocFile", modelId = "test/bad-soc-file").copy(
+      socToModelFiles = mapOf("tensor g5" to SocModelFile(modelFile = "../evil.litertlm", commitHash = "abc")),
+    )
+    val badSocCommit = makeAllowedModel("BadSocCommit", modelId = "test/bad-soc-commit").copy(
+      socToModelFiles = mapOf("tensor g5" to SocModelFile(modelFile = "ok.litertlm", commitHash = "a/b")),
+    )
+    val badUpdatableFile = makeAllowedModel("BadUpdFile", modelId = "test/bad-upd-file").copy(
+      updatableModelFiles = listOf(ModelFile(fileName = "../old.litertlm", commitHash = "abc")),
+    )
+    val badUpdatableCommit = makeAllowedModel("BadUpdCommit", modelId = "test/bad-upd-commit").copy(
+      updatableModelFiles = listOf(ModelFile(fileName = "old.litertlm", commitHash = "..")),
+    )
+
+    val repository = Repository(
+      id = "custom", url = "https://example.test/list.json", enabled = true, isBuiltIn = false,
+      contentVersion = 1, lastRefreshMs = 0L, lastError = "",
+    )
+    val dataStore = mockk<ProtoDataStoreRepository> { coEvery { readRepositories() } returns listOf(repository) }
+    val loader = mockk<AllowlistLoader> {
+      every { readFromDiskCache(repository.cacheFilename) } returns ModelAllowlist(
+        models = listOf(valid, badCommit, blankCommit, badSocFile, badSocCommit, badUpdatableFile, badUpdatableCommit),
+      )
+    }
+
+    val models = RepositoryManager(dataStore, mockk(relaxed = true)).loadAll(appVersion = null, loader).models
+
+    assertEquals(listOf("Valid"), models.map { it.name })
+    assertEquals("", models.single().localModelFilePathOverride)
+  }
+
+  @Test
+  fun refreshAllPersistsLastErrorOnHttpNetworkAndPublicHttpFailures() = runTest {
+    val dataStore = FakeProtoDataStoreRepository()
+    dataStore.addRepository(Repository(
+      id = "http-fail", url = "https://example.test/http.json", enabled = true, isBuiltIn = false,
+      contentVersion = 1, lastRefreshMs = 0L, lastError = "",
+    ))
+    dataStore.addRepository(Repository(
+      id = "net-fail", url = "https://example.test/net.json", enabled = true, isBuiltIn = false,
+      contentVersion = 1, lastRefreshMs = 0L, lastError = "",
+    ))
+    dataStore.addRepository(Repository(
+      id = "public-http", url = "http://8.8.8.8/list.json", enabled = true, isBuiltIn = false,
+      contentVersion = 1, lastRefreshMs = 0L, lastError = "",
+    ))
+
+    val loader = mockk<AllowlistLoader>(relaxed = true)
+    val manager = RepositoryManager(dataStore, mockk(relaxed = true))
+    val result = manager.refreshAll(loader) { url ->
+      when (url) {
+        "https://example.test/http.json" -> FetchResult.HttpError(503)
+        "https://example.test/net.json" -> FetchResult.NetworkError("Connection timed out")
+        else -> FetchResult.PublicHttpRefused
+      }
+    }
+
+    assertEquals(setOf("http-fail", "net-fail", "public-http"), result.failedRepoIds)
+    val byId = dataStore.readRepositories().associateBy { it.id }
+    assertEquals("HTTP 503", byId.getValue("http-fail").lastError)
+    assertEquals("Connection timed out", byId.getValue("net-fail").lastError)
+    assertTrue(byId.getValue("public-http").lastError.isNotEmpty())
   }
 
   @Test

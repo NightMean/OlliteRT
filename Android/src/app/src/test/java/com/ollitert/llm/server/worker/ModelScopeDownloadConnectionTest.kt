@@ -181,6 +181,26 @@ class ModelScopeDownloadConnectionTest {
     assertSame(storage, result)
   }
 
+  @Test fun redirectOffSiteAndBackNeverReattachesCredentials() {
+    val origin = connection(302, "https://storage.example.test/hop")
+    val offSite = connection(302, "https://modelscope.cn/bounced")
+    val bounced = connection(200)
+    val result = openModelScopeDownloadConnection(URL("https://modelscope.cn/file"), "ms-example", 0) {
+      when {
+        it.host == "storage.example.test" -> offSite
+        it.path == "/bounced" -> bounced
+        else -> origin
+      }
+    }
+    assertSame(bounced, result)
+    verify { origin.setRequestProperty("Authorization", "Bearer ms-example") }
+    verify { origin.setRequestProperty("Cookie", "m_session_id=ms-example") }
+    verify(exactly = 0) { offSite.setRequestProperty("Authorization", any()) }
+    verify(exactly = 0) { offSite.setRequestProperty("Cookie", any()) }
+    verify(exactly = 0) { bounced.setRequestProperty("Authorization", any()) }
+    verify(exactly = 0) { bounced.setRequestProperty("Cookie", any()) }
+  }
+
   @Test fun accessDenialRecordsTheSiteThatRejectedTheRequest() {
     val denied = connection(403)
     every { denied.errorStream } returns "{}".byteInputStream()

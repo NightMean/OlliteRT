@@ -25,6 +25,10 @@ import androidx.compose.ui.res.stringResource
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.prefs.ConfigKeys
+import com.ollitert.llm.server.data.prefs.DEFAULT_MAX_TOKEN
+import com.ollitert.llm.server.data.prefs.DEFAULT_TEMPERATURE
+import com.ollitert.llm.server.data.prefs.DEFAULT_TOPK
+import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
 import com.ollitert.llm.server.data.prefs.configSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.prefs.configTemperature
 import com.ollitert.llm.server.data.prefs.configThinkingEnabled
@@ -57,10 +61,10 @@ internal fun InferenceResetConfirmDialog(
     text = { Text(stringResource(R.string.dialog_reset_inference_body)) },
     confirmButton = {
       Button(colors = destructiveButtonColors(), onClick = {
-        val defTemp = defaults.configTemperature() ?: 1.0f
-        val defMaxTokens = defaults.maxTokensInt() ?: 1024
-        val defTopK = defaults.configTopK() ?: 40
-        val defTopP = defaults.configTopP() ?: 0.95f
+        val defTemp = defaults.configTemperature() ?: DEFAULT_TEMPERATURE
+        val defMaxTokens = defaults.maxTokensInt() ?: DEFAULT_MAX_TOKEN
+        val defTopK = defaults.configTopK() ?: DEFAULT_TOPK
+        val defTopP = defaults.configTopP() ?: DEFAULT_TOPP
         val defThinking = defaults.configThinkingEnabled() ?: false
         val defSpecDec = defaults.configSpeculativeDecodingEnabled() ?: false
         val defaultAcc = defaults[ConfigKeys.ACCELERATOR.id]?.toString() ?: ""

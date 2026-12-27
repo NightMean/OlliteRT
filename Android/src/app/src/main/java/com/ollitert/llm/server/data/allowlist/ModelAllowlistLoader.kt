@@ -19,6 +19,7 @@ package com.ollitert.llm.server.data.allowlist
 
 import android.content.Context
 import android.util.Log
+import com.ollitert.llm.server.BuildConfig
 import java.io.File
 
 private const val TAG = "OlliteRT.AllowLoad"
@@ -36,8 +37,9 @@ class ModelAllowlistLoader(
   private val externalFilesDir: File?,
 ) : AllowlistLoader {
 
-  /** Try to load the test allowlist from /data/local/tmp. */
+  /** Try to load the test allowlist from /data/local/tmp (debug builds only). */
   override fun readTestAllowlist(): ModelAllowlist? {
+    if (!BuildConfig.DEBUG) return null
     return readFromDisk(fileName = MODEL_ALLOWLIST_TEST_FILENAME)
   }
 
@@ -77,6 +79,7 @@ class ModelAllowlistLoader(
   }
 
   private fun readFromDisk(fileName: String): ModelAllowlist? {
+    if (fileName == MODEL_ALLOWLIST_TEST_FILENAME && !BuildConfig.DEBUG) return null
     try {
       Log.d(TAG, "Reading model allowlist from disk: $fileName")
       val baseDir =

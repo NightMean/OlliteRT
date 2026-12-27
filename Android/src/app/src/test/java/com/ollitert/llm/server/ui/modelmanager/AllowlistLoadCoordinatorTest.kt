@@ -227,4 +227,25 @@ class AllowlistLoadCoordinatorTest {
     assertEquals(listOf("Downloaded"), result.models.map { it.name })
     assertTrue(result.allReposDisabled)
   }
+
+  @Test
+  fun loadFromRawAllowlistRejectsUnsafePathsAndStripsLocalOverride() {
+    every { context.getExternalFilesDir(null) } returns temporary.newFolder()
+    val valid = AllowedModel(
+      name = "SafeModel",
+      modelId = "test/safe",
+      modelFile = "safe.litertlm",
+      commitHash = "rev1",
+      description = "ok",
+      sizeInBytes = 100L,
+      defaultConfig = DefaultConfig(accelerators = "cpu"),
+      localModelFilePathOverride = "/etc/passwd",
+    )
+    val traversal = valid.copy(name = "BadModel", modelId = "test/bad", modelFile = "../evil.litertlm")
+
+    val result = coordinator.loadFromRawAllowlist(ModelAllowlist(models = listOf(valid, traversal)))
+
+    assertEquals(listOf("SafeModel"), result.models.map { it.name })
+    assertEquals("", result.models.single().localModelFilePathOverride)
+  }
 }

@@ -41,6 +41,7 @@ import com.ollitert.llm.server.data.allowlist.ModelListImportManager
 import com.ollitert.llm.server.data.allowlist.RefreshResult
 import com.ollitert.llm.server.data.model.Repository
 import com.ollitert.llm.server.data.allowlist.RepositoryManager
+import com.ollitert.llm.server.data.allowlist.hasValidArtifactPaths
 import com.ollitert.llm.server.data.allowlist.isSupportedOnDevice
 import com.ollitert.llm.server.data.allowlist.unsupportedVariantsOf
 import com.ollitert.llm.server.data.allowlist.withUsableAccelerator
@@ -114,7 +115,7 @@ class AllowlistLoadCoordinator internal constructor(
   ): AllowlistLoadResult {
     modelStorageRepository.cleanupStaleImportTmpFiles()
     try {
-      val testAllowlist = modelStorageRepository.readTestAllowlist()
+      val testAllowlist = if (BuildConfig.DEBUG) modelStorageRepository.readTestAllowlist() else null
       if (testAllowlist != null || testAllowlistOverride.isNotEmpty()) {
         val allowlist = if (testAllowlistOverride.isNotEmpty()) {
           try {
@@ -196,10 +197,12 @@ class AllowlistLoadCoordinator internal constructor(
   fun loadFromRawAllowlist(allowlist: ModelAllowlist): AllowlistLoadResult {
     val appVersion = SemVer.parse(BuildConfig.VERSION_NAME)
     val models = allowlist.models
-      .filter(::isModelSupportedOnDevice)
+      .filter { it.hasValidArtifactPaths() && isModelSupportedOnDevice(it) }
       .withUsableAccelerator()
       .map {
-        it.toModel(appVersion = appVersion).copy(unsupportedVariants = unsupportedVariantsOf(it, allowlist.models))
+        it.copy(localModelFilePathOverride = null)
+          .toModel(appVersion = appVersion)
+          .copy(unsupportedVariants = unsupportedVariantsOf(it, allowlist.models))
       }
     val (discovered, discoveredError) = readDiscoveredModels(appVersion)
     return AllowlistLoadResult(models = models + discovered, errorMessage = discoveredError.orEmpty(), isRawAllowlist = true)
@@ -282,6 +285,8 @@ class AllowlistLoadCoordinator internal constructor(
       if (official != null && official.url != GitHubConfig.ALLOWLIST_URL) {
         protoDataStoreRepository.changeRepository(official.id) { it.copy(url = GitHubConfig.ALLOWLIST_URL) }
       }
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       Log.w(TAG, "Failed to sync Official repo URL", e)
     }

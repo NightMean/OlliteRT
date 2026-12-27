@@ -461,4 +461,55 @@ class ModelCatalogMergerTest {
     assertTrue(models.isEmpty())
     assertEquals(listOf("asset", "huggingface-models", "modelscope-models"), errors.map { it.first })
   }
+
+  @Test
+  fun externalLastSourceRedactsDirectoryPathToFilenameOnly() {
+    val dir = createTempDirectory("allowlist-redact").toFile()
+    try {
+      File(dir, MODEL_ALLOWLIST_OFFICIAL_FILENAME).writeText(minimalAllowlistJson)
+      val loader = ModelCatalogMerger(externalFilesDir = dir)
+      loader.load()
+      assertEquals("external:$MODEL_ALLOWLIST_OFFICIAL_FILENAME", loader.lastSource)
+      assertFalse(loader.lastSource.contains(dir.absolutePath))
+      assertFalse(loader.lastSource.contains(File.separatorChar))
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun assetFallbackFiltersUnsupportedAcceleratorsAndUnsafePaths() {
+    val assetJson = """
+      {
+        "models": [
+          {
+            "name": "Valid", "modelId": "test/valid", "modelFile": "valid.litertlm",
+            "description": "ok", "sizeInBytes": 100, "defaultConfig": {"accelerators": "cpu"},
+            "localModelFilePathOverride": "/etc/passwd"
+          },
+          {
+            "name": "NoAccel", "modelId": "test/no-accel", "modelFile": "no-accel.litertlm",
+            "description": "bad", "sizeInBytes": 100, "defaultConfig": {"accelerators": "vulkan"}
+          },
+          {
+            "name": "Traversal", "modelId": "test/traversal", "modelFile": "../evil.litertlm",
+            "description": "bad", "sizeInBytes": 100, "defaultConfig": {"accelerators": "cpu"}
+          },
+          {
+            "name": "OtherChipNpu", "modelId": "test/npu", "modelFile": "npu.litertlm",
+            "description": "bad", "sizeInBytes": 100, "defaultConfig": {"accelerators": "npu"},
+            "socToModelFiles": {"chip-b": {"modelFile": "b.litertlm"}}
+          }
+        ]
+      }
+    """.trimIndent()
+    val loader = ModelCatalogMerger(
+      externalFilesDir = null,
+      assetReader = { assetJson },
+      isSupported = { it.isSupportedOnDevice("chip-a") },
+    )
+    val models = loader.load()
+    assertEquals(listOf("Valid"), models.map { it.name })
+    assertEquals(null, models.single().localModelFilePathOverride)
+  }
 }

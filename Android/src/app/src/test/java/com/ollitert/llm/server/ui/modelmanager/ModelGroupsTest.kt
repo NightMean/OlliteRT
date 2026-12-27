@@ -51,4 +51,21 @@ class ModelGroupsTest {
     )
     assertEquals(listOf(listOf("Gemma", "Gemma-NPU")), names(found))
   }
+
+  @Test
+  fun downloadedRefusedModelStaysGroupedWhileUndownloadedRefusedStaysSeparate() {
+    val downloadedParent = parent.copy(downloadRefused = true)
+    val downloadedVariant = npu.copy(downloadRefused = true)
+    val undownloadedRefusedVariant = npu.copy(name = "Gemma-Refused", downloadRefused = true)
+
+    val groups = groupModelVariants(
+      models = listOf(downloadedParent, downloadedVariant, undownloadedRefusedVariant),
+      isDownloaded = { it.name != "Gemma-Refused" },
+    )
+
+    assertEquals(
+      listOf(listOf("Gemma", "Gemma-NPU"), listOf("Gemma-Refused")),
+      names(groups),
+    )
+  }
 }

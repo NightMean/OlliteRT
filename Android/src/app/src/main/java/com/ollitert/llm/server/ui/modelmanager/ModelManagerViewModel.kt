@@ -91,6 +91,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -287,6 +288,8 @@ internal constructor(
     viewModelScope.launch(ioDispatcher) {
       _onboardingCompleted.value = try {
         protoDataStoreRepository.isOnboardingCompleted()
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         // Degrade to completed — failing closed would trap returning users in onboarding.
         Log.w(TAG, "Failed to read onboarding flag, defaulting to completed", e)
@@ -585,10 +588,23 @@ internal constructor(
                 }
                 removed
               } finally {
-                val usable = !removed && runCatching {
-                  discoveredModelsRepository.read(provider).any { it.allowed.name == model.name } &&
-                    modelStorageRepository.getModelDownloadStatus(model.copy(configs = emptyList())).status == ModelDownloadStatusType.SUCCEEDED
-                }.getOrDefault(false)
+                // Run cleanup verification under NonCancellable so cancelling the ViewModel scope
+                // still restores or releases DefaultModelGuard cleanly.
+                val usable = withContext(NonCancellable) {
+                  if (removed) {
+                    false
+                  } else {
+                    try {
+                      discoveredModelsRepository.read(provider).any { it.allowed.name == model.name } &&
+                        modelStorageRepository.getModelDownloadStatus(model.copy(configs = emptyList())).status == ModelDownloadStatusType.SUCCEEDED
+                    } catch (e: CancellationException) {
+                      throw e
+                    } catch (e: Exception) {
+                      Log.w(TAG, "Could not inspect removed model usability", e)
+                      false
+                    }
+                  }
+                }
                 DefaultModelGuard.finishRemoval(model.name, usable)
               }
             }

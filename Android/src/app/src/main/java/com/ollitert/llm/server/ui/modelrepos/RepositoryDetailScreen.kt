@@ -82,7 +82,6 @@ fun RepositoryDetailScreen(
   onCancelDownload: (modelName: String) -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-  var hasChanges by rememberSaveable { mutableStateOf(false) }
   var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
   var downloadingBlockModelNames by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
 
@@ -98,7 +97,7 @@ fun RepositoryDetailScreen(
     viewModel.loadRepoDetail(repoId)
   }
 
-  BackHandler { if (!isDeleting) onBackClick(hasChanges) }
+  BackHandler { if (!isDeleting) onBackClick(false) }
 
   val repo = uiState.selectedRepo
 

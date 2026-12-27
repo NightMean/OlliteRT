@@ -164,7 +164,10 @@ fun ModelManagerScreen(
   val sortedAllModels by remember {
     derivedStateOf {
       val downloadStatus = uiState.modelDownloadStatus
-      groupModelVariants(uiState.models).sortedWith(
+      groupModelVariants(
+        models = uiState.models,
+        isDownloaded = { downloadStatus[it.name]?.status == ModelDownloadStatusType.SUCCEEDED },
+      ).sortedWith(
         compareBy<ModelGroup> { group ->
           val isDownloaded = group.variants.any { downloadStatus[it.name]?.status == ModelDownloadStatusType.SUCCEEDED }
           when {

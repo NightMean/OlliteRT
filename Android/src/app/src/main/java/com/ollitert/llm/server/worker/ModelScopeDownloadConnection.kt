@@ -35,6 +35,7 @@ internal fun openModelScopeDownloadConnection(
   val site = requireNotNull(modelScopeSiteForUrl(url.toString()))
   var current = url
   var redirects = 0
+  var onOriginalSite = true
   var useCredentials = !token.isNullOrBlank()
   var rejectedCredentials = false
   while (true) {
@@ -42,7 +43,6 @@ internal fun openModelScopeDownloadConnection(
     try {
       connection.configureDownloadRequest(offset, length)
       connection.instanceFollowRedirects = false
-      val onOriginalSite = modelScopeSiteForUrl(current.toString()) == site
       if (useCredentials && onOriginalSite) setModelScopeCredentials(connection, token)
       connection.connect()
       val status = connection.responseCode
@@ -63,6 +63,8 @@ internal fun openModelScopeDownloadConnection(
       val location = connection.getHeaderField("Location") ?: throw IOException("ModelScope download redirect has no location")
       val next = URL(current, location)
       if (!next.protocol.equals("https", true) || next.userInfo != null) throw IOException("Unsafe ModelScope download redirect")
+      // Once redirected off the original ModelScope site, a later redirect back cannot regain site credentials.
+      onOriginalSite = onOriginalSite && modelScopeSiteForUrl(next.toString()) == site
       current = next
     } catch (e: Exception) {
       connection.disconnect()

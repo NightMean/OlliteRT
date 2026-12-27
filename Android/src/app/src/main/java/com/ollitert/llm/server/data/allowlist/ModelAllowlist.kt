@@ -92,6 +92,38 @@ internal fun AllowedModel.acceleratorsOnDevice(): List<Accelerator> {
     .distinct()
 }
 
+/**
+ * True when [segment] is a safe single path component (non-blank, no path separators,
+ * no dot navigation, and no ISO control characters).
+ */
+internal fun isSafePathSegment(segment: String): Boolean =
+  segment.isNotEmpty() &&
+    segment.isNotBlank() &&
+    segment != "." &&
+    segment != ".." &&
+    !segment.contains('/') &&
+    !segment.contains('\\') &&
+    segment.none { it.isISOControl() }
+
+/**
+ * Validates that every filesystem path segment declared by this entry is safe.
+ * Base [AllowedModel.commitHash] may be empty when omitted for direct-URL models.
+ */
+internal fun AllowedModel.hasValidArtifactPaths(): Boolean {
+  if (!isSafePathSegment(modelFile)) return false
+  if (commitHash.isNotEmpty() && !isSafePathSegment(commitHash)) return false
+  if (socToModelFiles?.values?.any { socFile ->
+      (socFile.modelFile != null && !isSafePathSegment(socFile.modelFile)) ||
+        (socFile.commitHash != null && !isSafePathSegment(socFile.commitHash))
+    } == true
+  ) return false
+  if (updatableModelFiles?.any { updatable ->
+      !isSafePathSegment(updatable.fileName) || !isSafePathSegment(updatable.commitHash)
+    } == true
+  ) return false
+  return true
+}
+
 /** A model in the model allowlist. */
 @Serializable
 data class AllowedModel(
@@ -268,7 +300,9 @@ data class AllowedModel(
       updateInfo = updateInfo ?: "",
       parentModelName = parentModelName.orEmpty(),
       latestModelFile = ModelFile(fileName = downloadedFileName, commitHash = version),
-      localModelFilePathOverride = localModelFilePathOverride ?: "",
+      // External allowlists must never redirect model loading to arbitrary local paths.
+      // Only user-imported local files set Model.localModelFilePathOverride via ModelFactory.
+      localModelFilePathOverride = "",
       isLlm = true,
       runtimeType = runtimeType ?: RuntimeType.LITERT_LM,
       sourceRepository = repositoryName,

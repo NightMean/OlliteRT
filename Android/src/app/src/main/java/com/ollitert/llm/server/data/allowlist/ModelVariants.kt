@@ -31,14 +31,21 @@ internal fun AllowedModel.isSupportedOnDevice(soc: String = SOC): Boolean =
   !isNpuOnly || socToModelFiles?.containsKey(soc) == true
 
 /**
+ * Returns this entry when the device has at least one usable accelerator for it, or null otherwise.
+ * [AllowedModel.toModel] throws if the accelerator list is empty.
+ */
+internal fun AllowedModel.withUsableAccelerator(): AllowedModel? {
+  val usable = acceleratorsOnDevice().isNotEmpty()
+  if (!usable) Log.w("OlliteRT.Allowlist", "Skipping '$name': no usable accelerator in '${defaultConfig.accelerators}'")
+  return if (usable) this else null
+}
+
+/**
  * Leaves out entries without a usable accelerator. [AllowedModel.toModel] fails for them, and one
  * such entry in a third-party list would otherwise hide the models of all sources.
  */
-internal fun List<AllowedModel>.withUsableAccelerator(): List<AllowedModel> = filter {
-  val usable = it.acceleratorsOnDevice().isNotEmpty()
-  if (!usable) Log.w("OlliteRT.Allowlist", "Skipping '${it.name}': no usable accelerator in '${it.defaultConfig.accelerators}'")
-  usable
-}
+internal fun List<AllowedModel>.withUsableAccelerator(): List<AllowedModel> =
+  mapNotNull { it.withUsableAccelerator() }
 
 /**
  * Merges the model lists of several sources. The first source that lists a [AllowedModel.modelId] wins.

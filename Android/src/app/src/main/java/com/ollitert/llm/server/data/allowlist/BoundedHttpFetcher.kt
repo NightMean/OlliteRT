@@ -159,6 +159,7 @@ internal fun probeModelUrl(
     var trustedHubOrigin = isHuggingFaceUrl(modelUrl)
     var redirects = 0
     while (true) {
+      requireOwnNetworkForHttp(current)
       val connection = openConnection(current.toString())
       try {
         connection.requestMethod = "HEAD"
