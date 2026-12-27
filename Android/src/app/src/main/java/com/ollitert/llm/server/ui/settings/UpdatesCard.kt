@@ -74,7 +74,6 @@ internal fun UpdatesCard(vm: SettingsViewModel, context: Context) {
     if (vm.settingVisible(AUTO_UPDATE_CHECK.key)) {
       val notifPermissionGranted = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
       val updateChannelMuted = UpdateCheckWorker.isUpdateChannelMuted(context)
-      val updateControlsEnabled = notifPermissionGranted && !updateChannelMuted
 
       ToggleSettingRow(
         label = stringResource(R.string.settings_auto_update_check),
@@ -82,7 +81,7 @@ internal fun UpdatesCard(vm: SettingsViewModel, context: Context) {
         checked = vm.updateCheckEnabledEntry.current,
         onCheckedChange = { vm.updateCheckEnabledEntry.update(it) },
         searchQuery = vm.searchQuery,
-        enabled = updateControlsEnabled,
+        enabled = UpdateCheckWorker.canPostUpdateNotification(context),
       )
 
       if (!notifPermissionGranted) {
@@ -116,8 +115,8 @@ internal fun UpdatesCard(vm: SettingsViewModel, context: Context) {
         onBaseValueChange = { vm.updateCheckIntervalHoursEntry.update(it) },
         searchQuery = vm.searchQuery,
         isError = vm.hasError(CHECK_FREQUENCY.key),
-        enabled = vm.updateCheckEnabledEntry.current && updateControlsEnabled,
-        modifier = Modifier.alpha(if (vm.updateCheckEnabledEntry.current && updateControlsEnabled) 1f else 0.4f),
+        enabled = vm.isSettingEnabled(CHECK_FREQUENCY.key),
+        modifier = Modifier.alpha(vm.settingAlpha(CHECK_FREQUENCY.key)),
         onErrorClear = { vm.clearError(CHECK_FREQUENCY.key) },
       )
     }

@@ -303,7 +303,7 @@ class SettingsViewModel @Inject constructor(
     "client_ip_rules" -> ClientIpPolicyMode.fromPreference(clientIpPolicyModeEntry.current) != ClientIpPolicyMode.ALLOW_ALL
     "start_on_boot" -> defaultModelEntry.current != null
     "keep_alive_timeout" -> keepAliveEnabledEntry.current
-    "check_frequency" -> updateCheckEnabledEntry.current
+    "check_frequency" -> updateCheckEnabledEntry.current && UpdateCheckWorker.canPostUpdateNotification(context)
     "auto_update_check" -> true
     "log_max_entries", "log_auto_delete", "clear_all_logs" -> logPersistenceEnabledEntry.current
     else -> true

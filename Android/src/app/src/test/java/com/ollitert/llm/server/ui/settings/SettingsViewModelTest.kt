@@ -127,6 +127,7 @@ class SettingsViewModelTest {
 
     every { UpdateCheckWorker.scheduleUpdateCheck(any()) } returns Unit
     every { UpdateCheckWorker.cancelUpdateCheck(any()) } returns Unit
+    every { UpdateCheckWorker.canPostUpdateNotification(any()) } returns true
 
     vm = SettingsViewModel(
       mockContext,
@@ -578,6 +579,19 @@ class SettingsViewModelTest {
     vm.logPersistenceEnabledEntry.update(false)
     assertTrue(vm.trySave(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.Success)
     assertEquals(stored, fakePreferences.getLogMaxEntries())
+  }
+
+  @Test
+  fun emptyUpdateIntervalDoesNotBlockSaveWhenNotificationsAreBlocked() {
+    val stored = fakePreferences.getUpdateCheckIntervalHours()
+    vm.updateCheckEnabledEntry.update(true)
+    vm.updateCheckIntervalHoursEntry.update(EMPTY_NUMBER.toLong())
+    assertTrue(vm.trySave(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.ValidationError)
+
+    // The screen now disables the field, so the user cannot correct it.
+    every { UpdateCheckWorker.canPostUpdateNotification(any()) } returns false
+    assertTrue(vm.trySave(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.Success)
+    assertEquals(stored, fakePreferences.getUpdateCheckIntervalHours())
   }
 
   @Test
