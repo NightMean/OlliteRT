@@ -321,6 +321,8 @@ fun OlliteRTNavHost(
         },
         onStopServer = { serverViewModel.stopServer() },
         onNavigateToModels = {
+          // Runs after a reset, which does not go through onSettingsSaved.
+          modelManagerViewModel.refreshShowModelRecommendations()
           modelManagerViewModel.refreshFavoriteModels()
           navController.navigate(OlliteRTRoute.Models) {
             launchSingleTop = true
