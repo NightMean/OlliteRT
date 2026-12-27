@@ -446,7 +446,7 @@ class ModelManagerViewModelDisabledSourcesTest {
     val warning = "Could not load the catalog"
     val context = mockk<Context>(relaxed = true) {
       every { getExternalFilesDir(null) } returns externalFilesDir
-      every { getString(R.string.error_model_list_load_failed_detail, any()) } returns warning
+      every { getString(R.string.error_model_list_load_failed) } returns warning
     }
     val storage = mockk<ModelStorageRepository>(relaxed = true) {
       every { readTestAllowlist() } returns null

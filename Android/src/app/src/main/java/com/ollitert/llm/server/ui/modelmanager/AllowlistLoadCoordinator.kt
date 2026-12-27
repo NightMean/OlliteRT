@@ -28,7 +28,6 @@ import com.ollitert.llm.server.data.repository.DiscoveredModelsRepository
 import com.ollitert.llm.server.data.allowlist.DiscoveredProvider
 import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 import com.ollitert.llm.server.data.model.EventCategory
-import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
 import com.ollitert.llm.server.data.allowlist.LoadResult
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
@@ -187,10 +186,7 @@ class AllowlistLoadCoordinator internal constructor(
       throw e
     } catch (e: Exception) {
       Log.e(TAG, "Failed to load model allowlist", e)
-      val detail = e.message?.take(LOG_ERROR_PREVIEW_SHORT_CHARS) ?: context.getString(R.string.error_unknown)
-      return AllowlistLoadResult(
-        errorMessage = context.getString(R.string.error_model_list_load_failed_detail, detail),
-      )
+      return AllowlistLoadResult(errorMessage = context.getString(R.string.error_model_list_load_failed))
     }
   }
 

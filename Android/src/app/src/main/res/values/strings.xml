@@ -1189,7 +1189,7 @@
 
   <!-- ModelManagerViewModel: error/toast messages -->
   <string name="error_model_server_unreachable">Could not reach model server</string>
-  <string name="error_model_list_load_failed_detail">Failed to load model list: %1$s</string>
+  <string name="error_model_list_load_failed">Could not load the model list</string>
   <string name="no_repos_enabled">No model sources enabled</string>
   <string name="error_all_repos_offline">All model sources are unreachable</string>
   <string name="error_showing_cached_list">Showing cached model list — couldn\'t check for updates</string>
