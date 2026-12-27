@@ -184,8 +184,11 @@ export KEY_PASSWORD=...
 # Unit tests
 ./gradlew :app:testStableDebugUnitTest
 
-# Both at once
-./gradlew :app:compileStableDebugKotlin :app:lintStableDebug :app:testStableDebugUnitTest
+# Compile the instrumented tests without a device
+./gradlew :app:compileStableDebugAndroidTestKotlin
+
+# All at once
+./gradlew :app:compileStableDebugKotlin :app:lintStableDebug :app:testStableDebugUnitTest :app:compileStableDebugAndroidTestKotlin
 ```
 
 ### Instrumented Tests

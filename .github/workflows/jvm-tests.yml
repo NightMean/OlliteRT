@@ -78,6 +78,11 @@ jobs:
           TASK: ${{ matrix.task }}
         run: ./gradlew --no-daemon ":app:$TASK" -PAPP_VERSION_CODE=1 -PGIT_HASH=ci
 
+      # The device tests run only on request, and neither the unit tests nor lint compile them.
+      - name: Compile device tests
+        if: ${{ matrix.check == 'tests' }}
+        run: ./gradlew --no-daemon :app:compileStableDebugAndroidTestKotlin -PAPP_VERSION_CODE=1 -PGIT_HASH=ci
+
       - name: Save Gradle downloads
         if: ${{ github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
