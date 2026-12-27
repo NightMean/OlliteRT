@@ -301,6 +301,23 @@ Let me know if you need more."""
   }
 
   @Test
+  fun parseAllRunsACallOnceWhenItIsRepeatedInACodeBlock() {
+    val weather = """{"name": "get_weather", "arguments": {"location": "Boston", "days": 2}}"""
+    val formatted = """{
+      "name": "get_weather",
+      "arguments": {"days": 2, "location": "Boston"}
+    }"""
+    val search = """{"name": "search_docs", "arguments": {"query": "```forecast"}}"""
+    fun namesIn(text: String) = ToolCallParser.parseAll(text, tools).map { it.function.name }
+
+    assertEquals(listOf("get_weather"), namesIn("$weather\n```json\n$formatted\n```"))
+    assertEquals(listOf("get_weather"), namesIn("```json\n$formatted\n```\nI will call $weather"))
+    assertEquals(listOf("search_docs", "get_weather"), namesIn("$search\n```json\n$search\n$weather\n```"))
+    // Parallel calls in one block are not a repetition.
+    assertEquals(listOf("get_weather", "get_weather"), namesIn("```json\n$weather\n$weather\n```"))
+  }
+
+  @Test
   fun parsesBareJsonWithGemmaQuoteDelimitersContainingUnescapedQuotesAndBraces() {
     val jsTools = listOf(
       ToolSpec(function = ToolFunctionDef(name = "run_js", description = "Execute JS")),

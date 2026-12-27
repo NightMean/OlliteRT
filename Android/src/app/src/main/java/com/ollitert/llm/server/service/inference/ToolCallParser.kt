@@ -33,6 +33,7 @@ import kotlinx.serialization.json.jsonObject
 
 private const val TAG = "OlliteRT.ToolCallParser"
 private const val GEMMA_QUOTE = "<|\"|>"
+private const val CODE_FENCE = "```"
 
 /**
  * Parses tool/function call patterns from raw model text output.
@@ -151,13 +152,21 @@ object ToolCallParser {
   /**
    * Patterns 1, 4 and 5: every JSON object in the text, bare or in a `tool_call` or `function`
    * wrapper. Preserves identical parallel calls (each receives its own call ID).
+   *
+   * Small models often write a call as plain text and again in a code block. The client would
+   * execute it twice, so a call in a code block is dropped when the plain text also has it.
    */
-  private fun parseJsonCalls(text: String, toolNames: Set<String>): List<ToolCall> =
-    jsonObjectsIn(text).mapNotNull { jsonStr ->
+  private fun parseJsonCalls(text: String, toolNames: Set<String>): List<ToolCall> {
+    val calls = jsonObjectsIn(text).mapNotNull { (jsonStr, isInCodeBlock) ->
       val obj = parseJsonObjectNormalized(jsonStr) ?: return@mapNotNull null
       val call = obj["tool_call"] as? JsonObject ?: obj["function"] as? JsonObject ?: obj
-      extractCall(call, toolNames)
+      extractCall(call, toolNames)?.let { it to isInCodeBlock }
     }.toList()
+    // The code block can have other spaces or another key order, so compare the parsed arguments.
+    fun ToolCall.content() = function.name to (parseJsonObjectSafe(function.arguments) ?: function.arguments)
+    val plainCalls = calls.filter { (_, isInCodeBlock) -> !isInCodeBlock }.map { (call, _) -> call.content() }.toSet()
+    return calls.filterNot { (call, isInCodeBlock) -> isInCodeBlock && call.content() in plainCalls }.map { it.first }
+  }
 
   /** Pattern 2: `<tool_call>{"name": "fn", "arguments": {...}}</tool_call>` */
   private fun tryXmlWrapped(text: String, toolNames: Set<String>): ToolCall? {
@@ -332,8 +341,10 @@ object ToolCallParser {
    * a standard JSON parser would choke on the surrounding non-JSON content.
    * Tracks Gemma `<|"|>` string delimiters so unescaped quotes or braces inside them
    * do not prematurely terminate the enclosing object.
+   * The Boolean tells if the object is in a Markdown code block.
    */
-  private fun jsonObjectsIn(text: String): Sequence<String> = sequence {
+  private fun jsonObjectsIn(text: String): Sequence<Pair<String, Boolean>> = sequence {
+    var isInCodeBlock = false
     var start = -1
     var depth = 0
     var inString = false
@@ -342,6 +353,11 @@ object ToolCallParser {
     var i = 0
     while (i < text.length) {
       if (depth == 0) {
+        if (text.startsWith(CODE_FENCE, i)) {
+          isInCodeBlock = !isInCodeBlock
+          i += CODE_FENCE.length
+          continue
+        }
         // Quotes and closing braces in the prose between objects have no meaning.
         if (text[i] == '{') {
           start = i
@@ -366,7 +382,7 @@ object ToolCallParser {
       if (inString) { i++; continue }
       when (c) {
         '{' -> depth++
-        '}' -> if (--depth == 0) yield(text.substring(start, i + 1))
+        '}' -> if (--depth == 0) yield(text.substring(start, i + 1) to isInCodeBlock)
       }
       i++
     }
