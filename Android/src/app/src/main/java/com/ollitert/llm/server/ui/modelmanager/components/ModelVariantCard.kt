@@ -27,12 +27,14 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -218,6 +220,8 @@ private fun StartedVariant(
   onNavigateToProviderTokens: () -> Unit,
 ) {
   val isInUse = activeModelName == model.name && (serverStatus == ServerStatus.RUNNING || serverStatus == ServerStatus.LOADING)
+  // Download progress and errors are too long to share a line with the buttons.
+  val isDownloaded = downloadStatus?.status == ModelDownloadStatusType.SUCCEEDED
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
       FlowRow(
@@ -225,8 +229,13 @@ private fun StartedVariant(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
       ) {
-        Text(variantLabel(model), style = MaterialTheme.typography.titleMedium)
-        if (model.isNpuOnly) VariantInfoButton(variantLabel(model), variantInfo(model))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Icon(Icons.Outlined.Memory, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+          Text(variantLabel(model), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+        }
+        // The button takes no extra space, so that the gaps on this line look equal. Android still accepts taps around it.
+        if (model.isNpuOnly) VariantInfoButton(variantLabel(model), variantInfo(model), Modifier.size(24.dp))
+        if (isDownloaded) ModelSizeAndProgress(model, downloadStatus)
       }
       DeleteModelButton(
         model = model,
@@ -234,7 +243,7 @@ private fun StartedVariant(
         downloadStatus = downloadStatus,
         isModelInUse = isInUse,
       )
-      if (isInUse || downloadStatus?.status == ModelDownloadStatusType.SUCCEEDED) {
+      if (isInUse || isDownloaded) {
         TooltipIconButton(
           icon = Icons.Outlined.Settings,
           tooltip = stringResource(R.string.model_tooltip_inference_settings),
@@ -243,7 +252,7 @@ private fun StartedVariant(
       }
     }
     ModelUpdateLabel(model)
-    ModelStatusLine(model, downloadStatus)
+    if (isDownloaded) ModelContextNote(model) else ModelStatusLine(model, downloadStatus)
     DownloadModelPanel(
       model = model,
       downloadStatus = downloadStatus,

@@ -176,11 +176,23 @@ internal fun ModelUpdateLabel(model: Model) {
 
 @Composable
 internal fun ModelStatusLine(model: Model, downloadStatus: ModelDownloadStatus?) {
+  ModelSizeAndProgress(model, downloadStatus, Modifier.padding(top = 4.dp))
+  ModelContextNote(model)
+}
+
+@Composable
+internal fun ModelContextNote(model: Model) {
+  // The user cannot use an unsupported model, so its context size does not matter.
+  if (model.incompatibilityReason == null) model.fixedContextTokens?.let { FixedContextNote(it) }
+}
+
+@Composable
+internal fun ModelSizeAndProgress(model: Model, downloadStatus: ModelDownloadStatus?, modifier: Modifier = Modifier) {
   val inProgress = downloadStatus?.status == ModelDownloadStatusType.IN_PROGRESS
   val isPartiallyDownloaded = downloadStatus?.status == ModelDownloadStatusType.PARTIALLY_DOWNLOADED
 
   // Status icon + size + download progress details.
-  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+  Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
       // Status icon.
       StatusIcon(
         model = model,
@@ -254,6 +266,4 @@ internal fun ModelStatusLine(model: Model, downloadStatus: ModelDownloadStatus?)
         }
       }
     }
-  // The user cannot use an unsupported model, so its context size does not matter.
-  if (model.incompatibilityReason == null) model.fixedContextTokens?.let { FixedContextNote(it) }
 }

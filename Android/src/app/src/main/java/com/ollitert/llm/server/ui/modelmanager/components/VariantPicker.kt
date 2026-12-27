@@ -119,12 +119,13 @@ internal data class VariantInfo(val title: String, val paragraphs: List<Annotate
 
 /** Explains one variant, so that its row can stay short. */
 @Composable
-internal fun VariantInfoButton(label: String, info: VariantInfo) {
+internal fun VariantInfoButton(label: String, info: VariantInfo, modifier: Modifier = Modifier) {
   var showInfo by rememberSaveable { mutableStateOf(false) }
   PlainTooltipIconButton(
     icon = Icons.Outlined.Info,
     tooltip = stringResource(R.string.variant_info_tooltip, label),
     onClick = { showInfo = true },
+    modifier = modifier,
     iconSize = 20.dp,
   )
   if (showInfo) {
