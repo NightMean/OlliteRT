@@ -24,9 +24,6 @@ import com.ollitert.llm.server.common.ErrorSuggestions
 import com.ollitert.llm.server.data.model.ErrorKind
 
 object ResponseRenderer {
-  // Strips non-slug chars from error messages to generate OpenAI-compatible error type slugs
-  private val NON_SLUG_REGEX = Regex("[^a-zA-Z0-9_]")
-
   /**
    * Render an OpenAI-compatible JSON error response.
    *
@@ -34,18 +31,19 @@ object ResponseRenderer {
    *   so API clients can distinguish the raw error from the guidance.
    * @param kind when provided, maps to an OpenAI-compatible `"type"` and `"code"` value
    *   (e.g. `server_error`, `invalid_request_error` / `context_length_exceeded`).
-   *   Falls back to a slug derived from the error message when null.
+   * @param statusCode the HTTP status of the response. It gives the `"type"` when [kind] is null.
    */
   fun renderJsonError(
     error: String,
     suggestion: String? = null,
     kind: ErrorKind? = null,
+    statusCode: Int = 500,
   ): String {
     val escaped = BridgeUtils.escapeSseText(error)
     val type = if (kind != null) {
       ErrorSuggestions.openAiErrorType(kind)
     } else {
-      error.replace(' ', '_').replace(NON_SLUG_REGEX, "").take(40) + "_error"
+      ErrorSuggestions.openAiErrorType(statusCode)
     }
     val code = ErrorSuggestions.openAiErrorCode(kind)
     val codeJson = if (code != null) "\"$code\"" else "null"

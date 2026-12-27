@@ -93,6 +93,15 @@ object ErrorSuggestions {
     else -> "server_error"
   }
 
+  /** The error type for an error without an [ErrorKind]. Clients compare it, so it never depends on the message. */
+  fun openAiErrorType(statusCode: Int): String = when (statusCode) {
+    401 -> "authentication_error"
+    403 -> "permission_error"
+    404 -> "not_found_error"
+    in 400..499 -> "invalid_request_error"
+    else -> "server_error"
+  }
+
   /**
    * Maps [ErrorKind] to an OpenAI-compatible error code string, or null.
    * Only context overflow has a specific code that clients (LiteLLM, Open WebUI) check.

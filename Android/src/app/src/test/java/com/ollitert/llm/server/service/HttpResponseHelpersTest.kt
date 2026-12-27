@@ -52,6 +52,7 @@ class HttpResponseHelpersTest {
     val resp = httpBadRequest("bad input")
     assertTrue(resp.body.contains("\"error\""))
     assertTrue(resp.body.contains("\"message\""))
+    assertTrue(resp.body.contains("\"type\":\"invalid_request_error\""))
     assertTrue(resp.body.contains("\"param\":null"))
   }
 
@@ -79,6 +80,7 @@ class HttpResponseHelpersTest {
     assertEquals(401, resp.statusCode)
     assertEquals("Bearer", resp.extraHeaders["WWW-Authenticate"])
     assertTrue(resp.body.contains("invalid token"))
+    assertTrue(resp.body.contains("\"type\":\"authentication_error\""))
   }
 
   // ── httpMethodNotAllowed ────────────────────────────────────────────────
@@ -106,6 +108,7 @@ class HttpResponseHelpersTest {
     val resp = httpInternalError("inference failed")
     assertEquals(500, resp.statusCode)
     assertTrue(resp.body.contains("inference failed"))
+    assertTrue(resp.body.contains("\"type\":\"server_error\""))
   }
 
   @Test

@@ -700,6 +700,8 @@ Returns server identity, version, status, update availability, and the full list
 }
 ```
 
+The `type` is `invalid_request_error`, `authentication_error` (`401`), `permission_error` (`403`), `not_found_error` (`404`), or `server_error` (`5xx`).
+
 **Anthropic error format (`/v1/messages*` and Anthropic-header `/v1/models/{id}`):**
 
 ```json

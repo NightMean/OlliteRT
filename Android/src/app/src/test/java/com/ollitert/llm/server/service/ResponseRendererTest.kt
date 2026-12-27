@@ -36,7 +36,7 @@ class ResponseRendererTest {
 
   @Test
   fun rendersJsonErrorPayload() {
-    val result = ResponseRenderer.renderJsonError("not_found")
+    val result = ResponseRenderer.renderJsonError("not_found", statusCode = 404)
     assertTrue(result.contains("\"message\":\"not_found\""))
     assertTrue(result.contains("\"type\":\"not_found_error\""))
   }

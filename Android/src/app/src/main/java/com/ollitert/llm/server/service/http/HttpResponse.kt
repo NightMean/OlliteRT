@@ -52,25 +52,25 @@ sealed class HttpResponse {
 fun httpOkJson(body: String) = HttpResponse.Json(200, body)
 
 fun httpJsonError(statusCode: Int, error: String, suggestion: String? = null, kind: ErrorKind? = null) =
-  HttpResponse.Json(statusCode, ResponseRenderer.renderJsonError(error, suggestion, kind))
+  HttpResponse.Json(statusCode, ResponseRenderer.renderJsonError(error, suggestion, kind, statusCode))
 
 fun httpBadRequest(msg: String) = httpJsonError(400, msg)
 fun httpNotFound(error: String = "not_found") = httpJsonError(404, error)
 fun httpUnauthorized(error: String) = HttpResponse.Json(
-  401, ResponseRenderer.renderJsonError(error),
+  401, ResponseRenderer.renderJsonError(error, statusCode = 401),
   extraHeaders = mapOf("WWW-Authenticate" to "Bearer"),
 )
 fun httpMethodNotAllowed() = httpJsonError(405, "method_not_allowed")
 fun httpPayloadTooLarge(error: String) = httpJsonError(413, error)
 fun httpInternalError(error: String, suggestion: String? = null, kind: ErrorKind? = null) = httpJsonError(500, error, suggestion, kind)
 fun httpServiceUnavailable(error: String) = HttpResponse.Json(
-  503, ResponseRenderer.renderJsonError(error),
+  503, ResponseRenderer.renderJsonError(error, statusCode = 503),
   extraHeaders = mapOf("Retry-After" to "5"),
 )
 
 fun ModelLifecycle.ModelSelection.Error.toHttpResponse() = HttpResponse.Json(
   statusCode = statusCode,
-  body = ResponseRenderer.renderJsonError(message),
+  body = ResponseRenderer.renderJsonError(message, statusCode = statusCode),
   extraHeaders = buildMap { retryAfterSeconds?.let { put("Retry-After", it.toString()) } },
 )
 
