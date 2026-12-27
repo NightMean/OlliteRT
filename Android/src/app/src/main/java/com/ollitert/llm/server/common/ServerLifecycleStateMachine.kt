@@ -34,7 +34,7 @@ sealed interface ServerLifecycleState {
   data class Starting(
     val port: Int,
     val modelName: String?,
-    val loadingStartedAtMs: Long,
+    val loadingStartedAtElapsedMs: Long,
   ) : ServerLifecycleState
 
   data class Running(
@@ -73,7 +73,7 @@ sealed interface ServerLifecycleEvent {
   data class StartRequested(
     val port: Int,
     val modelName: String?,
-    val timestampMs: Long = System.currentTimeMillis(),
+    val elapsedMs: Long = SystemClock.elapsedRealtime(),
   ) : ServerLifecycleEvent
 
   data class RunningEntered(
@@ -114,7 +114,7 @@ object ServerLifecycleReducer {
         ServerLifecycleState.Starting(
           port = event.port,
           modelName = event.modelName,
-          loadingStartedAtMs = event.timestampMs,
+          loadingStartedAtElapsedMs = event.elapsedMs,
         )
       }
       is ServerLifecycleEvent.RunningEntered -> {

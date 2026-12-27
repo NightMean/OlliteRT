@@ -94,6 +94,7 @@ class RequestLogEntityRoundTripTest {
 
     assertEquals(original.id, restored.id)
     assertEquals(original.timestamp, restored.timestamp)
+    assertEquals(0L, restored.createdAtElapsedMs)
     assertEquals(original.method, restored.method)
     assertEquals(original.path, restored.path)
     assertEquals(original.requestBody, restored.requestBody)

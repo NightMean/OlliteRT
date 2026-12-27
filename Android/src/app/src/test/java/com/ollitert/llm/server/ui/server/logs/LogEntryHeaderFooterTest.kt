@@ -23,13 +23,13 @@ class LogEntryHeaderFooterTest {
 
   @Test
   fun elapsedProcessingSecondsCountsCompletedSeconds() {
-    assertEquals(0L, elapsedProcessingSeconds(startTimestampMs = 10_000L, currentTimeMs = 10_999L))
-    assertEquals(1L, elapsedProcessingSeconds(startTimestampMs = 10_000L, currentTimeMs = 11_000L))
-    assertEquals(61L, elapsedProcessingSeconds(startTimestampMs = 10_000L, currentTimeMs = 71_999L))
+    assertEquals(0L, elapsedProcessingSeconds(startElapsedMs = 10_000L, nowElapsedMs = 10_999L))
+    assertEquals(1L, elapsedProcessingSeconds(startElapsedMs = 10_000L, nowElapsedMs = 11_000L))
+    assertEquals(61L, elapsedProcessingSeconds(startElapsedMs = 10_000L, nowElapsedMs = 71_999L))
   }
 
   @Test
   fun elapsedProcessingSecondsClampsFutureStartTime() {
-    assertEquals(0L, elapsedProcessingSeconds(startTimestampMs = 11_000L, currentTimeMs = 10_000L))
+    assertEquals(0L, elapsedProcessingSeconds(startElapsedMs = 11_000L, nowElapsedMs = 10_000L))
   }
 }

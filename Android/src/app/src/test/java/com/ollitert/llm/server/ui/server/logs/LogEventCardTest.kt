@@ -27,9 +27,9 @@ class LogEventCardTest {
     assertTrue(
       isActiveModelLoadingEvent(
         parsedEvent = ParsedEventType.Loading("Gemma"),
-        entryTimestampMs = 1_001L,
+        entryElapsedMs = 1_001L,
         activeModelName = "Gemma",
-        loadingStartedAtMs = 1_000L,
+        loadingStartedAtElapsedMs = 1_000L,
       )
     )
   }
@@ -41,25 +41,25 @@ class LogEventCardTest {
     assertFalse(
       isActiveModelLoadingEvent(
         parsedEvent = loadingEvent,
-        entryTimestampMs = 999L,
+        entryElapsedMs = 999L,
         activeModelName = "Gemma",
-        loadingStartedAtMs = 1_000L,
+        loadingStartedAtElapsedMs = 1_000L,
       )
     )
     assertFalse(
       isActiveModelLoadingEvent(
         parsedEvent = loadingEvent,
-        entryTimestampMs = 1_001L,
+        entryElapsedMs = 1_001L,
         activeModelName = "Gemma",
-        loadingStartedAtMs = 0L,
+        loadingStartedAtElapsedMs = 0L,
       )
     )
     assertFalse(
       isActiveModelLoadingEvent(
         parsedEvent = loadingEvent,
-        entryTimestampMs = 1_001L,
+        entryElapsedMs = 1_001L,
         activeModelName = "Other model",
-        loadingStartedAtMs = 1_000L,
+        loadingStartedAtElapsedMs = 1_000L,
       )
     )
   }
@@ -69,8 +69,8 @@ class LogEventCardTest {
     assertTrue(
       isActiveKeepAliveReloadingEvent(
         parsedEvent = ParsedEventType.KeepAliveReloading("Gemma"),
-        entryTimestampMs = 2_001L,
-        keepAliveReloadStartedAtMs = 2_000L,
+        entryElapsedMs = 2_001L,
+        keepAliveReloadStartedAtElapsedMs = 2_000L,
       )
     )
   }
@@ -82,15 +82,15 @@ class LogEventCardTest {
     assertFalse(
       isActiveKeepAliveReloadingEvent(
         parsedEvent = reloadEvent,
-        entryTimestampMs = 1_999L,
-        keepAliveReloadStartedAtMs = 2_000L,
+        entryElapsedMs = 1_999L,
+        keepAliveReloadStartedAtElapsedMs = 2_000L,
       )
     )
     assertFalse(
       isActiveKeepAliveReloadingEvent(
         parsedEvent = reloadEvent,
-        entryTimestampMs = 2_001L,
-        keepAliveReloadStartedAtMs = 0L,
+        entryElapsedMs = 2_001L,
+        keepAliveReloadStartedAtElapsedMs = 0L,
       )
     )
   }

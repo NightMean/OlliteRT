@@ -91,7 +91,7 @@ fun StatusScreen(
   val speculativeDecodingEnabled by serverViewModel.speculativeDecodingEnabled.collectAsStateWithLifecycle()
   val modelLoadTimeMs by serverViewModel.modelLoadTimeMs.collectAsStateWithLifecycle()
   val isIdleUnloaded by serverViewModel.isIdleUnloaded.collectAsStateWithLifecycle()
-  val loadingStartedAtMs by serverViewModel.loadingStartedAtMs.collectAsStateWithLifecycle()
+  val loadingStartedAtElapsedMs by serverViewModel.loadingStartedAtElapsedMs.collectAsStateWithLifecycle()
   val lastError by serverViewModel.lastError.collectAsStateWithLifecycle()
 
   val isStopped = status == ServerStatus.STOPPED
@@ -110,10 +110,10 @@ fun StatusScreen(
   }
 
   var loadingElapsedSeconds by remember { mutableLongStateOf(0L) }
-  LaunchedEffect(loadingStartedAtMs) {
-    if (loadingStartedAtMs > 0) {
+  LaunchedEffect(loadingStartedAtElapsedMs) {
+    if (loadingStartedAtElapsedMs > 0) {
       while (true) {
-        loadingElapsedSeconds = (System.currentTimeMillis() - loadingStartedAtMs) / 1000
+        loadingElapsedSeconds = (SystemClock.elapsedRealtime() - loadingStartedAtElapsedMs) / 1000
         delay(UI_TIMER_TICK_MS)
       }
     } else {

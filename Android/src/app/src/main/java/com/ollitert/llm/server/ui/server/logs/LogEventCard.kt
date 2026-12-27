@@ -106,8 +106,8 @@ internal fun InternalEventCard(entry: RequestLogEntry, searchQuery: String = "")
   }
 
   val parsedEvent = remember(message, entry.requestBody) { parseEventType(message, entry.requestBody) }
-  val loadingStartedAtMs = if (parsedEvent is ParsedEventType.Loading) {
-    ServerMetrics.loadingStartedAtMs.collectAsStateWithLifecycle().value
+  val loadingStartedAtElapsedMs = if (parsedEvent is ParsedEventType.Loading) {
+    ServerMetrics.loadingStartedAtElapsedMs.collectAsStateWithLifecycle().value
   } else {
     0L
   }
@@ -116,21 +116,21 @@ internal fun InternalEventCard(entry: RequestLogEntry, searchQuery: String = "")
   } else {
     null
   }
-  val keepAliveReloadStartedAtMs = if (parsedEvent is ParsedEventType.KeepAliveReloading) {
-    ServerMetrics.keepAliveReloadStartedAtMs.collectAsStateWithLifecycle().value
+  val keepAliveReloadStartedAtElapsedMs = if (parsedEvent is ParsedEventType.KeepAliveReloading) {
+    ServerMetrics.keepAliveReloadStartedAtElapsedMs.collectAsStateWithLifecycle().value
   } else {
     0L
   }
   val isActiveModelLoad = isActiveModelLoadingEvent(
     parsedEvent = parsedEvent,
-    entryTimestampMs = entry.timestamp,
+    entryElapsedMs = entry.createdAtElapsedMs,
     activeModelName = activeModelName,
-    loadingStartedAtMs = loadingStartedAtMs,
+    loadingStartedAtElapsedMs = loadingStartedAtElapsedMs,
   )
   val isActiveKeepAliveReload = isActiveKeepAliveReloadingEvent(
     parsedEvent = parsedEvent,
-    entryTimestampMs = entry.timestamp,
-    keepAliveReloadStartedAtMs = keepAliveReloadStartedAtMs,
+    entryElapsedMs = entry.createdAtElapsedMs,
+    keepAliveReloadStartedAtElapsedMs = keepAliveReloadStartedAtElapsedMs,
   )
 
   // Headline text shown next to the category badge
@@ -240,8 +240,8 @@ internal fun InternalEventCard(entry: RequestLogEntry, searchQuery: String = "")
       val modelTimeText = listOfNotNull(entry.modelName, formatTimestamp(entry.timestamp)).joinToString(" · ")
 
       if (isActiveModelLoad || isActiveKeepAliveReload) {
-        val timerStartedAtMs = if (isActiveModelLoad) loadingStartedAtMs else keepAliveReloadStartedAtMs
-        PendingLogFooter(startTimestampMs = timerStartedAtMs, modelTimeText = modelTimeText)
+        val timerStartedAtElapsedMs = if (isActiveModelLoad) loadingStartedAtElapsedMs else keepAliveReloadStartedAtElapsedMs
+        PendingLogFooter(startElapsedMs = timerStartedAtElapsedMs, modelTimeText = modelTimeText)
       } else {
         ResponsiveLogFooter(modelTimeText = modelTimeText) {
           EventFooterBadges(parsedEvent = parsedEvent)
@@ -254,21 +254,21 @@ internal fun InternalEventCard(entry: RequestLogEntry, searchQuery: String = "")
 /** Only the event created for the currently active load may own the live timer. */
 internal fun isActiveModelLoadingEvent(
   parsedEvent: ParsedEventType?,
-  entryTimestampMs: Long,
+  entryElapsedMs: Long,
   activeModelName: String?,
-  loadingStartedAtMs: Long,
+  loadingStartedAtElapsedMs: Long,
 ): Boolean = parsedEvent is ParsedEventType.Loading &&
-  loadingStartedAtMs > 0L &&
+  loadingStartedAtElapsedMs > 0L &&
   parsedEvent.modelName == activeModelName &&
-  entryTimestampMs >= loadingStartedAtMs
+  entryElapsedMs >= loadingStartedAtElapsedMs
 
 internal fun isActiveKeepAliveReloadingEvent(
   parsedEvent: ParsedEventType?,
-  entryTimestampMs: Long,
-  keepAliveReloadStartedAtMs: Long,
+  entryElapsedMs: Long,
+  keepAliveReloadStartedAtElapsedMs: Long,
 ): Boolean = parsedEvent is ParsedEventType.KeepAliveReloading &&
-  keepAliveReloadStartedAtMs > 0L &&
-  entryTimestampMs >= keepAliveReloadStartedAtMs
+  keepAliveReloadStartedAtElapsedMs > 0L &&
+  entryElapsedMs >= keepAliveReloadStartedAtElapsedMs
 
 internal fun copyEventToClipboard(context: Context, entry: RequestLogEntry) {
   copyEntryToClipboard(context, entry, label = "OlliteRT Event")

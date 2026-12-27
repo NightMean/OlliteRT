@@ -62,7 +62,7 @@ interface ServerStateRepository {
   val speculativeDecodingEnabled: StateFlow<Boolean>
   val modelLoadTimeMs: StateFlow<Long>
   val isIdleUnloaded: StateFlow<Boolean>
-  val loadingStartedAtMs: StateFlow<Long>
+  val loadingStartedAtElapsedMs: StateFlow<Long>
   val modelLoadPhase: StateFlow<ModelLoadPhase>
   val lastError: StateFlow<String?>
   val nativeHeapBytes: StateFlow<Long>
@@ -120,7 +120,7 @@ class DefaultServerStateRepository @Inject constructor() : ServerStateRepository
   override val speculativeDecodingEnabled: StateFlow<Boolean> get() = ServerMetrics.speculativeDecodingEnabled
   override val modelLoadTimeMs: StateFlow<Long> get() = ServerMetrics.modelLoadTimeMs
   override val isIdleUnloaded: StateFlow<Boolean> get() = ServerMetrics.isIdleUnloaded
-  override val loadingStartedAtMs: StateFlow<Long> get() = ServerMetrics.loadingStartedAtMs
+  override val loadingStartedAtElapsedMs: StateFlow<Long> get() = ServerMetrics.loadingStartedAtElapsedMs
   override val modelLoadPhase: StateFlow<ModelLoadPhase> get() = ServerMetrics.modelLoadPhase
   override val lastError: StateFlow<String?> get() = ServerMetrics.lastError
   override val nativeHeapBytes: StateFlow<Long> get() = ServerMetrics.nativeHeapBytes

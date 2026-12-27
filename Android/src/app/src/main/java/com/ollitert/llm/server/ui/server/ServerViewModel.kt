@@ -78,7 +78,7 @@ class ServerViewModel @Inject constructor(
   val speculativeDecodingEnabled = serverStateRepository.speculativeDecodingEnabled
   val modelLoadTimeMs = serverStateRepository.modelLoadTimeMs
   val isIdleUnloaded = serverStateRepository.isIdleUnloaded
-  val loadingStartedAtMs = serverStateRepository.loadingStartedAtMs
+  val loadingStartedAtElapsedMs = serverStateRepository.loadingStartedAtElapsedMs
   val modelLoadPhase = serverStateRepository.modelLoadPhase
   val lastError = serverStateRepository.lastError
   val nativeHeapBytes = serverStateRepository.nativeHeapBytes

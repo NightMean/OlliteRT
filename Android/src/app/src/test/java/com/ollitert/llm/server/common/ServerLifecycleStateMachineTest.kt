@@ -45,7 +45,7 @@ class ServerLifecycleStateMachineTest {
       ServerLifecycleEvent.StartRequested(
         port = 8000,
         modelName = "gemma-2b-it",
-        timestampMs = 1000L,
+        elapsedMs = 1000L,
       )
     )
 
@@ -53,7 +53,7 @@ class ServerLifecycleStateMachineTest {
     val starting = state as ServerLifecycleState.Starting
     assertEquals(8000, starting.port)
     assertEquals("gemma-2b-it", starting.modelName)
-    assertEquals(1000L, starting.loadingStartedAtMs)
+    assertEquals(1000L, starting.loadingStartedAtElapsedMs)
     assertEquals(ServerStatus.LOADING, state.status)
   }
 
@@ -63,7 +63,7 @@ class ServerLifecycleStateMachineTest {
       ServerLifecycleEvent.StartRequested(
         port = 8000,
         modelName = "gemma-2b-it",
-        timestampMs = 1000L,
+        elapsedMs = 1000L,
       )
     )
 

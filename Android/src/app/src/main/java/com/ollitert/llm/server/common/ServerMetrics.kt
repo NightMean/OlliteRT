@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.common
 
+import android.os.SystemClock
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,7 +75,7 @@ object ServerMetrics {
   private val _isLoopbackOnly = sessionFlow(false)
   val isLoopbackOnly: StateFlow<Boolean> = _isLoopbackOnly.asStateFlow()
 
-  /** [android.os.SystemClock.elapsedRealtime] when the server entered RUNNING state, or 0 if stopped. */
+  /** [SystemClock.elapsedRealtime] when the server entered RUNNING state, or 0 if stopped. */
   private val _startedAtElapsedMs = sessionFlow(0L)
   val startedAtElapsedMs: StateFlow<Long> = _startedAtElapsedMs.asStateFlow()
 
@@ -192,13 +193,13 @@ object ServerMetrics {
   private val _modelCreatedAtEpoch = sessionFlow(0L)
   val modelCreatedAtEpoch: StateFlow<Long> = _modelCreatedAtEpoch.asStateFlow()
 
-  /** Epoch millis when model loading started, or 0 if not loading. */
-  private val _loadingStartedAtMs = sessionFlow(0L)
-  val loadingStartedAtMs: StateFlow<Long> = _loadingStartedAtMs.asStateFlow()
+  /** [SystemClock.elapsedRealtime] when model loading started, or 0 if not loading. */
+  private val _loadingStartedAtElapsedMs = sessionFlow(0L)
+  val loadingStartedAtElapsedMs: StateFlow<Long> = _loadingStartedAtElapsedMs.asStateFlow()
 
-  /** Epoch millis when an idle keep-alive model reload started, or 0 if not reloading. */
-  private val _keepAliveReloadStartedAtMs = sessionFlow(0L)
-  val keepAliveReloadStartedAtMs: StateFlow<Long> = _keepAliveReloadStartedAtMs.asStateFlow()
+  /** [SystemClock.elapsedRealtime] when an idle keep-alive model reload started, or 0 if not reloading. */
+  private val _keepAliveReloadStartedAtElapsedMs = sessionFlow(0L)
+  val keepAliveReloadStartedAtElapsedMs: StateFlow<Long> = _keepAliveReloadStartedAtElapsedMs.asStateFlow()
 
   /** Current model-load detail used to distinguish recovery from ordinary startup. */
   private val _modelLoadPhase = sessionFlow(ModelLoadPhase.STARTING)
@@ -294,7 +295,7 @@ object ServerMetrics {
       is ServerLifecycleState.Starting -> {
         _port.value = state.port
         _activeModelName.value = state.modelName
-        _loadingStartedAtMs.value = state.loadingStartedAtMs
+        _loadingStartedAtElapsedMs.value = state.loadingStartedAtElapsedMs
         _lastError.value = null
         _modelLoadPhase.value = ModelLoadPhase.STARTING
       }
@@ -305,14 +306,14 @@ object ServerMetrics {
         _isLoopbackOnly.value = state.isLoopbackOnly
         _startedAtElapsedMs.value = state.startedAtElapsedMs
         _modelCreatedAtEpoch.value = state.startedAtMs / 1000
-        _loadingStartedAtMs.value = 0L
+        _loadingStartedAtElapsedMs.value = 0L
         _lastError.value = null
         _isIdleUnloaded.value = state.isIdleUnloaded
         _modelLoadPhase.value = ModelLoadPhase.STARTING
       }
       is ServerLifecycleState.Error -> {
         _startedAtElapsedMs.value = 0L
-        _loadingStartedAtMs.value = 0L
+        _loadingStartedAtElapsedMs.value = 0L
         _activeModelName.value = state.modelName
         _lastError.value = state.message
         _modelLoadPhase.value = ModelLoadPhase.STARTING
@@ -526,11 +527,11 @@ object ServerMetrics {
   }
 
   fun onKeepAliveReloadStarted() {
-    _keepAliveReloadStartedAtMs.value = System.currentTimeMillis()
+    _keepAliveReloadStartedAtElapsedMs.value = SystemClock.elapsedRealtime()
   }
 
   fun onKeepAliveReloadFinished() {
-    _keepAliveReloadStartedAtMs.value = 0L
+    _keepAliveReloadStartedAtElapsedMs.value = 0L
   }
 
   /**

@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service
 
+import android.os.SystemClock
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.service.http.*
@@ -23,6 +24,9 @@ import com.ollitert.llm.server.service.inference.*
 
 import com.ollitert.llm.server.common.ErrorCategory
 import com.ollitert.llm.server.common.ServerStatus
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
@@ -50,6 +54,16 @@ class ServerMetricsTest {
   @After
   fun tearDown() {
     ServerMetrics.resetForTesting()
+  }
+
+  private fun atElapsedTime(elapsedMs: Long, action: () -> Unit) {
+    mockkStatic(SystemClock::class)
+    try {
+      every { SystemClock.elapsedRealtime() } returns elapsedMs
+      action()
+    } finally {
+      unmockkStatic(SystemClock::class)
+    }
   }
 
   // ── incrementRequestCount() ──────────────────────────────────────────────
@@ -389,11 +403,11 @@ class ServerMetricsTest {
 
   @Test
   fun keepAliveReloadTimestampToggles() {
-    assertEquals(0L, ServerMetrics.keepAliveReloadStartedAtMs.value)
-    ServerMetrics.onKeepAliveReloadStarted()
-    assertTrue(ServerMetrics.keepAliveReloadStartedAtMs.value > 0L)
+    assertEquals(0L, ServerMetrics.keepAliveReloadStartedAtElapsedMs.value)
+    atElapsedTime(5_000L) { ServerMetrics.onKeepAliveReloadStarted() }
+    assertEquals(5_000L, ServerMetrics.keepAliveReloadStartedAtElapsedMs.value)
     ServerMetrics.onKeepAliveReloadFinished()
-    assertEquals(0L, ServerMetrics.keepAliveReloadStartedAtMs.value)
+    assertEquals(0L, ServerMetrics.keepAliveReloadStartedAtElapsedMs.value)
   }
 
   // ── updateMemorySnapshot() ───────────────────────────────────────────────
@@ -501,11 +515,11 @@ class ServerMetricsTest {
 
   @Test
   fun onServerStartingSetsLoadingState() {
-    ServerMetrics.onServerStarting(port = 9000, modelName = "gemma-2b")
+    atElapsedTime(5_000L) { ServerMetrics.onServerStarting(port = 9000, modelName = "gemma-2b") }
     assertEquals(ServerStatus.LOADING, ServerMetrics.status.value)
     assertEquals(9000, ServerMetrics.port.value)
     assertEquals("gemma-2b", ServerMetrics.activeModelName.value)
-    assertTrue(ServerMetrics.loadingStartedAtMs.value > 0)
+    assertEquals(5_000L, ServerMetrics.loadingStartedAtElapsedMs.value)
     assertNull(ServerMetrics.lastError.value)
   }
 
@@ -514,7 +528,7 @@ class ServerMetricsTest {
     ServerMetrics.onServerRunning("0.0.0.0:8000")
     assertEquals(ServerStatus.RUNNING, ServerMetrics.status.value)
     assertEquals("0.0.0.0:8000", ServerMetrics.bindAddress.value)
-    assertEquals(0L, ServerMetrics.loadingStartedAtMs.value)
+    assertEquals(0L, ServerMetrics.loadingStartedAtElapsedMs.value)
     assertNull(ServerMetrics.lastError.value)
     assertFalse(ServerMetrics.isInferring.value)
     assertFalse(ServerMetrics.isIdleUnloaded.value)
@@ -572,7 +586,7 @@ class ServerMetricsTest {
     assertEquals(0L, ServerMetrics.totalDecodeMs)
     assertEquals(0L, ServerMetrics.modelLoadTimeMs.value)
     assertEquals(0L, ServerMetrics.modelCreatedAtEpoch.value)
-    assertEquals(0L, ServerMetrics.loadingStartedAtMs.value)
+    assertEquals(0L, ServerMetrics.loadingStartedAtElapsedMs.value)
     assertEquals(0L, ServerMetrics.activeModelSize.value)
     assertNull(ServerMetrics.activeAccelerator.value)
     assertFalse(ServerMetrics.thinkingEnabled.value)
@@ -617,15 +631,15 @@ class ServerMetricsTest {
     assertEquals(ServerStatus.ERROR, ServerMetrics.status.value)
     assertEquals("Port already in use", ServerMetrics.lastError.value)
     assertEquals(0L, ServerMetrics.startedAtElapsedMs.value)
-    assertEquals(0L, ServerMetrics.loadingStartedAtMs.value)
+    assertEquals(0L, ServerMetrics.loadingStartedAtElapsedMs.value)
   }
 
   @Test
   fun onServerErrorClearsLoadingTimestamp() {
-    ServerMetrics.onServerStarting(port = 8000, modelName = "gemma")
-    assertTrue(ServerMetrics.loadingStartedAtMs.value > 0)
+    atElapsedTime(5_000L) { ServerMetrics.onServerStarting(port = 8000, modelName = "gemma") }
+    assertEquals(5_000L, ServerMetrics.loadingStartedAtElapsedMs.value)
     ServerMetrics.onServerError("OOM")
-    assertEquals(0L, ServerMetrics.loadingStartedAtMs.value)
+    assertEquals(0L, ServerMetrics.loadingStartedAtElapsedMs.value)
   }
 
   @Test

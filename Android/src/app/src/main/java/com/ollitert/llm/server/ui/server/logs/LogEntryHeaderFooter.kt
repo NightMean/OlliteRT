@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.ui.server.logs
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -213,17 +214,18 @@ internal fun FooterBadges(entry: RequestLogEntry, contextOverflow: Boolean) {
 }
 
 /**
- * Uses the request's persisted start timestamp while the entry remains pending.
+ * Counts from [startElapsedMs], a value of [SystemClock.elapsedRealtime], so that a change of the
+ * date or time does not affect it.
  * Leaving the pending branch removes this composable and cancels its ticker, so
  * completed cards immediately return to their normal status and latency badges.
  */
 @Composable
-internal fun PendingLogFooter(startTimestampMs: Long, modelTimeText: String) {
-  var currentTimeMs by remember(startTimestampMs) { mutableLongStateOf(System.currentTimeMillis()) }
+internal fun PendingLogFooter(startElapsedMs: Long, modelTimeText: String) {
+  var nowElapsedMs by remember(startElapsedMs) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
 
-  LaunchedEffect(startTimestampMs) {
+  LaunchedEffect(startElapsedMs) {
     while (true) {
-      currentTimeMs = System.currentTimeMillis()
+      nowElapsedMs = SystemClock.elapsedRealtime()
       delay(1_000L)
     }
   }
@@ -235,7 +237,7 @@ internal fun PendingLogFooter(startTimestampMs: Long, modelTimeText: String) {
     Text(
       text = stringResource(
         R.string.logs_processing_elapsed_seconds,
-        elapsedProcessingSeconds(startTimestampMs, currentTimeMs),
+        elapsedProcessingSeconds(startElapsedMs, nowElapsedMs),
       ),
       style = MaterialTheme.typography.labelSmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -246,8 +248,8 @@ internal fun PendingLogFooter(startTimestampMs: Long, modelTimeText: String) {
   }
 }
 
-internal fun elapsedProcessingSeconds(startTimestampMs: Long, currentTimeMs: Long): Long =
-  ((currentTimeMs - startTimestampMs).coerceAtLeast(0L)) / 1_000L
+internal fun elapsedProcessingSeconds(startElapsedMs: Long, nowElapsedMs: Long): Long =
+  ((nowElapsedMs - startElapsedMs).coerceAtLeast(0L)) / 1_000L
 
 /**
  * Keeps model and timestamp metadata pinned while badges fit, then scrolls the

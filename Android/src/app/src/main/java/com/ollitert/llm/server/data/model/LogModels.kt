@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.model
 
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import com.ollitert.llm.server.common.ErrorCategory
 
@@ -61,6 +62,8 @@ enum class CancelSource {
 data class RequestLogEntry(
   val id: String,
   val timestamp: Long = System.currentTimeMillis(),
+  /** The creation on [SystemClock.elapsedRealtime], for running timers. 0 for an entry from the database. */
+  val createdAtElapsedMs: Long = SystemClock.elapsedRealtime(),
   val method: String,
   val path: String,
   val requestBody: String? = null,

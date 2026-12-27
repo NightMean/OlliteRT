@@ -134,6 +134,7 @@ data class RequestLogEntity(
     return RequestLogEntry(
       id = id,
       timestamp = timestamp,
+      createdAtElapsedMs = 0L,
       method = method,
       path = path,
       requestBody = ext.requestBody,

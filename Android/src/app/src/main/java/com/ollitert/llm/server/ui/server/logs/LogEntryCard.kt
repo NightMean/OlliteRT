@@ -297,7 +297,7 @@ internal fun LogEntryCard(
       Spacer(modifier = Modifier.height(10.dp))
       val modelTimeText = listOfNotNull(entry.modelName, formatTimestamp(entry.timestamp)).joinToString(" · ")
       if (entry.isGenerating) {
-        PendingLogFooter(startTimestampMs = entry.timestamp, modelTimeText = modelTimeText)
+        PendingLogFooter(startElapsedMs = entry.createdAtElapsedMs, modelTimeText = modelTimeText)
       } else {
         Row(
           modifier = Modifier.fillMaxWidth(),
