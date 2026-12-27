@@ -53,6 +53,7 @@ import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.allowlist.isDiscoveredSource
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
+import com.ollitert.llm.server.ui.common.KeepInList
 import com.ollitert.llm.server.ui.common.MarkdownText
 import com.ollitert.llm.server.ui.common.TooltipIconButton
 import com.ollitert.llm.server.ui.common.formatModelError
@@ -214,6 +215,7 @@ fun ModelItem(
   }
 
   if (showRemoveDiscovered) {
+    KeepInList()
     DiscoveredModelRemovalDialog(model, modelManagerViewModel, onDismiss = { showRemoveDiscovered = false })
   }
 }

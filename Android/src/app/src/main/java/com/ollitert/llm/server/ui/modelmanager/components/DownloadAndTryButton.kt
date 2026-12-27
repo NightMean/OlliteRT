@@ -58,7 +58,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,7 +68,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -101,6 +99,7 @@ import com.ollitert.llm.server.ui.modelmanager.DownloadGateOutcome
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.data.allowlist.ModelUrlResult
 import com.ollitert.llm.server.data.allowlist.configuredHfTokenOrNull
+import com.ollitert.llm.server.ui.common.KeepInList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -204,13 +203,11 @@ fun DownloadAndTryButton(
   val currentOnCheckingAccessChange by rememberUpdatedState(onCheckingAccessChange)
   LaunchedEffect(checkingToken) { currentOnCheckingAccessChange(checkingToken) }
 
-  val cardContainer = LocalPinnableContainer.current
   // Starring the card can move it outside the viewport before its access check returns.
-  val keepCardComposed = checkingToken || showAgreementAckSheet
-  if (keepCardComposed) DisposableEffect(cardContainer) {
-    val pin = cardContainer?.pin()
-    onDispose { pin?.release() }
-  }
+  if (
+    checkingToken || showAgreementAckSheet || showErrorDialog || showAccessErrorDialog || showModelNotFoundDialog ||
+    showStopActiveDialog || hfTokenDialogReason != null || showMemoryWarning || showStorageWarning || showWifiWarning
+  ) KeepInList()
 
   val agreementAckLauncher: ActivityResultLauncher<Intent> =
     rememberLauncherForActivityResult(

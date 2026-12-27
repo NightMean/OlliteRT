@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.ui.common.KeepInList
 import com.ollitert.llm.server.ui.common.PlainTooltipIconButton
 import com.ollitert.llm.server.ui.theme.customColors
 
@@ -129,6 +130,7 @@ internal fun VariantInfoButton(label: String, info: VariantInfo, modifier: Modif
     iconSize = 20.dp,
   )
   if (showInfo) {
+    KeepInList()
     AlertDialog(
       onDismissRequest = { showInfo = false },
       title = { Text(info.title) },

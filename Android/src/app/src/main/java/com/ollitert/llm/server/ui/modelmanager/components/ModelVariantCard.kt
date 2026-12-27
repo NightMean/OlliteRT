@@ -78,6 +78,7 @@ import com.ollitert.llm.server.data.model.RuntimeType
 import com.ollitert.llm.server.data.model.UnsupportedModelVariant
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.NumberSliderConfig
+import com.ollitert.llm.server.ui.common.KeepInList
 import com.ollitert.llm.server.ui.common.MarkdownText
 import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
 import com.ollitert.llm.server.ui.common.TooltipIconButton
@@ -188,6 +189,7 @@ internal fun ModelVariantCard(
   }
 
   if (showPicker && offered.isNotEmpty()) {
+    KeepInList()
     VariantPickerSheet(
       title = group.primary.displayName.ifEmpty { group.primary.name },
       variants = offered.sortedBy { it.isNpuOnly },

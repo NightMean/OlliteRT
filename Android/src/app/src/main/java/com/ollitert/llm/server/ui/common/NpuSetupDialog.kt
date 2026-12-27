@@ -70,6 +70,7 @@ internal fun rememberNpuSetup(): (usesNpu: Boolean, action: () -> Unit) -> Unit 
   val context = LocalContext.current
   var waitingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
   waitingAction?.let { action ->
+    KeepInList()
     NpuSetupDialog(
       onReady = {
         waitingAction = null

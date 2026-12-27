@@ -45,6 +45,7 @@ import com.ollitert.llm.server.common.humanReadableSize
 import com.ollitert.llm.server.data.model.ErrorKind
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.RequestLogEntry
+import com.ollitert.llm.server.ui.common.KeepInList
 import com.ollitert.llm.server.ui.server.CancelledColor
 import com.ollitert.llm.server.ui.server.ThinkingColor
 import com.ollitert.llm.server.ui.server.WarningColor
@@ -324,6 +325,7 @@ internal fun LogEntryCard(
   }
 
   if (showMetricsDialog) {
+    KeepInList()
     RequestMetricsDialog(entry = entry, onDismiss = { showMetricsDialog = false })
   }
 }

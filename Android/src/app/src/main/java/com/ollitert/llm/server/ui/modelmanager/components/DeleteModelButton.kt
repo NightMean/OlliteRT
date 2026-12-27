@@ -30,6 +30,7 @@ import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
+import com.ollitert.llm.server.ui.common.KeepInList
 import com.ollitert.llm.server.ui.common.TooltipIconButton
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.theme.OlliteRTDeleteRed
@@ -60,6 +61,7 @@ fun DeleteModelButton(
   }
 
   if (showConfirmDeleteDialog) {
+    KeepInList()
     ConfirmDeleteModelDialog(
       model = model,
       onConfirm = {

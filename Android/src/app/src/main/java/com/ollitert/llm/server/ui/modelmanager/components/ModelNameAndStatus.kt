@@ -52,6 +52,7 @@ import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.ui.common.ClickableLink
 import com.ollitert.llm.server.ui.common.highlightSearchMatches
 import com.ollitert.llm.server.common.humanReadableSize
+import com.ollitert.llm.server.ui.common.KeepInList
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import com.ollitert.llm.server.ui.theme.customColors
 import com.ollitert.llm.server.ui.theme.labelSmallNarrow
@@ -161,6 +162,7 @@ internal fun ModelUpdateLabel(model: Model) {
   }
 
   if (showUpdateDialog) {
+    KeepInList()
     AlertDialog(
       onDismissRequest = { showUpdateDialog = false },
       title = { Text(stringResource(R.string.about_this_update)) },
