@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
@@ -83,6 +84,7 @@ import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
 import com.ollitert.llm.server.ui.common.NumberInputState
 import com.ollitert.llm.server.ui.common.SMALL_BUTTON_CONTENT_PADDING
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
+import com.ollitert.llm.server.ui.modelmanager.configValuesSaver
 import com.ollitert.llm.server.ui.theme.customColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,11 +98,11 @@ fun BenchmarkScreen(
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val enableBackButton = !uiState.running
-  var showRunBenchmarkConfirmationDialog by remember { mutableStateOf(false) }
+  var showRunBenchmarkConfirmationDialog by rememberSaveable { mutableStateOf(false) }
   val downloadedLlmModelNames = remember {
     modelManagerViewModel.getAllDownloadedModels().filter { it.isLlm }.map { it.name }
   }
-  var selectedModelName by remember { mutableStateOf(initialModel.name) }
+  var selectedModelName by rememberSaveable { mutableStateOf(initialModel.name) }
   var selectedModel by
     remember(selectedModelName) {
       mutableStateOf(modelManagerViewModel.getModelByName(name = selectedModelName)
@@ -162,7 +164,7 @@ fun BenchmarkScreen(
     }
 
   val values: SnapshotStateMap<String, Any> =
-    remember(configs) {
+    rememberSaveable(configs, saver = configValuesSaver) {
       mutableStateMapOf<String, Any>().apply {
         for (config in configs) {
           put(config.key.id, config.defaultValue)

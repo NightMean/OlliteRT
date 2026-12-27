@@ -58,7 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -110,13 +110,21 @@ fun rememberModelManagerDialogState(): ModelManagerDialogState {
   return rememberSaveable(saver = importDialogSaver) { ModelManagerDialogState() }
 }
 
-/** Keeps the open import dialog when Android recreates the activity, for example for a new font size. */
-private val importDialogSaver = Saver<ModelManagerDialogState, Uri>(
-  save = { state -> state.selectedLocalModelFileUri.value?.takeIf { state.showImportDialog } },
-  restore = { uri ->
+/** Keeps an open import dialog when Android recreates the activity, for example for a new font size. */
+private val importDialogSaver = listSaver<ModelManagerDialogState, Any?>(
+  save = { state ->
+    listOf(
+      state.selectedLocalModelFileUri.value?.takeIf { state.showImportDialog },
+      state.showImportModelSheet,
+      state.showImportUrlDialog,
+    )
+  },
+  restore = { (uri, showSheet, showUrlDialog) ->
     ModelManagerDialogState().apply {
-      selectedLocalModelFileUri.value = uri
-      showImportDialog = true
+      selectedLocalModelFileUri.value = uri as Uri?
+      showImportDialog = uri != null
+      showImportModelSheet = showSheet as Boolean
+      showImportUrlDialog = showUrlDialog as Boolean
     }
   },
 )
