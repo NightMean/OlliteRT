@@ -79,6 +79,24 @@ class LogRetentionCoordinatorTest {
     assertFalse(coordinator.wouldTrimLogs(newMaxEntries = 50, maxEntriesChanged = true))
   }
 
+  @Test
+  fun `wouldTrimLogs false when new max is zero unlimited`() {
+    seedEntries(10)
+    assertFalse(coordinator.wouldTrimLogs(newMaxEntries = 0, maxEntriesChanged = true))
+  }
+
+  @Test
+  fun `wouldTrimLogs false when log persistence is disabled`() {
+    seedEntries(10)
+    assertFalse(
+      coordinator.wouldTrimLogs(
+        newMaxEntries = 5,
+        maxEntriesChanged = true,
+        logPersistenceEnabled = false,
+      ),
+    )
+  }
+
   // ── syncAfterSave ──
 
   @Test

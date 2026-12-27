@@ -201,6 +201,10 @@ class ServerService : Service() {
         emitDebugStackTrace = { t, src, name -> emitDebugStackTrace(t, src, name) },
       )
       wakeLockHelper = ServerWakeLockHelper(this)
+      val appContext = applicationContext
+      ServerCleanupCoordinator.configureAwaitTimeoutMs {
+        ServerPrefs.getTimeoutCleanupAwait(appContext) * 1_000L
+      }
       NotificationHelper.createChannel(this)
       notificationManager.checkCorruptedDataStores()
     } catch (e: Exception) {

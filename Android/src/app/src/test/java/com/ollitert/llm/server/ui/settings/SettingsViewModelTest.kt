@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.ui.settings
 
+import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.common.ServerMetrics
 import android.content.Context
 import com.ollitert.llm.server.common.ServerStatus
@@ -48,6 +49,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -361,6 +363,46 @@ class SettingsViewModelTest {
   }
 
   @Test
+  fun saveNeedsRestartWhenCorsOriginsChangedServerRunning() {
+    vm.corsAllowedOriginsEntry.update("https://example.com")
+    every { ServerMetrics.status } returns mockk { every { value } returns ServerStatus.RUNNING }
+
+    val result = vm.save(ServerStatus.RUNNING)
+
+    assertTrue(result is SettingsViewModel.SaveResult.NeedsRestart)
+    assertEquals("https://example.com", fakePreferences.getCorsAllowedOrigins())
+  }
+
+  @Test
+  fun saveSucceedsWithoutRestartWhenLiveTimeoutsChangedServerRunning() {
+    every { ServerMetrics.status } returns mockk { every { value } returns ServerStatus.RUNNING }
+
+    vm.timeoutChatCompletionsEntry.update(180L)
+    assertTrue(vm.save(ServerStatus.RUNNING) is SettingsViewModel.SaveResult.Success)
+    assertEquals(180L, fakePreferences.getTimeoutChatCompletions())
+
+    vm.timeoutResponsesEntry.update(150L)
+    assertTrue(vm.save(ServerStatus.RUNNING) is SettingsViewModel.SaveResult.Success)
+    assertEquals(150L, fakePreferences.getTimeoutResponses())
+
+    vm.timeoutBlockingEntry.update(60L)
+    assertTrue(vm.save(ServerStatus.RUNNING) is SettingsViewModel.SaveResult.Success)
+    assertEquals(60L, fakePreferences.getTimeoutBlocking())
+
+    vm.timeoutWarmupEntry.update(20L)
+    assertTrue(vm.save(ServerStatus.RUNNING) is SettingsViewModel.SaveResult.Success)
+    assertEquals(20L, fakePreferences.getTimeoutWarmup())
+
+    vm.timeoutKeepAliveRecheckEntry.update(45L)
+    assertTrue(vm.save(ServerStatus.RUNNING) is SettingsViewModel.SaveResult.Success)
+    assertEquals(45L, fakePreferences.getTimeoutKeepAliveRecheckSeconds())
+
+    vm.timeoutCleanupAwaitEntry.update(30L)
+    assertTrue(vm.save(ServerStatus.RUNNING) is SettingsViewModel.SaveResult.Success)
+    assertEquals(30L, fakePreferences.getTimeoutCleanupAwait())
+  }
+
+  @Test
   fun customBindAddressRejectsHostnames() {
     vm.serverBindModeEntry.update(ServerBindMode.CUSTOM.preferenceValue)
     vm.customBindAddressEntry.update("phone.local")
@@ -465,12 +507,31 @@ class SettingsViewModelTest {
   @Test
   fun trySaveWarnsWhenMaxEntriesReducedBelowCurrent() {
     every { RequestLogStore.entries } returns mockk { every { value } returns List(100) { mockk() } }
+    vm.logPersistenceEnabledEntry.update(true)
     vm.logMaxEntriesEntry.update(50)
     val result = vm.trySave(ServerStatus.STOPPED)
     assertTrue(result is SettingsViewModel.SaveResult.NeedsTrimConfirmation)
     val trim = result as SettingsViewModel.SaveResult.NeedsTrimConfirmation
     assertEquals(100, trim.currentCount)
     assertEquals(50, trim.newMax)
+  }
+
+  @Test
+  fun trySaveSkipsWarningWhenLogPersistenceDisabled() {
+    every { RequestLogStore.entries } returns mockk { every { value } returns List(100) { mockk() } }
+    vm.logPersistenceEnabledEntry.update(false)
+    vm.logMaxEntriesEntry.update(50)
+    val result = vm.trySave(ServerStatus.STOPPED)
+    assertTrue(result is SettingsViewModel.SaveResult.Success)
+  }
+
+  @Test
+  fun trySaveSkipsWarningWhenMaxEntriesSetToUnlimited() {
+    every { RequestLogStore.entries } returns mockk { every { value } returns List(100) { mockk() } }
+    vm.logPersistenceEnabledEntry.update(true)
+    vm.logMaxEntriesEntry.update(0)
+    val result = vm.trySave(ServerStatus.STOPPED)
+    assertTrue(result is SettingsViewModel.SaveResult.Success)
   }
 
   @Test
@@ -527,19 +588,27 @@ class SettingsViewModelTest {
     assertEquals(vm.portEntry.saved.toString(), vm.portText)
   }
 
+  @Test
+  fun resetToDefaultsResetsDefaultModelToNullAndCrossChannelToChannelDefault() {
+    val expectedCrossChannel = BuildConfig.UPDATE_CHANNEL != "stable"
+    vm.defaultModelEntry.update("gemma-3-4b")
+    vm.crossChannelNotifyEntry.update(!expectedCrossChannel)
+    vm.save(ServerStatus.STOPPED)
+
+    vm.resetToDefaults()
+
+    assertNull(vm.defaultModelEntry.saved)
+    assertNull(vm.defaultModelEntry.current)
+    assertFalse(vm.isSettingEnabled("start_on_boot"))
+    assertEquals(expectedCrossChannel, vm.crossChannelNotifyEntry.saved)
+    assertEquals(expectedCrossChannel, vm.crossChannelNotifyEntry.current)
+    assertEquals(expectedCrossChannel, fakePreferences.isCrossChannelNotifyEnabled())
+  }
+
   // --- Default Consistency ---
 
   @Test
   fun haSTTTranscriptionPromptDefaultIsTrue() {
     assertTrue(STT_TRANSCRIPTION_PROMPT.default)
-  }
-
-  // --- Clear Logs ---
-
-  @Test
-  fun clearPersistedLogsClearsStoreAndDatabase() {
-    vm.clearPersistedLogs()
-    verify(exactly = 1) { RequestLogStore.clear() }
-    verify(exactly = 1) { mockPersistence.clearPersistedLogs() }
   }
 }

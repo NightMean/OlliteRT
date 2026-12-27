@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.ui.settings
 
+import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.R
 
 // ─── General Card ───────────────────────────────────────────────────
@@ -325,7 +326,9 @@ val CROSS_CHANNEL_NOTIFY = SettingDef.Toggle(
   labelRes = R.string.settings_cross_channel_notify,
   descriptionRes = R.string.settings_cross_channel_notify_desc,
   card = CardId.UPDATES,
-  default = false,
+  // Matches ServerPrefsUpdateChecks: disabled on stable, enabled on beta/dev channels.
+  default = BuildConfig.UPDATE_CHANNEL != "stable",
+  resetDefault = BuildConfig.UPDATE_CHANNEL != "stable",
   prefsKey = "cross_channel_notify_enabled",
   read = { it.isCrossChannelNotifyEnabled() },
   write = { repo, v -> repo.setCrossChannelNotifyEnabled(v) },

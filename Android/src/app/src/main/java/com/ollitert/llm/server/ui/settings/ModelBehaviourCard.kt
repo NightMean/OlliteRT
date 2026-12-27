@@ -57,9 +57,10 @@ internal fun ModelBehaviourCard(vm: SettingsViewModel) {
   ) {
     ToggleCardContent(cardId = CardId.MODEL_BEHAVIOUR, vm = vm)
 
-    // Expandable prompt text editor (visible only when STT Transcription Prompt toggle is ON)
+    // Expandable prompt text editor (visible only when STT Transcription Prompt is ON and matches search)
     AnimatedVisibility(
-      visible = vm.sttTranscriptionPromptEntry.current,
+      visible = vm.sttTranscriptionPromptEntry.current &&
+        (vm.settingVisible(STT_TRANSCRIPTION_PROMPT.key) || vm.settingVisible(STT_TRANSCRIPTION_PROMPT_TEXT.key)),
       enter = expandVertically(),
       exit = shrinkVertically(),
     ) {

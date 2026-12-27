@@ -29,6 +29,7 @@ import android.content.Context
 import androidx.core.app.NotificationCompat
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.prefs.ServerPrefs
+import com.ollitert.llm.server.data.prefs.isNotifShowRequestCount
 
 /**
  * Builds and updates the foreground service notification for ServerService.
@@ -127,9 +128,8 @@ object NotificationHelper {
   }
 
   /**
-   * Refreshes the "Running" notification with the current request count and
-   * optional update-available badge. Called after each inference request when
-   * the "Show Request Count" preference is enabled.
+   * Refreshes the "Running" notification with the current model/URL, optional request count
+   * (only when the "Show Request Count" preference is enabled), and optional update-available badge.
    *
    * @param cachedUpdateVersion The version string from the background update checker,
    *   or null if no update is available. Appended as a subtle extra line.
@@ -144,17 +144,40 @@ object NotificationHelper {
     resetPositionIntent: PendingIntent?,
     cachedUpdateVersion: String?,
   ) {
-    val count = ServerMetrics.requestCount.value
-    val reqLabel = context.resources.getQuantityString(R.plurals.notif_server_body_requests, count.toInt(), count)
-    val updateLine = if (cachedUpdateVersion != null) "\n${context.getString(R.string.notif_server_body_update, cachedUpdateVersion.removePrefix("v"))}" else ""
+    val text = buildRunningNotificationText(
+      context = context,
+      modelName = modelName,
+      endpointUrl = endpointUrl,
+      cachedUpdateVersion = cachedUpdateVersion,
+    )
     update(
       context = context,
       title = context.getString(R.string.notif_server_running_title),
-      text = "$reqLabel\n${context.getString(R.string.notif_server_body_model, modelName)}\n${context.getString(R.string.notif_server_body_url, endpointUrl)}$updateLine",
+      text = text,
       contentIntent = contentIntent,
       stopIntent = stopIntent,
       copyIntent = copyIntent,
       resetPositionIntent = resetPositionIntent,
     )
+  }
+
+  internal fun buildRunningNotificationText(
+    context: Context,
+    modelName: String,
+    endpointUrl: String,
+    cachedUpdateVersion: String?,
+  ): String = buildString {
+    if (ServerPrefs.isNotifShowRequestCount(context)) {
+      val count = ServerMetrics.requestCount.value
+      append(context.resources.getQuantityString(R.plurals.notif_server_body_requests, count.toInt(), count))
+      append("\n")
+    }
+    append(context.getString(R.string.notif_server_body_model, modelName))
+    append("\n")
+    append(context.getString(R.string.notif_server_body_url, endpointUrl))
+    if (cachedUpdateVersion != null) {
+      append("\n")
+      append(context.getString(R.string.notif_server_body_update, cachedUpdateVersion.removePrefix("v")))
+    }
   }
 }

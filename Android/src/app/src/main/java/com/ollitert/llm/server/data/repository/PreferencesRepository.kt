@@ -265,8 +265,6 @@ interface PreferencesRepository {
   fun setTimeoutChatCompletions(seconds: Long)
   fun getTimeoutResponses(): Long
   fun setTimeoutResponses(seconds: Long)
-  fun getTimeoutStreaming(): Long
-  fun setTimeoutStreaming(seconds: Long)
   fun getTimeoutBlocking(): Long
   fun setTimeoutBlocking(seconds: Long)
   fun getTimeoutWarmup(): Long
@@ -284,7 +282,7 @@ interface PreferencesRepository {
   fun setGpuUnavailableServerStartDismissed(dismissed: Boolean)
   fun getManualStartCount(): Int
   fun incrementManualStartCount(): Int
-  fun setCachedUpdateInfo(version: String?, tagName: String?, releaseNotes: String?)
+  fun setCachedUpdateInfo(version: String?, htmlUrl: String?, etag: String?)
   fun resetToDefaults()
   fun dumpToLogcat()
   fun renameModelPrefsKey(oldName: String, newName: String)
@@ -407,8 +405,6 @@ class DefaultPreferencesRepository @Inject constructor(
   override fun setTimeoutChatCompletions(seconds: Long) = ServerPrefs.setTimeoutChatCompletions(context, seconds)
   override fun getTimeoutResponses(): Long = ServerPrefs.getTimeoutResponses(context)
   override fun setTimeoutResponses(seconds: Long) = ServerPrefs.setTimeoutResponses(context, seconds)
-  override fun getTimeoutStreaming(): Long = ServerPrefs.getTimeoutStreaming(context)
-  override fun setTimeoutStreaming(seconds: Long) = ServerPrefs.setTimeoutStreaming(context, seconds)
   override fun getTimeoutBlocking(): Long = ServerPrefs.getTimeoutBlocking(context)
   override fun setTimeoutBlocking(seconds: Long) = ServerPrefs.setTimeoutBlocking(context, seconds)
   override fun getTimeoutWarmup(): Long = ServerPrefs.getTimeoutWarmup(context)
@@ -426,8 +422,8 @@ class DefaultPreferencesRepository @Inject constructor(
   override fun setGpuUnavailableServerStartDismissed(dismissed: Boolean) = ServerPrefs.setGpuUnavailableServerStartDismissed(context, dismissed)
   override fun getManualStartCount(): Int = ServerPrefs.getManualStartCount(context)
   override fun incrementManualStartCount(): Int = ServerPrefs.incrementManualStartCount(context)
-  override fun setCachedUpdateInfo(version: String?, tagName: String?, releaseNotes: String?) =
-    ServerPrefs.setCachedUpdateInfo(context, version, tagName, releaseNotes)
+  override fun setCachedUpdateInfo(version: String?, htmlUrl: String?, etag: String?) =
+    ServerPrefs.setCachedUpdateInfo(context, version, htmlUrl, etag)
   override fun resetToDefaults() = ServerPrefs.resetToDefaults(context)
   override fun dumpToLogcat() = ServerPrefs.dumpToLogcat(context)
   override fun getSystemPrompt(modelName: String): String = ServerPrefs.getSystemPrompt(context, modelName)

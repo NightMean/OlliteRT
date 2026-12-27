@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.repository
 
+import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyConfig
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyMode
 import com.ollitert.llm.server.data.prefs.ServerBindConfig
@@ -72,10 +73,9 @@ class FakePreferencesRepository : PreferencesRepository {
   private var _keepPartialResponse: Boolean = false
   private var _sttTranscriptionPromptEnabled: Boolean = true
   private var _sttTranscriptionPromptText: String = ""
-  private var _crossChannelNotifyEnabled: Boolean = true
+  private var _crossChannelNotifyEnabled: Boolean = BuildConfig.UPDATE_CHANNEL != "stable"
   private var _timeoutChatCompletions: Long = 120L
   private var _timeoutResponses: Long = 90L
-  private var _timeoutStreaming: Long = 90L
   private var _timeoutBlocking: Long = 30L
   private var _timeoutWarmup: Long = 10L
   private var _timeoutKeepAliveRecheckSeconds: Long = 30L
@@ -212,8 +212,6 @@ class FakePreferencesRepository : PreferencesRepository {
   override fun setTimeoutChatCompletions(seconds: Long) { this._timeoutChatCompletions = seconds }
   override fun getTimeoutResponses(): Long = _timeoutResponses
   override fun setTimeoutResponses(seconds: Long) { this._timeoutResponses = seconds }
-  override fun getTimeoutStreaming(): Long = _timeoutStreaming
-  override fun setTimeoutStreaming(seconds: Long) { this._timeoutStreaming = seconds }
   override fun getTimeoutBlocking(): Long = _timeoutBlocking
   override fun setTimeoutBlocking(seconds: Long) { this._timeoutBlocking = seconds }
   override fun getTimeoutWarmup(): Long = _timeoutWarmup
@@ -222,7 +220,7 @@ class FakePreferencesRepository : PreferencesRepository {
   override fun setTimeoutKeepAliveRecheckSeconds(seconds: Long) { this._timeoutKeepAliveRecheckSeconds = seconds }
   override fun getTimeoutCleanupAwait(): Long = _timeoutCleanupAwait
   override fun setTimeoutCleanupAwait(seconds: Long) { this._timeoutCleanupAwait = seconds }
-  override fun setCachedUpdateInfo(version: String?, tagName: String?, releaseNotes: String?) {}
+  override fun setCachedUpdateInfo(version: String?, htmlUrl: String?, etag: String?) {}
   override fun resetToDefaults() {
     favoriteModels = emptySet()
     _port = 8000
@@ -267,10 +265,9 @@ class FakePreferencesRepository : PreferencesRepository {
     _keepPartialResponse = false
     _sttTranscriptionPromptEnabled = true
     _sttTranscriptionPromptText = ""
-    _crossChannelNotifyEnabled = true
+    _crossChannelNotifyEnabled = BuildConfig.UPDATE_CHANNEL != "stable"
     _timeoutChatCompletions = 120L
     _timeoutResponses = 90L
-    _timeoutStreaming = 90L
     _timeoutBlocking = 30L
     _timeoutWarmup = 10L
     _timeoutKeepAliveRecheckSeconds = 30L

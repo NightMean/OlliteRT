@@ -16,7 +16,10 @@
 
 package com.ollitert.llm.server.ui.settings
 
+import com.ollitert.llm.server.BuildConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -131,13 +134,25 @@ class SettingsDefsTest {
   }
 
   @Test
-  fun `dropdown with different fresh and reset defaults`() {
+  fun `dropdown settings have consistent fresh and reset defaults`() {
     val dualDefaults = allSettingDefs.filterIsInstance<SettingDef.Dropdown>()
       .filter { it.default != it.resetDefault }
-    for (def in dualDefaults) {
-      assertTrue("Dropdown '${def.key}' has dual defaults but is not a known case",
-        def.key in setOf("default_model"))
-    }
+    assertTrue("Unexpected dropdown with dual defaults: ${dualDefaults.map { it.key }}", dualDefaults.isEmpty())
+    assertNull(DEFAULT_MODEL.default)
+    assertNull(DEFAULT_MODEL.resetDefault)
+  }
+
+  @Test
+  fun `streaming timeout setting is not registered`() {
+    assertFalse("timeout_streaming" in settingDefsByKey)
+    assertTrue(allSettingDefs.none { it.key == "timeout_streaming" })
+  }
+
+  @Test
+  fun `cross channel notify defaults match update channel`() {
+    val expected = BuildConfig.UPDATE_CHANNEL != "stable"
+    assertEquals(expected, CROSS_CHANNEL_NOTIFY.default)
+    assertEquals(expected, CROSS_CHANNEL_NOTIFY.resetDefault)
   }
 
   @Test

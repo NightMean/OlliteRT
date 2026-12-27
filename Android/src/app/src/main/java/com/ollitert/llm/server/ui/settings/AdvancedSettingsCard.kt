@@ -38,9 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.ui.common.highlightSearchMatches
+import com.ollitert.llm.server.ui.common.olliteTextFieldColors
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
-import com.ollitert.llm.server.ui.common.olliteTextFieldColors
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 
@@ -53,118 +54,143 @@ internal fun AdvancedSettingsCard(vm: SettingsViewModel) {
     onExpandedChange = { vm.advancedSettingsExpanded = it },
     searchQuery = vm.searchQuery,
   ) {
+    val showSeed = vm.settingVisible(DEFAULT_SEED.key)
+    val showChatCompletions = vm.settingVisible(TIMEOUT_CHAT_COMPLETIONS.key)
+    val showResponses = vm.settingVisible(TIMEOUT_RESPONSES.key)
+    val showBlocking = vm.settingVisible(TIMEOUT_BLOCKING.key)
+    val showWarmup = vm.settingVisible(TIMEOUT_WARMUP.key)
+    val showKeepAliveRecheck = vm.settingVisible(TIMEOUT_KEEP_ALIVE_RECHECK.key)
+    val showCleanupAwait = vm.settingVisible(TIMEOUT_CLEANUP_AWAIT.key)
+    val showAnyTimeout = showChatCompletions || showResponses || showBlocking ||
+      showWarmup || showKeepAliveRecheck || showCleanupAwait
+
     Column {
-      SectionHeader(
-        icon = Icons.Outlined.Tune,
-        title = stringResource(R.string.settings_advanced_sampling_section),
-      )
-      Spacer(modifier = Modifier.height(12.dp))
-      Text(
-        text = stringResource(R.string.settings_default_seed_label),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Spacer(modifier = Modifier.height(4.dp))
-      OutlinedTextField(
-        value = vm.defaultSeedEntry.current,
-        onValueChange = { value ->
-          vm.defaultSeedEntry.update(value.filter { it.isDigit() })
-          vm.clearError(DEFAULT_SEED.key)
-        },
-        placeholder = { Text(stringResource(R.string.settings_default_seed_placeholder)) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        isError = vm.hasError(DEFAULT_SEED.key),
-        colors = olliteTextFieldColors(isError = vm.hasError(DEFAULT_SEED.key)),
-        modifier = Modifier.fillMaxWidth(),
-      )
-      Spacer(modifier = Modifier.height(4.dp))
-      Text(
-        text = stringResource(R.string.settings_default_seed_desc),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Spacer(modifier = Modifier.height(12.dp))
-      SectionHeader(
-        icon = Icons.Outlined.Timer,
-        title = stringResource(R.string.settings_advanced_timeouts_section),
-      )
-      Spacer(modifier = Modifier.height(12.dp))
+      if (showSeed) {
+        SectionHeader(
+          icon = Icons.Outlined.Tune,
+          title = stringResource(R.string.settings_advanced_sampling_section),
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+          text = highlightSearchMatches(
+            stringResource(R.string.settings_default_seed_label),
+            vm.searchQuery,
+            OlliteRTPrimary,
+          ),
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        OutlinedTextField(
+          value = vm.defaultSeedEntry.current,
+          onValueChange = { value ->
+            vm.defaultSeedEntry.update(value.filter { it.isDigit() })
+            vm.clearError(DEFAULT_SEED.key)
+          },
+          placeholder = { Text(stringResource(R.string.settings_default_seed_placeholder)) },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          isError = vm.hasError(DEFAULT_SEED.key),
+          colors = olliteTextFieldColors(isError = vm.hasError(DEFAULT_SEED.key)),
+          modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = stringResource(R.string.settings_default_seed_desc),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
 
-      NumericWithUnitRow(
-        def = TIMEOUT_CHAT_COMPLETIONS,
-        baseValue = vm.timeoutChatCompletionsEntry.current,
-        onBaseValueChange = { vm.timeoutChatCompletionsEntry.update(it) },
-        searchQuery = vm.searchQuery,
-        isError = vm.hasError(TIMEOUT_CHAT_COMPLETIONS.key),
-        onErrorClear = { vm.clearError(TIMEOUT_CHAT_COMPLETIONS.key) },
-      )
+      if (showSeed && showAnyTimeout) {
+        Spacer(modifier = Modifier.height(12.dp))
+      }
 
-      SettingDivider()
+      if (showAnyTimeout) {
+        SectionHeader(
+          icon = Icons.Outlined.Timer,
+          title = stringResource(R.string.settings_advanced_timeouts_section),
+        )
+        Spacer(modifier = Modifier.height(12.dp))
 
-      NumericWithUnitRow(
-        def = TIMEOUT_RESPONSES,
-        baseValue = vm.timeoutResponsesEntry.current,
-        onBaseValueChange = { vm.timeoutResponsesEntry.update(it) },
-        searchQuery = vm.searchQuery,
-        isError = vm.hasError(TIMEOUT_RESPONSES.key),
-        onErrorClear = { vm.clearError(TIMEOUT_RESPONSES.key) },
-      )
+        var shownTimeouts = 0
 
-      SettingDivider()
+        if (showChatCompletions) {
+          NumericWithUnitRow(
+            def = TIMEOUT_CHAT_COMPLETIONS,
+            baseValue = vm.timeoutChatCompletionsEntry.current,
+            onBaseValueChange = { vm.timeoutChatCompletionsEntry.update(it) },
+            searchQuery = vm.searchQuery,
+            isError = vm.hasError(TIMEOUT_CHAT_COMPLETIONS.key),
+            onErrorClear = { vm.clearError(TIMEOUT_CHAT_COMPLETIONS.key) },
+          )
+          shownTimeouts++
+        }
 
-      NumericWithUnitRow(
-        def = TIMEOUT_STREAMING,
-        baseValue = vm.timeoutStreamingEntry.current,
-        onBaseValueChange = { vm.timeoutStreamingEntry.update(it) },
-        searchQuery = vm.searchQuery,
-        isError = vm.hasError(TIMEOUT_STREAMING.key),
-        onErrorClear = { vm.clearError(TIMEOUT_STREAMING.key) },
-      )
+        if (showResponses) {
+          if (shownTimeouts > 0) SettingDivider()
+          NumericWithUnitRow(
+            def = TIMEOUT_RESPONSES,
+            baseValue = vm.timeoutResponsesEntry.current,
+            onBaseValueChange = { vm.timeoutResponsesEntry.update(it) },
+            searchQuery = vm.searchQuery,
+            isError = vm.hasError(TIMEOUT_RESPONSES.key),
+            onErrorClear = { vm.clearError(TIMEOUT_RESPONSES.key) },
+          )
+          shownTimeouts++
+        }
 
-      SettingDivider()
+        if (showBlocking) {
+          if (shownTimeouts > 0) SettingDivider()
+          NumericWithUnitRow(
+            def = TIMEOUT_BLOCKING,
+            baseValue = vm.timeoutBlockingEntry.current,
+            onBaseValueChange = { vm.timeoutBlockingEntry.update(it) },
+            searchQuery = vm.searchQuery,
+            isError = vm.hasError(TIMEOUT_BLOCKING.key),
+            onErrorClear = { vm.clearError(TIMEOUT_BLOCKING.key) },
+          )
+          shownTimeouts++
+        }
 
-      NumericWithUnitRow(
-        def = TIMEOUT_BLOCKING,
-        baseValue = vm.timeoutBlockingEntry.current,
-        onBaseValueChange = { vm.timeoutBlockingEntry.update(it) },
-        searchQuery = vm.searchQuery,
-        isError = vm.hasError(TIMEOUT_BLOCKING.key),
-        onErrorClear = { vm.clearError(TIMEOUT_BLOCKING.key) },
-      )
+        if (showWarmup) {
+          if (shownTimeouts > 0) SettingDivider()
+          NumericWithUnitRow(
+            def = TIMEOUT_WARMUP,
+            baseValue = vm.timeoutWarmupEntry.current,
+            onBaseValueChange = { vm.timeoutWarmupEntry.update(it) },
+            searchQuery = vm.searchQuery,
+            isError = vm.hasError(TIMEOUT_WARMUP.key),
+            onErrorClear = { vm.clearError(TIMEOUT_WARMUP.key) },
+          )
+          shownTimeouts++
+        }
 
-      SettingDivider()
+        if (showKeepAliveRecheck) {
+          if (shownTimeouts > 0) SettingDivider()
+          NumericWithUnitRow(
+            def = TIMEOUT_KEEP_ALIVE_RECHECK,
+            baseValue = vm.timeoutKeepAliveRecheckEntry.current,
+            onBaseValueChange = { vm.timeoutKeepAliveRecheckEntry.update(it) },
+            searchQuery = vm.searchQuery,
+            isError = vm.hasError(TIMEOUT_KEEP_ALIVE_RECHECK.key),
+            onErrorClear = { vm.clearError(TIMEOUT_KEEP_ALIVE_RECHECK.key) },
+          )
+          shownTimeouts++
+        }
 
-      NumericWithUnitRow(
-        def = TIMEOUT_WARMUP,
-        baseValue = vm.timeoutWarmupEntry.current,
-        onBaseValueChange = { vm.timeoutWarmupEntry.update(it) },
-        searchQuery = vm.searchQuery,
-        isError = vm.hasError(TIMEOUT_WARMUP.key),
-        onErrorClear = { vm.clearError(TIMEOUT_WARMUP.key) },
-      )
-
-      SettingDivider()
-
-      NumericWithUnitRow(
-        def = TIMEOUT_KEEP_ALIVE_RECHECK,
-        baseValue = vm.timeoutKeepAliveRecheckEntry.current,
-        onBaseValueChange = { vm.timeoutKeepAliveRecheckEntry.update(it) },
-        searchQuery = vm.searchQuery,
-        isError = vm.hasError(TIMEOUT_KEEP_ALIVE_RECHECK.key),
-        onErrorClear = { vm.clearError(TIMEOUT_KEEP_ALIVE_RECHECK.key) },
-      )
-
-      SettingDivider()
-
-      NumericWithUnitRow(
-        def = TIMEOUT_CLEANUP_AWAIT,
-        baseValue = vm.timeoutCleanupAwaitEntry.current,
-        onBaseValueChange = { vm.timeoutCleanupAwaitEntry.update(it) },
-        searchQuery = vm.searchQuery,
-        isError = vm.hasError(TIMEOUT_CLEANUP_AWAIT.key),
-        onErrorClear = { vm.clearError(TIMEOUT_CLEANUP_AWAIT.key) },
-      )
+        if (showCleanupAwait) {
+          if (shownTimeouts > 0) SettingDivider()
+          NumericWithUnitRow(
+            def = TIMEOUT_CLEANUP_AWAIT,
+            baseValue = vm.timeoutCleanupAwaitEntry.current,
+            onBaseValueChange = { vm.timeoutCleanupAwaitEntry.update(it) },
+            searchQuery = vm.searchQuery,
+            isError = vm.hasError(TIMEOUT_CLEANUP_AWAIT.key),
+            onErrorClear = { vm.clearError(TIMEOUT_CLEANUP_AWAIT.key) },
+          )
+        }
+      }
     }
   }
 }

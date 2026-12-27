@@ -71,6 +71,7 @@ private val dependentSettingKeys = mapOf(
   KEEP_ALIVE.key to KEEP_ALIVE_TIMEOUT.key,
   AUTO_UPDATE_CHECK.key to CHECK_FREQUENCY.key,
   STT_TRANSCRIPTION_PROMPT.key to STT_TRANSCRIPTION_PROMPT_TEXT.key,
+  VERBOSE_DEBUG.key to EXPORT_LOGCAT.key,
 )
 
 /**
@@ -157,9 +158,6 @@ class SettingsViewModel @Inject constructor(
   val clientIpPolicyModeEntry get() = entry<String?>("client_ip_policy_mode")
   val clientIpRulesEntry get() = entry<String>("client_ip_rules")
   val bearerTokenEntry get() = entry<String>("bearer_token")
-  val hfTokenEntry get() = entry<String>("hf_token")
-  val modelScopeAiTokenEntry get() = entry<String>("modelscope_ai_token")
-  val modelScopeCnTokenEntry get() = entry<String>("modelscope_cn_token")
   val defaultModelEntry get() = entry<String?>("default_model")
   val corsAllowedOriginsEntry get() = entry<String>("cors_origins")
   val keepScreenOnEntry get() = entry<Boolean>("keep_screen_awake")
@@ -210,7 +208,6 @@ class SettingsViewModel @Inject constructor(
   // Advanced Timeouts
   val timeoutChatCompletionsEntry get() = entry<Long>("timeout_chat_completions")
   val timeoutResponsesEntry get() = entry<Long>("timeout_responses")
-  val timeoutStreamingEntry get() = entry<Long>("timeout_streaming")
   val timeoutBlockingEntry get() = entry<Long>("timeout_blocking")
   val timeoutWarmupEntry get() = entry<Long>("timeout_warmup")
   val timeoutKeepAliveRecheckEntry get() = entry<Long>("timeout_keep_alive_recheck")
@@ -351,7 +348,13 @@ class SettingsViewModel @Inject constructor(
     // Check first: a number that is not valid must not lead to a question about removed logs.
     validateAll()?.let { return it }
     val currentCount = RequestLogStore.entries.value.size
-    if (logRetention.wouldTrimLogs(logMaxEntriesEntry.current, logMaxEntriesEntry.isChanged)) {
+    if (
+      logRetention.wouldTrimLogs(
+        newMaxEntries = logMaxEntriesEntry.current,
+        maxEntriesChanged = logMaxEntriesEntry.isChanged,
+        logPersistenceEnabled = logPersistenceEnabledEntry.current,
+      )
+    ) {
       return SaveResult.NeedsTrimConfirmation(currentCount, logMaxEntriesEntry.current)
     }
     return save(serverStatus)
@@ -386,14 +389,13 @@ class SettingsViewModel @Inject constructor(
     val isBindChanged = serverBindModeEntry.isChanged ||
       (customBindAddressEntry.isChanged &&
         (bindMode == ServerBindMode.CUSTOM || savedBindMode == ServerBindMode.CUSTOM))
+    // Ktor installs CORS once at server startup, so origin changes need a restart.
+    // All timeout settings are read live from ServerPrefs on each request/load/teardown.
+    val isCorsChanged = corsAllowedOriginsEntry.isChanged
     val isRestartToggleChanged = allSettingDefs.any {
       it is SettingDef.Toggle && it.requiresRestart && entryByKey[it.key]?.isChanged == true
     }
-    val isTimeoutChanged = timeoutChatCompletionsEntry.isChanged ||
-      timeoutResponsesEntry.isChanged || timeoutStreamingEntry.isChanged ||
-      timeoutBlockingEntry.isChanged || timeoutWarmupEntry.isChanged ||
-      timeoutKeepAliveRecheckEntry.isChanged || timeoutCleanupAwaitEntry.isChanged
-    val needsRestart = isPortChanged || isBindChanged || isRestartToggleChanged || isTimeoutChanged
+    val needsRestart = isPortChanged || isBindChanged || isCorsChanged || isRestartToggleChanged
     val isServerActive = serverStatus == ServerStatus.RUNNING || serverStatus == ServerStatus.LOADING
 
     // Sync portEntry.current from portText before persisting (port is edited as String)
@@ -545,11 +547,6 @@ class SettingsViewModel @Inject constructor(
   }
 
   // ─── Reset ───────────────────────────────────────────────────────────────
-
-  /** Clear all persisted logs (in-memory + database). */
-  fun clearPersistedLogs() {
-    logRetention.clearAllLogs()
-  }
 
   /**
    * Reset all settings to factory defaults using SettingDef metadata.

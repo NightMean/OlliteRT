@@ -469,13 +469,6 @@ object ServerPrefs {
     ServerPrefsTimeouts.setTimeoutResponses(prefs(context), seconds)
   }
 
-  fun getTimeoutStreaming(context: Context): Long =
-    ServerPrefsTimeouts.getTimeoutStreaming(prefs(context))
-
-  fun setTimeoutStreaming(context: Context, seconds: Long) {
-    ServerPrefsTimeouts.setTimeoutStreaming(prefs(context), seconds)
-  }
-
   fun getTimeoutBlocking(context: Context): Long =
     ServerPrefsTimeouts.getTimeoutBlocking(prefs(context))
 

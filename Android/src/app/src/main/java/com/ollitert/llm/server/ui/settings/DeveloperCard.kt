@@ -45,27 +45,34 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun DeveloperCard(vm: SettingsViewModel, context: Context) {
+  val showVerboseDebug = vm.settingVisible(VERBOSE_DEBUG.key)
+  val showExportLogcat = vm.settingVisible(EXPORT_LOGCAT.key)
+
   SettingsCard(
     icon = Icons.Outlined.BugReport,
     title = stringResource(R.string.settings_card_developer),
     searchQuery = vm.searchQuery,
   ) {
-    ToggleSettingRow(
-      label = stringResource(R.string.settings_verbose_debug),
-      description = stringResource(R.string.settings_verbose_debug_desc),
-      checked = vm.verboseDebugEnabledEntry.current,
-      onCheckedChange = { vm.verboseDebugEnabledEntry.update(it) },
-      searchQuery = vm.searchQuery,
-    )
+    if (showVerboseDebug) {
+      ToggleSettingRow(
+        label = stringResource(R.string.settings_verbose_debug),
+        description = stringResource(R.string.settings_verbose_debug_desc),
+        checked = vm.verboseDebugEnabledEntry.current,
+        onCheckedChange = { vm.verboseDebugEnabledEntry.update(it) },
+        searchQuery = vm.searchQuery,
+      )
+    }
 
     AnimatedVisibility(
-      visible = vm.verboseDebugEnabledEntry.current,
+      visible = vm.verboseDebugEnabledEntry.current && showExportLogcat,
       enter = expandVertically(),
       exit = shrinkVertically(),
     ) {
       val logcatScope = rememberCoroutineScope()
       Column {
-        SettingDivider(verticalPadding = 12)
+        if (showVerboseDebug) {
+          SettingDivider(verticalPadding = 12)
+        }
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,

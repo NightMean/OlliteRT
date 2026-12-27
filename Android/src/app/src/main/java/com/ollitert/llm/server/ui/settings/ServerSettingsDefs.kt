@@ -134,7 +134,7 @@ val DEFAULT_MODEL = SettingDef.Dropdown(
   descriptionRes = R.string.settings_default_model_desc,
   card = CardId.AUTO_LAUNCH,
   default = null,
-  resetDefault = "",
+  resetDefault = null,
   prefsKey = "default_model_name",
   read = { it.getDefaultModelName() },
   write = { repo, v -> repo.setDefaultModelName(v); Unit },
@@ -269,34 +269,6 @@ val TIMEOUT_RESPONSES = SettingDef.NumericWithUnit(
   baseUnitLabel = "seconds",
   read = { it.getTimeoutResponses() },
   write = { repo, v -> repo.setTimeoutResponses(v) },
-)
-
-val TIMEOUT_STREAMING = SettingDef.NumericWithUnit(
-  key = "timeout_streaming",
-  labelRes = R.string.settings_timeout_streaming_label,
-  descriptionRes = R.string.settings_timeout_streaming_desc,
-  card = CardId.ADVANCED_SETTINGS,
-  defaultValue = 90L,
-  defaultUnit = "seconds",
-  prefsKey = "timeout_streaming_seconds",
-  unitOptions = listOf("seconds", "minutes"),
-  toBaseUnit = { value, unit ->
-    when (unit) {
-      "minutes" -> value * 60
-      else -> value
-    }
-  },
-  fromBaseUnit = { base ->
-    when {
-      base > 0 && base % 60 == 0L -> Pair(base / 60, "minutes")
-      else -> Pair(base, "seconds")
-    }
-  },
-  min = 10,
-  max = 3600,
-  baseUnitLabel = "seconds",
-  read = { it.getTimeoutStreaming() },
-  write = { repo, v -> repo.setTimeoutStreaming(v) },
 )
 
 val TIMEOUT_BLOCKING = SettingDef.NumericWithUnit(

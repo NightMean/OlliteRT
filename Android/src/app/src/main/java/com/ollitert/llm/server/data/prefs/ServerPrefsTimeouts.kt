@@ -25,7 +25,6 @@ import androidx.core.content.edit
 
 internal const val KEY_TIMEOUT_CHAT_COMPLETIONS = "timeout_chat_completions_seconds"
 internal const val KEY_TIMEOUT_RESPONSES = "timeout_responses_seconds"
-internal const val KEY_TIMEOUT_STREAMING = "timeout_streaming_seconds"
 internal const val KEY_TIMEOUT_BLOCKING = "timeout_blocking_seconds"
 internal const val KEY_TIMEOUT_WARMUP = "timeout_warmup_seconds"
 internal const val KEY_TIMEOUT_KEEP_ALIVE_RECHECK = "timeout_keep_alive_recheck_seconds"
@@ -45,13 +44,6 @@ internal object ServerPrefsTimeouts {
 
   fun setTimeoutResponses(prefs: SharedPreferences, seconds: Long) {
     prefs.edit { putLong(KEY_TIMEOUT_RESPONSES, seconds) }
-  }
-
-  fun getTimeoutStreaming(prefs: SharedPreferences): Long =
-    prefs.getLong(KEY_TIMEOUT_STREAMING, STREAMING_TIMEOUT_SECONDS)
-
-  fun setTimeoutStreaming(prefs: SharedPreferences, seconds: Long) {
-    prefs.edit { putLong(KEY_TIMEOUT_STREAMING, seconds) }
   }
 
   fun getTimeoutBlocking(prefs: SharedPreferences): Long =

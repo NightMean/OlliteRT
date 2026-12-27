@@ -91,4 +91,36 @@ class PreferencesRepositoryTest {
     assertEquals(null, repository.getInferenceConfig("old_name"))
     assertEquals(config, repository.getInferenceConfig("new_name"))
   }
+
+  @Test
+  fun timeoutPreferencesGetAndSet() {
+    assertEquals(120L, repository.getTimeoutChatCompletions())
+    repository.setTimeoutChatCompletions(180L)
+    assertEquals(180L, repository.getTimeoutChatCompletions())
+
+    assertEquals(90L, repository.getTimeoutResponses())
+    repository.setTimeoutResponses(150L)
+    assertEquals(150L, repository.getTimeoutResponses())
+
+    assertEquals(30L, repository.getTimeoutBlocking())
+    repository.setTimeoutBlocking(45L)
+    assertEquals(45L, repository.getTimeoutBlocking())
+
+    assertEquals(10L, repository.getTimeoutWarmup())
+    repository.setTimeoutWarmup(20L)
+    assertEquals(20L, repository.getTimeoutWarmup())
+
+    assertEquals(30L, repository.getTimeoutKeepAliveRecheckSeconds())
+    repository.setTimeoutKeepAliveRecheckSeconds(60L)
+    assertEquals(60L, repository.getTimeoutKeepAliveRecheckSeconds())
+
+    assertEquals(15L, repository.getTimeoutCleanupAwait())
+    repository.setTimeoutCleanupAwait(25L)
+    assertEquals(25L, repository.getTimeoutCleanupAwait())
+  }
+
+  @Test
+  fun setCachedUpdateInfoAcceptsVersionHtmlUrlAndEtag() {
+    repository.setCachedUpdateInfo(version = "1.0.0", htmlUrl = "https://example.com/release", etag = "\"abc\"")
+  }
 }

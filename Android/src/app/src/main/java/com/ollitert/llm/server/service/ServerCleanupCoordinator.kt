@@ -17,8 +17,10 @@
 package com.ollitert.llm.server.service
 
 import android.util.Log
-import java.util.concurrent.CountDownLatch
+import com.ollitert.llm.server.data.prefs.CLEANUP_AWAIT_TIMEOUT_SECONDS
 import com.ollitert.llm.server.data.storage.ModelDownloadLocks
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 private const val TAG = "OlliteRT.Service"
 
@@ -73,26 +75,61 @@ internal object ServerCleanupCoordinator {
     }, threadName).start()
   }
 
+  /** Default cleanup-await timeout supplier; configured by [ServerService] to read live user prefs. */
+  @Volatile
+  private var awaitTimeoutMsProvider: () -> Long = { CLEANUP_AWAIT_TIMEOUT_SECONDS * 1_000L }
+
+  /** Configures how [awaitCleanup] resolves its wait limit when no explicit [timeoutMs] is passed. */
+  fun configureAwaitTimeoutMs(provider: () -> Long) {
+    awaitTimeoutMsProvider = provider
+  }
+
+  /** Restores the default cleanup-await timeout supplier (for tests). */
+  internal fun resetAwaitTimeoutMsProvider() {
+    awaitTimeoutMsProvider = { CLEANUP_AWAIT_TIMEOUT_SECONDS * 1_000L }
+  }
+
   /** The last queued native cleanup. A new load must wait for it. */
   fun lastCleanup(): CountDownLatch? = cleanupLatch.get()
 
   /**
-   * Waits until [cleanup] and all cleanups before it have finished. Read [lastCleanup] before
-   * the load job starts: a later cleanup waits for that job, so the job must not wait for it.
+   * Waits until [cleanup] and all cleanups before it have finished, bounded by [timeoutMs].
+   * Read [lastCleanup] before the load job starts: a later cleanup waits for that job, so the
+   * job must not wait for it.
+   *
+   * @return `true` if cleanup completed within [timeoutMs] (or was already finished), `false` if
+   *   the wait timed out before cleanup finished.
    */
-  fun awaitCleanup(cleanup: CountDownLatch?) {
-    if (cleanup == null || cleanup.count == 0L) return
-    Log.i(TAG, "Waiting for previous model cleanup to finish...")
+  fun awaitCleanup(
+    cleanup: CountDownLatch?,
+    timeoutMs: Long = awaitTimeoutMsProvider(),
+  ): Boolean {
+    if (cleanup == null || cleanup.count == 0L) return true
+    val effectiveTimeoutMs = timeoutMs.coerceAtLeast(0L)
+    Log.i(TAG, "Waiting up to ${effectiveTimeoutMs}ms for previous model cleanup to finish...")
+    val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(effectiveTimeoutMs)
     var wasInterrupted = false
+    var completed = false
     while (cleanup.count > 0) {
+      val remainingNs = deadlineNs - System.nanoTime()
+      if (remainingNs <= 0L) break
       try {
-        cleanup.await()
+        if (cleanup.await(remainingNs, TimeUnit.NANOSECONDS)) {
+          completed = true
+          break
+        }
       } catch (_: InterruptedException) {
         wasInterrupted = true
       }
     }
     if (wasInterrupted) Thread.currentThread().interrupt()
-    Log.i(TAG, "Previous cleanup finished, proceeding with model load")
+    if (!completed && cleanup.count == 0L) completed = true
+    if (completed) {
+      Log.i(TAG, "Previous cleanup finished, proceeding with model load")
+    } else {
+      Log.w(TAG, "Previous model cleanup did not finish within ${effectiveTimeoutMs}ms — proceeding anyway")
+    }
+    return completed
   }
 
   /**

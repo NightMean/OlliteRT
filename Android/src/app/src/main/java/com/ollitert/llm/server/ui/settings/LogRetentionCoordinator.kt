@@ -40,9 +40,20 @@ class LogRetentionCoordinator @Inject constructor(
       autoDeleteWasMinutes = preferencesRepository.getLogAutoDeleteMinutes(),
     )
 
-  /** True if applying [newMaxEntries] would trim existing in-memory logs. */
-  fun wouldTrimLogs(newMaxEntries: Int, maxEntriesChanged: Boolean): Boolean =
-    maxEntriesChanged && newMaxEntries < RequestLogStore.entries.value.size
+  /**
+   * True if applying [newMaxEntries] would trim existing in-memory logs.
+   * Returns false when persistence is disabled or [newMaxEntries] <= 0 (0 means unlimited,
+   * bounded only by the hard in-memory cap).
+   */
+  fun wouldTrimLogs(
+    newMaxEntries: Int,
+    maxEntriesChanged: Boolean,
+    logPersistenceEnabled: Boolean = true,
+  ): Boolean =
+    logPersistenceEnabled &&
+      maxEntriesChanged &&
+      newMaxEntries > 0 &&
+      newMaxEntries < RequestLogStore.entries.value.size
 
   /**
    * Re-syncs the persistence layer after retention settings were persisted.

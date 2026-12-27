@@ -47,76 +47,90 @@ private fun maxEntriesToText(value: Int): String = if (value == EMPTY_NUMBER) ""
 
 @Composable
 internal fun LogPersistenceCard(vm: SettingsViewModel) {
+  val showPersistence = vm.settingVisible(LOG_PERSISTENCE_ENABLED.key)
+  val showMaxEntries = vm.settingVisible(LOG_MAX_ENTRIES.key)
+  val showAutoDelete = vm.settingVisible(LOG_AUTO_DELETE.key)
+  val showClearAll = vm.settingVisible(CLEAR_ALL_LOGS.key)
+
   SettingsCard(
     icon = Icons.Outlined.Storage,
     title = stringResource(R.string.settings_card_log_persistence),
     searchQuery = vm.searchQuery,
   ) {
-    ToggleSettingRow(
-      label = stringResource(R.string.settings_persist_logs),
-      description = stringResource(R.string.settings_persist_logs_desc),
-      checked = vm.logPersistenceEnabledEntry.current,
-      onCheckedChange = { vm.logPersistenceEnabledEntry.update(it) },
-      searchQuery = vm.searchQuery,
-    )
-
     val childAlpha = vm.settingAlpha(LOG_MAX_ENTRIES.key)
+    var shownCount = 0
 
-    SettingDivider(verticalPadding = 8)
-
-    val maxEntries = vm.logMaxEntriesEntry.current
-    var maxEntriesText by remember { mutableStateOf(maxEntriesToText(maxEntries)) }
-    LaunchedEffect(maxEntries) {
-      if (maxEntriesFromText(maxEntriesText) != maxEntries) maxEntriesText = maxEntriesToText(maxEntries)
-    }
-    NumericInputRow(
-      label = stringResource(R.string.settings_max_log_entries_label),
-      description = stringResource(R.string.settings_max_log_entries_desc),
-      value = maxEntriesText,
-      onValueChange = { text ->
-        maxEntriesText = text
-        vm.logMaxEntriesEntry.update(maxEntriesFromText(text))
-        vm.clearError(LOG_MAX_ENTRIES.key)
-      },
-      searchQuery = vm.searchQuery,
-      isError = vm.hasError(LOG_MAX_ENTRIES.key),
-      enabled = vm.isSettingEnabled(LOG_MAX_ENTRIES.key),
-      modifier = Modifier.alpha(childAlpha),
-    )
-
-    SettingDivider(verticalPadding = 8)
-
-    NumericWithUnitRow(
-      def = LOG_AUTO_DELETE,
-      baseValue = vm.logAutoDeleteMinutesEntry.current,
-      onBaseValueChange = { vm.logAutoDeleteMinutesEntry.update(it) },
-      searchQuery = vm.searchQuery,
-      isError = vm.hasError(LOG_AUTO_DELETE.key),
-      enabled = vm.isSettingEnabled(LOG_AUTO_DELETE.key),
-      onErrorClear = { vm.clearError(LOG_AUTO_DELETE.key) },
-      modifier = Modifier.alpha(childAlpha),
-    )
-
-    SettingDivider(verticalPadding = 8)
-
-    Column(modifier = Modifier.alpha(childAlpha)) {
-      Button(
-        onClick = { vm.showClearPersistedDialog = true },
-        enabled = vm.isSettingEnabled(CLEAR_ALL_LOGS.key),
-        colors = ButtonDefaults.buttonColors(
-          containerColor = MaterialTheme.colorScheme.error,
-        ),
-        shape = RoundedCornerShape(50),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Text(stringResource(R.string.settings_clear_all_logs_button), fontWeight = FontWeight.Bold)
-      }
-      Spacer(modifier = Modifier.height(4.dp))
-      Text(
-        text = stringResource(R.string.settings_clear_all_logs_desc),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    if (showPersistence) {
+      ToggleSettingRow(
+        label = stringResource(R.string.settings_persist_logs),
+        description = stringResource(R.string.settings_persist_logs_desc),
+        checked = vm.logPersistenceEnabledEntry.current,
+        onCheckedChange = { vm.logPersistenceEnabledEntry.update(it) },
+        searchQuery = vm.searchQuery,
       )
+      shownCount++
+    }
+
+    if (showMaxEntries) {
+      if (shownCount > 0) SettingDivider(verticalPadding = 8)
+      val maxEntries = vm.logMaxEntriesEntry.current
+      var maxEntriesText by remember { mutableStateOf(maxEntriesToText(maxEntries)) }
+      LaunchedEffect(maxEntries) {
+        if (maxEntriesFromText(maxEntriesText) != maxEntries) maxEntriesText = maxEntriesToText(maxEntries)
+      }
+      NumericInputRow(
+        label = stringResource(R.string.settings_max_log_entries_label),
+        description = stringResource(R.string.settings_max_log_entries_desc),
+        value = maxEntriesText,
+        onValueChange = { text ->
+          maxEntriesText = text
+          vm.logMaxEntriesEntry.update(maxEntriesFromText(text))
+          vm.clearError(LOG_MAX_ENTRIES.key)
+        },
+        searchQuery = vm.searchQuery,
+        isError = vm.hasError(LOG_MAX_ENTRIES.key),
+        enabled = vm.isSettingEnabled(LOG_MAX_ENTRIES.key),
+        modifier = Modifier.alpha(childAlpha),
+      )
+      shownCount++
+    }
+
+    if (showAutoDelete) {
+      if (shownCount > 0) SettingDivider(verticalPadding = 8)
+      NumericWithUnitRow(
+        def = LOG_AUTO_DELETE,
+        baseValue = vm.logAutoDeleteMinutesEntry.current,
+        onBaseValueChange = { vm.logAutoDeleteMinutesEntry.update(it) },
+        searchQuery = vm.searchQuery,
+        isError = vm.hasError(LOG_AUTO_DELETE.key),
+        enabled = vm.isSettingEnabled(LOG_AUTO_DELETE.key),
+        onErrorClear = { vm.clearError(LOG_AUTO_DELETE.key) },
+        modifier = Modifier.alpha(childAlpha),
+      )
+      shownCount++
+    }
+
+    if (showClearAll) {
+      if (shownCount > 0) SettingDivider(verticalPadding = 8)
+      Column(modifier = Modifier.alpha(childAlpha)) {
+        Button(
+          onClick = { vm.showClearPersistedDialog = true },
+          enabled = vm.isSettingEnabled(CLEAR_ALL_LOGS.key),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+          ),
+          shape = RoundedCornerShape(50),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(stringResource(R.string.settings_clear_all_logs_button), fontWeight = FontWeight.Bold)
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = stringResource(R.string.settings_clear_all_logs_desc),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
     }
   }
 }

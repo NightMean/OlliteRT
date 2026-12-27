@@ -39,7 +39,7 @@ internal object ServerPrefsNetwork {
     prefs.getInt(KEY_PORT, DEFAULT_PORT)
 
   fun savePort(prefs: SharedPreferences, port: Int) {
-    prefs.edit { putInt(KEY_PORT, port.coerceIn(1, 65535)) }
+    prefs.edit { putInt(KEY_PORT, port.coerceIn(MIN_VALID_PORT, MAX_VALID_PORT)) }
   }
 
   fun getServerBindConfig(prefs: SharedPreferences): ServerBindConfig = ServerBindConfig(

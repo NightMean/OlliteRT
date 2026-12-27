@@ -147,7 +147,7 @@
   <string name="button_restart">Restart</string>
   <string name="button_later">Later</string>
   <string name="dialog_trim_prompt_warning_title">Enable Trim Prompt?</string>
-  <string name="dialog_trim_prompt_warning_body">This will hard-cut prompts that exceed the context window, discarding content from the beginning — including system prompts, tool definitions, and earlier conversation history.\n\nThe model will receive incomplete context, which typically results in incoherent, off-topic, or nonsensical responses.\n\nOnly enable this if requests are being rejected for exceeding context limits and no other strategy (truncate history, compact schemas) is sufficient.</string>
+  <string name="dialog_trim_prompt_warning_body">This will hard-cut prompts that exceed the context window, discarding content from the beginning — including system prompts, tool definitions, and earlier conversation history.\n\nThe model will receive incomplete context, which typically results in incoherent, off-topic, or nonsensical responses.\n\nOnly enable this if requests are being rejected for exceeding context limits and no other strategy (truncate history) is sufficient.</string>
   <string name="button_enable_anyway">Enable Anyway</string>
   <string name="dialog_reset_defaults_title">Reset to Defaults</string>
   <string name="dialog_reset_defaults_body">This will reset the port, server bearer token, Hugging Face and ModelScope tokens, inference settings, system prompts, and all toggles to their defaults.\n\nIt also deletes all saved logs and removes your custom model sources. Downloaded models are not deleted, and the app language stays the same.</string>
@@ -448,7 +448,7 @@
   <string name="settings_persist_logs">Store Activity Log on Device</string>
   <string name="settings_persist_logs_desc">Save the request and response activity shown on the Logs tab to a local database so it survives app restarts. Does not control verbose/debug logging or adb logcat output. Disabled by default</string>
   <string name="settings_max_log_entries_label">Maximum Activity Log Entries</string>
-  <string name="settings_max_log_entries_desc">Maximum Logs tab entries kept in memory and in the database. Oldest entries are pruned when the limit is reached.\nSet to 0 for no limit (capped at 10,000 in memory)</string>
+  <string name="settings_max_log_entries_desc">Maximum Logs tab entries kept in memory and in the database. Oldest entries are pruned when the limit is reached.\nSet to 0 for no limit (hard-capped at 10,000 in memory and 20,000 in the database)</string>
   <string name="settings_auto_delete_label">Auto-Delete Activity Log After</string>
   <string name="settings_auto_delete_desc">Stored Logs tab entries older than this are automatically removed from the on-device database. Does not affect the current session\'s in-memory entries or adb logcat output.\nSet to 0 to disable</string>
   <string name="settings_clear_all_logs_button">Delete All Activity Log Entries</string>
@@ -487,7 +487,7 @@
   <string name="settings_trim_prompt">Trim Prompt</string>
   <string name="settings_trim_prompt_desc">⚠️ Last resort — will likely produce degraded output. Hard-cuts the prompt to fit the context window, discarding the beginning (including system prompts and tool definitions). Only enable if requests are consistently rejected for exceeding context limits</string>
   <string name="settings_ignore_client_params">Ignore Client Sampler Parameters</string>
-  <string name="settings_ignore_client_params_desc">Discard temperature, top_p, top_k, and max_tokens values sent by API clients. The server\'s own Inference Settings will always be used instead</string>
+  <string name="settings_ignore_client_params_desc">Discard temperature, top_p, top_k, max_tokens, seed, frequency_penalty, and presence_penalty values sent by API clients. The server\'s own Inference Settings will always be used instead</string>
   <string name="settings_schema_injection_tool_calling">Tool Schema Injection (Experimental)</string>
   <string name="settings_schema_injection_tool_calling_desc">Injects tool schemas directly into the model\'s context via the LiteRT SDK instead of embedding them in the text prompt. May produce more reliable tool calls with compatible models (Gemma 4). Also enables word-by-word streaming — without this, responses are buffered and sent all at once when tools are present, even if the client requests streaming. Disable if tool calling stops working</string>
   <string name="settings_show_model_recommendations">Show model recommendations</string>
@@ -518,11 +518,9 @@
   <string name="settings_default_seed_placeholder">Automatic</string>
   <string name="validation_default_seed_invalid">Enter a non-negative 32-bit integer or leave the seed blank</string>
   <string name="settings_timeout_chat_completions_label">Chat completions timeout</string>
-  <string name="settings_timeout_chat_completions_desc">Maximum time for /v1/chat/completions and /v1/messages requests</string>
+  <string name="settings_timeout_chat_completions_desc">Maximum time for /v1/chat/completions, /v1/completions, and /v1/messages requests</string>
   <string name="settings_timeout_responses_label">Responses timeout</string>
   <string name="settings_timeout_responses_desc">Maximum time for /v1/responses requests</string>
-  <string name="settings_timeout_streaming_label">Streaming timeout</string>
-  <string name="settings_timeout_streaming_desc">Per-chunk idle timeout for streaming inference</string>
   <string name="settings_timeout_blocking_label">Blocking timeout</string>
   <string name="settings_timeout_blocking_desc">Timeout for non-streaming inference</string>
   <string name="settings_timeout_warmup_label">Warmup timeout</string>
@@ -563,7 +561,7 @@
   <!-- Status: Endpoint card -->
   <string name="status_active_api_endpoint">Active API Endpoint</string>
   <string name="status_endpoint_placeholder" translatable="false">—</string>
-  <string name="status_endpoint_loopback_only">Loopback only — reachable from this device only (no Wi-Fi)</string>
+  <string name="status_endpoint_loopback_only">Loopback only — reachable from this device only</string>
   <string name="status_copy_endpoint_tooltip">Copy endpoint URL</string>
   <string name="status_open_endpoint">Open endpoint in browser</string>
   <string name="status_auth_cors">Auth: %1$s · CORS: %2$s</string>
@@ -1026,7 +1024,7 @@
   <string name="npu_note_context">&lt;b>Max Tokens is %1$,d&lt;/b>. It is set by the model file and cannot be changed.</string>
   <string name="npu_sampling_limitation">&lt;b>Temperature&lt;/b>, &lt;b>Top-K&lt;/b>, and &lt;b>Top-P are not used&lt;/b>. This is a current limitation of LiteRT on Android and might be fixed in the future.</string>
   <string name="npu_sampling_issue_link">See the GitHub issue</string>
-  <string name="inference_settings_reload_warning">Changes to Max Tokens or Accelerator will reload the model</string>
+  <string name="inference_settings_reload_warning">Changes to Max Tokens, Accelerator, or Speculative Decoding will reload the model</string>
   <string name="inference_settings_save_apply">Save &amp; Apply Configuration</string>
   <string name="inference_settings_error_out_of_range">Values must be within the allowed range</string>
   <string name="cd_clear">Clear</string>
@@ -1254,7 +1252,7 @@
   <string name="error_storage_insufficient">Insufficient storage to load model (%1$sMB free, need at least %2$sMB). Free up space by deleting unused models or files, then try again.</string>
 
   <!-- ErrorSuggestions: recovery suggestions -->
-  <string name="suggestion_context_overflow">Enable \"Truncate Conversation History\" or \"Trim Prompt\" in OlliteRT Settings → Advanced Settings, or send a shorter prompt.</string>
+  <string name="suggestion_context_overflow">Enable \"Truncate Conversation History\" or \"Trim Prompt\" in OlliteRT Settings → Context Management, or send a shorter prompt.</string>
   <string name="suggestion_timeout">Increase \"Chat completions timeout\" in OlliteRT Settings → Advanced Settings, send a shorter prompt, or restart the server.</string>
   <string name="suggestion_model_not_found">Check the Models screen for available downloaded models.</string>
   <string name="suggestion_model_files_missing">The model files may have been deleted. Try re-downloading the model from the Models screen.</string>
