@@ -191,7 +191,8 @@ fun SettingsScreen(
       .fillMaxWidth()
       .verticalScroll(rememberScrollState())
       .padding(horizontal = 20.dp, vertical = 16.dp)
-      .padding(bottom = 16.dp),
+      // Lets the user scroll the version line above the unsaved changes banner, also with large text.
+      .padding(bottom = 40.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
     // Heading
