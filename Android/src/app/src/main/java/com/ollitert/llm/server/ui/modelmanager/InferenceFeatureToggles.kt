@@ -144,6 +144,8 @@ internal fun ThinkingBudgetCard(
   maxTokens: Int,
   onValueChange: (Int) -> Unit,
   modifier: Modifier = Modifier,
+  forceError: Boolean = false,
+  onErrorStateChange: (Boolean) -> Unit = {},
 ) {
   val sliderMin = BUDGET_SLIDER_MIN.toInt()
   val sliderMax = maxTokens.coerceAtLeast(sliderMin + 1)
@@ -190,6 +192,8 @@ internal fun ThinkingBudgetCard(
       max = sliderMax.toFloat(),
       isFloat = false,
       keyboardType = KeyboardType.Number,
+      forceError = forceError,
+      onErrorStateChange = onErrorStateChange,
       containerColor = MaterialTheme.colorScheme.surface,
       showBorder = true,
     )

@@ -347,7 +347,12 @@ fun InferenceSettingsSheet(
       ThinkingToggleCard(
         model = model,
         enableThinking = enableThinking,
-        onCheckedChange = { enableThinking = it },
+        onCheckedChange = {
+          enableThinking = it
+          // This hides or resets the budget field, so its error must not block Save.
+          inputErrors.remove(InferenceField.THINKING_BUDGET)
+          forcedRangeErrors.remove(InferenceField.THINKING_BUDGET)
+        },
       )
 
       // Budget row appears only while thinking is enabled for a thinking-capable model.
@@ -355,9 +360,12 @@ fun InferenceSettingsSheet(
         .coerceAtLeast(MIN_THINKING_BUDGET_TOKENS)
       if (model.llmSupportThinking && enableThinking) {
         ThinkingBudgetCard(
-          budgetTokens = thinkingBudget,
+          // The stored budget can be above the limit of this model.
+          budgetTokens = thinkingBudget.coerceAtMost(maxThinkingBudget),
           maxTokens = maxThinkingBudget,
-          onValueChange = { thinkingBudget = it },
+          onValueChange = { thinkingBudget = it; forcedRangeErrors.remove(InferenceField.THINKING_BUDGET) },
+          forceError = InferenceField.THINKING_BUDGET in forcedRangeErrors,
+          onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.THINKING_BUDGET] = true else inputErrors.remove(InferenceField.THINKING_BUDGET) },
         )
       }
 
@@ -454,6 +462,7 @@ fun InferenceSettingsSheet(
           if (maxTokens < maxTokensRange.first.toInt() || maxTokens > maxTokensRange.second.toInt()) forcedRangeErrors.add(InferenceField.MAX_TOKENS)
           if (topK < topKRange.first.toInt() || topK > topKRange.second.toInt()) forcedRangeErrors.add(InferenceField.TOP_K)
           if (topP < topPRange.first || topP > topPRange.second) forcedRangeErrors.add(InferenceField.TOP_P)
+          if (model.llmSupportThinking && enableThinking && thinkingBudget < MIN_THINKING_BUDGET_TOKENS) forcedRangeErrors.add(InferenceField.THINKING_BUDGET)
           val hasValidationError = inputErrors.values.any { it } || forcedRangeErrors.isNotEmpty()
           if (hasValidationError) {
             Toast.makeText(context, outOfRangeMessage, Toast.LENGTH_SHORT).show()
@@ -468,13 +477,7 @@ fun InferenceSettingsSheet(
           newValues[ConfigKeys.TOPP.id] = topP
           newValues[ConfigKeys.ENABLE_THINKING.id] = enableThinking
           if (model.llmSupportThinking && enableThinking) {
-            // Clamp defensively — the slider can't leave the range but typed values can.
-            val clampedBudget = thinkingBudget.coerceIn(
-              MIN_THINKING_BUDGET_TOKENS,
-              maxThinkingBudget,
-            )
-            newValues[ConfigKeys.THINKING_BUDGET.id] = clampedBudget
-            thinkingBudget = clampedBudget
+            newValues[ConfigKeys.THINKING_BUDGET.id] = thinkingBudget.coerceAtMost(maxThinkingBudget)
           } else {
             newValues.remove(ConfigKeys.THINKING_BUDGET.id)
           }
@@ -501,4 +504,4 @@ fun InferenceSettingsSheet(
 
 
 /** Identifies a tunable inference parameter for per-field validation state. */
-private enum class InferenceField { TEMPERATURE, MAX_TOKENS, TOP_K, TOP_P }
+private enum class InferenceField { TEMPERATURE, MAX_TOKENS, TOP_K, TOP_P, THINKING_BUDGET }
