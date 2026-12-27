@@ -197,6 +197,11 @@ fun ModelManagerScreen(
     }
   }
 
+  // A capability without models has no chip, so the user could not turn its filter off.
+  LaunchedEffect(availableCapabilityFilters, uiState.loadingModelAllowlist) {
+    if (!uiState.loadingModelAllowlist) activeCapabilities = activeCapabilities.intersect(availableCapabilityFilters.toSet())
+  }
+
   LaunchedEffect(favoriteModels) {
     if (activeFilter == ModelFilter.FAVORITES && favoriteModels.isEmpty()) activeFilter = ModelFilter.ALL
   }
