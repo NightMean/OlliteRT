@@ -35,6 +35,7 @@ import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
+import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.llmSupportImage
 import com.ollitert.llm.server.data.model.maxContextTokens
@@ -215,6 +216,10 @@ internal fun LlmRunResult.finishReason(
 /** Clamps an OpenAI penalty to its range. Null when it has no effect or the user ignores client values. */
 internal fun resolvePenalty(prefs: RequestPrefsSnapshot, requested: Double?): Double? =
   requested?.takeUnless { prefs.ignoreClientSamplerParams }?.coerceIn(-2.0, 2.0)?.takeIf { it != 0.0 }
+
+/** The part of the context that the Custom System Prompt of [model] uses. The runtime gets it separately. */
+internal fun customSystemPromptChars(context: Context, model: Model): Int =
+  if (ServerPrefs.isCustomPromptsEnabled(context)) ServerPrefs.getSystemPrompt(context, model.prefsKey).ifBlank { "" }.length else 0
 
 internal fun recordContextUtilization(logId: String?, prompt: String, maxContext: Int?) {
   if (logId == null) return

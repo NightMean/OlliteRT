@@ -264,16 +264,20 @@ object PromptCompactor {
    * @param prompt The raw prompt string.
    * @param maxContext Max context tokens for the model.
    * @param trimPrompts Whether "Trim Prompt" is enabled.
+   * @param reservedChars Length of the system prompt, which the runtime gets separately.
    */
   fun compactRawPrompt(
     prompt: String,
     maxContext: Int?,
     trimPrompts: Boolean,
+    reservedChars: Int = 0,
   ): CompactionResult {
-    if (maxContext == null || !trimPrompts || estimateTokens(prompt) <= promptLimit(maxContext)) {
+    if (maxContext == null || !trimPrompts || estimateTokensByLength(prompt.length + reservedChars) <= promptLimit(maxContext)) {
       return CompactionResult(prompt, false, emptyList())
     }
-    val trimmed = prompt.takeLast(promptLimit(maxContext) * 4).withoutHalfCharacter()
+    val availableChars = promptLimit(maxContext) * 4 - reservedChars
+    if (reservedChars > 0 && availableChars < MIN_TRIMMED_CHARS) return CompactionResult(prompt, false, emptyList())
+    val trimmed = prompt.takeLast(availableChars).withoutHalfCharacter()
     return CompactionResult(trimmed, true, listOf("trimmed"))
   }
 }

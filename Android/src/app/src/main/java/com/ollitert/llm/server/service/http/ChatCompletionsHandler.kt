@@ -186,9 +186,7 @@ internal class ChatCompletionsHandler(
         schemaConversationMessages,
         interleaveImagePlaceholders = hasLastTurnImageParts,
       )
-      val perModelSystemChars = if (!suppressPerModelSystem && ServerPrefs.isCustomPromptsEnabled(context)) {
-        ServerPrefs.getSystemPrompt(context, model.prefsKey).length
-      } else 0
+      val perModelSystemChars = if (suppressPerModelSystem) 0 else customSystemPromptChars(context, model)
       val reservedChars = perModelSystemChars +
         compactionResult.messages.filter { SchemaInjectionBridge.isInstruction(it) }.sumOf { it.content.text.length } +
         tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } +

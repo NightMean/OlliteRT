@@ -24,15 +24,18 @@ import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
+import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.runtime.ConversationCacheTracker
 import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.inference.LlmRunResult
 import com.ollitert.llm.server.service.inference.ModelLifecycle
 import com.ollitert.llm.server.service.inference.PreparedMultimodalMessages
+import com.ollitert.llm.server.service.inference.PromptCompactor
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
@@ -384,7 +387,7 @@ class EndpointHandlerContractsTest {
   // ── GenerateHandler & CompletionsHandler ─────────────────────────────────
 
   @Test
-  fun generateHandlerAppliesDefaultSeedSuppressesSystemAndUsesResultTimings() = runBlocking {
+  fun generateHandlerAppliesDefaultSeedAndSystemPromptAndUsesResultTimings() = runBlocking {
     stubModelLifecycle(textOnlyModel())
     val configSlot = slot<Map<String, Any>>()
     coEvery {
@@ -447,7 +450,7 @@ class EndpointHandlerContractsTest {
         schemaInjectionProviders = any(),
         schemaInjectionMessages = any(),
         onNativeToolCalls = any(),
-        suppressPerModelSystem = true,
+        suppressPerModelSystem = false,
         enableThinkingOverride = any(),
         incrementalUserText = any(),
         conversationCacheGeneration = any(),
@@ -462,7 +465,7 @@ class EndpointHandlerContractsTest {
   }
 
   @Test
-  fun completionsHandlerRejectsInvalidParamsAndSuppressesPerModelSystem() = runBlocking {
+  fun completionsHandlerRejectsInvalidParamsAndAppliesPerModelSystem() = runBlocking {
     stubModelLifecycle(textOnlyModel())
     val handler = CompletionsHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
 
@@ -518,7 +521,7 @@ class EndpointHandlerContractsTest {
         schemaInjectionProviders = any(),
         schemaInjectionMessages = any(),
         onNativeToolCalls = any(),
-        suppressPerModelSystem = true,
+        suppressPerModelSystem = false,
         enableThinkingOverride = any(),
         incrementalUserText = any(),
         conversationCacheGeneration = any(),
@@ -530,5 +533,22 @@ class EndpointHandlerContractsTest {
         maxOutputToken = any(),
       )
     }
+  }
+
+  @Test
+  fun rawPromptIsTrimmedToTheRoomThatTheSystemPromptLeaves() = runBlocking {
+    stubModelLifecycle(textOnlyModel().copy(configValues = mapOf(ConfigKeys.MAX_TOKENS.id to 4096)))
+    mockkObject(ServerPrefs)
+    every { ServerPrefs.isCustomPromptsEnabled(any()) } returns true
+    every { ServerPrefs.getSystemPrompt(any(), any()) } returns "s".repeat(2000)
+    val events = mutableListOf<String>()
+    val prefs = RequestPrefsSnapshot(autoTrimPrompts = true)
+    val body = """{"prompt":"${"x".repeat(12000)}"}"""
+
+    GenerateHandler(context, json, inferenceRunner, modelLifecycle, { events += it }) { "r1" }.handleGenerate(body, prefs = prefs)
+    CompletionsHandler(context, json, inferenceRunner, modelLifecycle, { events += it }) { "r1" }.handleCompletions(body, prefs = prefs)
+
+    val room = PromptCompactor.promptLimit(4096) * 4 - 2000
+    assertEquals("$events", 2, events.count { it.startsWith("request_start") && "promptChars=$room " in it })
   }
 }

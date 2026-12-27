@@ -199,7 +199,7 @@ Yes. Tap the gear icon on any model card to open inference settings. You can con
 
 ### Can I set a custom system prompt?
 
-Yes. Enable **Custom System Prompt** in Settings → Model Behaviour, then set a per-model system prompt in the inference settings (tap the gear icon on a model card → expand "Custom System Prompt"). It applies to requests using that model, including requests from other clients.
+Yes. Enable **Custom System Prompt** in Settings → Model Behaviour, then set a per-model system prompt in the inference settings (tap the gear icon on a model card → expand "Custom System Prompt"). It applies to requests using that model, including requests from other clients and to `/generate` and `/v1/completions`. Audio transcription does not use it.
 
 For `/v1/chat/completions`, client `system` and `developer` messages are also used, but their delivery depends on tool calling:
 
@@ -215,7 +215,7 @@ There is no numeric prompt weight or guaranteed resolution for conflicting instr
 When a conversation exceeds the model's context window, OlliteRT can automatically reduce the prompt to fit. Two strategies are available in Settings → Context Management, both **disabled by default**:
 
 - **Truncate History** — drop older messages, keeping system prompts and the most recent messages
-- **Trim Prompt** — last resort, hard-cuts the prompt to fit the context window. With Tool Schema Injection, if the tools and system prompts leave no room for the message, the message is sent complete and the request can fail with a context error
+- **Trim Prompt** — last resort, hard-cuts the prompt to fit the context window. If tools (with Tool Schema Injection) or system prompts leave no room for the message, the message is sent complete and the request can fail with a context error
 
 When enabled, compaction happens transparently — the client doesn't need to handle it.
 

@@ -57,7 +57,7 @@ internal class GenerateHandler(
     // aren't possible — only hard string trimming can reduce the prompt size.
     val trimPromptsGen = prefs.autoTrimPrompts
     val maxContextGen = model.maxContextTokens
-    val compactionResultGen = PromptCompactor.compactRawPrompt(req.prompt, maxContextGen, trimPromptsGen)
+    val compactionResultGen = PromptCompactor.compactRawPrompt(req.prompt, maxContextGen, trimPromptsGen, customSystemPromptChars(context, model))
     logCompactionResult(compactionResultGen, requestId, "/generate", logId, maxContext = null, logEvent, compactionLogUpdater(logId))
     val prompt = compactionResultGen.prompt
     // Store context utilization data in the log entry for per-request display
@@ -73,7 +73,6 @@ internal class GenerateHandler(
       logId = logId,
       configSnapshot = sampler,
       prefs = prefs,
-      suppressPerModelSystem = true,
       maxOutputToken = null,
     )
     val answer = result.text ?: return handleBlockingInferenceError(result.error, logId, context)

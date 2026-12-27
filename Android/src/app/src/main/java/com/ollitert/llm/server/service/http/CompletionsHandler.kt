@@ -70,7 +70,7 @@ internal class CompletionsHandler(
     // aren't possible — only hard string trimming can reduce the prompt size.
     val trimPromptsCompl = prefs.autoTrimPrompts
     val maxContextCompl = model.maxContextTokens
-    val compactionResultCompl = PromptCompactor.compactRawPrompt(req.prompt, maxContextCompl, trimPromptsCompl)
+    val compactionResultCompl = PromptCompactor.compactRawPrompt(req.prompt, maxContextCompl, trimPromptsCompl, customSystemPromptChars(context, model))
     logCompactionResult(compactionResultCompl, requestId, "/v1/completions", logId, maxContextCompl, logEvent, compactionLogUpdater(logId))
     val prompt = compactionResultCompl.prompt
     // Store context utilization data in the log entry for per-request display
@@ -115,7 +115,6 @@ internal class CompletionsHandler(
         configSnapshot = sampler,
         json = json,
         prefs = prefs,
-        suppressPerModelSystem = true,
         frequencyPenalty = frequencyPenalty,
         presencePenalty = presencePenalty,
         maxOutputToken = maxOutputTokens,
@@ -130,7 +129,6 @@ internal class CompletionsHandler(
         logId = logId,
         configSnapshot = sampler,
         prefs = prefs,
-        suppressPerModelSystem = true,
         frequencyPenalty = frequencyPenalty,
         presencePenalty = presencePenalty,
         maxOutputToken = maxOutputTokens,
