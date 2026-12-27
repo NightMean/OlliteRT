@@ -161,9 +161,12 @@ class LogRetentionCoordinatorTest {
   }
 
   @Test
-  fun `syncAfterReset resyncs cap pruning and wipes persisted logs`() {
+  fun `syncAfterReset resyncs cap pruning and wipes all logs`() {
+    seedEntries(3)
+
     coordinator.syncAfterReset()
 
+    assertTrue(RequestLogStore.entries.value.isEmpty())
     verify(exactly = 1) { persistence.updateMaxEntries() }
     verify(exactly = 1) { persistence.schedulePruning() }
     verify(exactly = 1) { persistence.clearPersistedLogs() }

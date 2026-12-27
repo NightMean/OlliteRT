@@ -91,6 +91,6 @@ class LogRetentionCoordinator @Inject constructor(
   fun syncAfterReset() {
     persistence.updateMaxEntries()
     persistence.schedulePruning()
-    persistence.clearPersistedLogs()
+    clearAllLogs()
   }
 }
