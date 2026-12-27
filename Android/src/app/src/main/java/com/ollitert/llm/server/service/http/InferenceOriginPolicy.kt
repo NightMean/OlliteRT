@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service.http
 
+import com.ollitert.llm.server.data.prefs.parseIpLiteral
 import java.net.URI
 import java.net.URISyntaxException
 import java.util.Locale
@@ -33,6 +34,21 @@ private fun parseWebOrigin(value: String): WebOrigin? {
   return WebOrigin(scheme, host, port)
 }
 
+/**
+ * Only `localhost` and numeric IPv4/IPv6 literals are trusted as same-origin Host targets.
+ * Arbitrary hostnames from the HTTP `Host` header must not be trusted for anonymous browser
+ * requests, because an attacker-controlled domain can DNS-rebind to this server's LAN/loopback IP.
+ */
+internal fun isTrustedLocalHost(host: String): Boolean {
+  val normalized = host.trim().lowercase(Locale.ROOT)
+  if (normalized == "localhost") return true
+  if (normalized.startsWith('[') && normalized.endsWith(']')) {
+    val inner = normalized.substring(1, normalized.length - 1)
+    return ':' in inner && parseIpLiteral(inner) != null
+  }
+  return parseIpLiteral(normalized) != null
+}
+
 /** Rejects untrusted anonymous browser origins without changing native-client auth. */
 internal fun isAllowedAnonymousInferenceOrigin(
   origins: List<String>,
@@ -41,11 +57,15 @@ internal fun isAllowedAnonymousInferenceOrigin(
   configuredOrigins: String,
 ): Boolean {
   if (origins.size > 1 || fetchSites.size > 1) return false
+  val parsedRequestOrigin = parseWebOrigin(requestOrigin)
+  val isTrustedSameOriginTarget = parsedRequestOrigin != null && isTrustedLocalHost(parsedRequestOrigin.host)
   if (origins.isEmpty()) {
-    return fetchSites.isEmpty() || fetchSites.single().equals("same-origin", ignoreCase = true)
+    // Non-browser clients (curl, Python, Home Assistant) send neither Origin nor Sec-Fetch-Site.
+    if (fetchSites.isEmpty()) return true
+    return isTrustedSameOriginTarget && fetchSites.single().equals("same-origin", ignoreCase = true)
   }
   val origin = parseWebOrigin(origins.single()) ?: return false
-  if (origin == parseWebOrigin(requestOrigin)) return true
+  if (isTrustedSameOriginTarget && origin == parsedRequestOrigin) return true
   val allowed = configuredOrigins.trim()
   if (allowed.isEmpty() || allowed == "*") return false
   return allowed.split(',').any { parseWebOrigin(it.trim()) == origin }

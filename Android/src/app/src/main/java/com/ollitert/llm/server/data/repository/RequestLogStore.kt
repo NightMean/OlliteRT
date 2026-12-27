@@ -202,6 +202,12 @@ object RequestLogStore {
     // This skips the high-frequency partialText streaming updates (~300ms intervals).
     val isTerminal = (old.isPending && !updated.isPending) ||
       (!old.isCancelled && updated.isCancelled)
+    if (isTerminal) {
+      earlyStops.remove(id)
+      _pendingPartialText.update { current ->
+        if (current.first == id) "" to null else current
+      }
+    }
     persistenceCallback?.onEntryUpdated(updated, isTerminal)
   }
 
@@ -276,12 +282,19 @@ object RequestLogStore {
     // clamp only patches them cosmetically in memory on next launch).
     val cancelled = mutableListOf<RequestLogEntry>()
     _entries.update { current ->
+      cancelled.clear()
       current.map { entry ->
         if (entry.isPending) {
           val updated = entry.copy(isPending = false, isCancelled = true, statusCode = 499)
           cancelled += updated
           updated
         } else entry
+      }
+    }
+    if (cancelled.isNotEmpty()) {
+      val cancelledIds = cancelled.mapTo(HashSet()) { it.id }
+      _pendingPartialText.update { current ->
+        if (current.first in cancelledIds) "" to null else current
       }
     }
     cancelled.forEach { persistenceCallback?.onEntryUpdated(it, isTerminal = true) }
@@ -295,6 +308,8 @@ object RequestLogStore {
   fun clear() {
     // Requests that still run keep their callback, so that a server stop can cancel them.
     _entries.update { emptyList() }
+    _pendingPartialText.value = "" to null
+    earlyStops.clear()
     persistenceCallback?.onEntriesCleared()
   }
 

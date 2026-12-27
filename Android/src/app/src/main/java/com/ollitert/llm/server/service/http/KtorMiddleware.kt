@@ -47,6 +47,7 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.application.install
+import io.ktor.server.plugins.PayloadTooLargeException
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.request.receiveText
 import io.ktor.server.request.uri
@@ -171,6 +172,29 @@ internal suspend fun requireServerControlJson(call: ApplicationCall): Boolean {
   return false
 }
 
+internal suspend fun requireServerControl(
+  call: ApplicationCall,
+  serviceContext: Context,
+  requireJson: Boolean,
+): Boolean {
+  // One token snapshot determines both authentication and anonymous-origin handling.
+  val expected = ServerPrefs.getBearerToken(serviceContext)
+  val origins = if (expected.isBlank()) ServerPrefs.getCorsAllowedOrigins(serviceContext) else ""
+  return requireServerControlForSettings(call, expected, origins, requireJson)
+}
+
+internal suspend fun requireServerControlForSettings(
+  call: ApplicationCall,
+  expected: String,
+  allowedOrigins: String,
+  requireJson: Boolean,
+): Boolean {
+  if (!requireInferenceRequestForSettings(call, expected, allowedOrigins, requireJson = false, anthropic = false)) {
+    return false
+  }
+  return !requireJson || requireServerControlJson(call)
+}
+
 internal suspend fun requireInferenceRequest(
   call: ApplicationCall,
   serviceContext: Context,
@@ -193,9 +217,13 @@ internal suspend fun requireInferenceRequestForSettings(
   if (!requireAuthToken(call, expected)) return false
   if (expected.isBlank()) {
     val local = call.request.local
-    val requestOrigin = try {
-      java.net.URI(local.scheme, null, local.serverHost, local.serverPort, null, null, null).toString()
-    } catch (_: java.net.URISyntaxException) { "" }
+    val requestOrigin = if (isTrustedLocalHost(local.serverHost)) {
+      try {
+        java.net.URI(local.scheme, null, local.serverHost, local.serverPort, null, null, null).toString()
+      } catch (_: java.net.URISyntaxException) { "" }
+    } else {
+      ""
+    }
     if (!isAllowedAnonymousInferenceOrigin(
         call.request.headers.getAll(HttpHeaders.Origin) ?: emptyList(),
         call.request.headers.getAll("Sec-Fetch-Site") ?: emptyList(),
@@ -316,6 +344,26 @@ suspend fun withGetLogging(
   emitDebugStackTrace: (Throwable, String, String?) -> Unit,
   handler: suspend () -> HttpResponse,
 ) {
+  withGetLoggingForSettings(
+    call = call,
+    resolveClientHostnames = ServerPrefs.isResolveClientHostnames(serviceContext),
+    defaultModel = defaultModel,
+    keepAliveUnloadedModelName = keepAliveUnloadedModelName,
+    nextLogId = nextLogId,
+    emitDebugStackTrace = emitDebugStackTrace,
+    handler = handler,
+  )
+}
+
+internal suspend fun withGetLoggingForSettings(
+  call: ApplicationCall,
+  resolveClientHostnames: Boolean,
+  defaultModel: Model?,
+  keepAliveUnloadedModelName: String?,
+  nextLogId: () -> String,
+  emitDebugStackTrace: (Throwable, String, String?) -> Unit,
+  handler: suspend () -> HttpResponse,
+) {
   val startMs = SystemClock.elapsedRealtime()
   val logId = nextLogId()
   RequestLogStore.add(
@@ -324,17 +372,27 @@ suspend fun withGetLogging(
       method = call.request.local.method.value,
       path = call.request.uri,
       modelName = defaultModel?.name ?: keepAliveUnloadedModelName,
-      clientIp = call.clientIp(ServerPrefs.isResolveClientHostnames(serviceContext)),
+      clientIp = call.clientIp(resolveClientHostnames),
       isPending = true,
     ),
   )
 
   val response = try {
     handler()
-  } catch (t: Throwable) {
+  } catch (e: kotlinx.coroutines.CancellationException) {
+    RequestLogStore.update(logId) {
+      it.copy(isPending = false, isCancelled = true, statusCode = 499, latencyMs = SystemClock.elapsedRealtime() - startMs)
+    }
+    throw e
+  } catch (e: Exception) {
     ServerMetrics.incrementErrorCount(ErrorCategory.SYSTEM)
-    emitDebugStackTrace(t, "ktor_get_catch_all", null)
+    emitDebugStackTrace(e, "ktor_get_catch_all", null)
     httpInternalError("internal_error")
+  } catch (e: Error) {
+    RequestLogStore.update(logId) {
+      it.copy(isPending = false, statusCode = 500, level = LogLevel.ERROR, latencyMs = SystemClock.elapsedRealtime() - startMs)
+    }
+    throw e
   }
 
   val responseBodySnapshot = when (response) {
@@ -346,6 +404,78 @@ suspend fun withGetLogging(
   finalizeLogEntry(logId, startMs, response, requestBodySnapshot = null, responseBodySnapshot = responseBodySnapshot, defaultModelName = defaultModel?.name)
   call.response.headers.append("x-request-id", logId)
   call.respondHttpResponse(response)
+}
+
+internal sealed class RequestBodyHeaderValidation {
+  data class Valid(val contentLength: Long?) : RequestBodyHeaderValidation()
+  data class Invalid(
+    val statusCode: Int,
+    val message: String,
+    val logSnapshot: String,
+  ) : RequestBodyHeaderValidation()
+}
+
+/**
+ * Validates `Content-Length` and `Transfer-Encoding` headers before reading a request body.
+ * Rejects duplicate `Content-Length` headers, non-numeric or negative values, and lengths above
+ * [maxBodyBytes]. When [allowTransferEncoding] is `false`, rejects any `Transfer-Encoding` header
+ * even when `Content-Length` is also present. When `true` (multipart uploads), allows
+ * `Transfer-Encoding` alone while rejecting conflicting `Content-Length` + `Transfer-Encoding`.
+ */
+internal fun validateRequestBodyHeaders(
+  contentLengthHeaders: List<String>,
+  transferEncodingHeaders: List<String>,
+  maxBodyBytes: Long = MAX_FILE_SIZE_BYTES,
+  allowTransferEncoding: Boolean = false,
+): RequestBodyHeaderValidation {
+  if (transferEncodingHeaders.isNotEmpty()) {
+    if (!allowTransferEncoding) {
+      return RequestBodyHeaderValidation.Invalid(
+        statusCode = 413,
+        message = "Request must declare Content-Length. Chunked transfer-encoding is not supported by this server.",
+        logSnapshot = "[Transfer-Encoding not supported]",
+      )
+    }
+    if (contentLengthHeaders.isNotEmpty()) {
+      return RequestBodyHeaderValidation.Invalid(
+        statusCode = 400,
+        message = "Conflicting Content-Length and Transfer-Encoding headers are not allowed",
+        logSnapshot = "[Conflicting Content-Length and Transfer-Encoding]",
+      )
+    }
+    return RequestBodyHeaderValidation.Valid(contentLength = null)
+  }
+  if (contentLengthHeaders.isEmpty()) {
+    return RequestBodyHeaderValidation.Valid(contentLength = null)
+  }
+  if (contentLengthHeaders.size > 1) {
+    return RequestBodyHeaderValidation.Invalid(
+      statusCode = 400,
+      message = "Duplicate Content-Length headers are not allowed",
+      logSnapshot = "[Duplicate Content-Length headers]",
+    )
+  }
+  val raw = contentLengthHeaders.single().trim()
+  if (raw.isEmpty() || raw.any { it !in '0'..'9' }) {
+    return RequestBodyHeaderValidation.Invalid(
+      statusCode = 400,
+      message = "Invalid Content-Length header",
+      logSnapshot = "[Invalid Content-Length: $raw]",
+    )
+  }
+  val contentLength = raw.toLongOrNull() ?: return RequestBodyHeaderValidation.Invalid(
+    statusCode = 413,
+    message = "Request body too large. Maximum: ${maxBodyBytes / 1_000_000}MB.",
+    logSnapshot = "[Content-Length overflow: $raw]",
+  )
+  if (contentLength > maxBodyBytes) {
+    return RequestBodyHeaderValidation.Invalid(
+      statusCode = 413,
+      message = "Request body too large (${contentLength / 1_000_000}MB). Maximum: ${maxBodyBytes / 1_000_000}MB.",
+      logSnapshot = "[Content-Length exceeded: $contentLength]",
+    )
+  }
+  return RequestBodyHeaderValidation.Valid(contentLength = contentLength)
 }
 
 /**
@@ -443,32 +573,26 @@ private suspend fun withRequestLoggingBody(
     if (anthropicRequest) toAnthropicError(Json, error) else error
 
   val response: HttpResponse = try {
-    val contentLength = call.request.headers["Content-Length"]?.toLongOrNull()
-    if (contentLength == null && call.request.headers[HttpHeaders.TransferEncoding] != null) {
-      // Chunked transfer-encoding cannot be bounded before
-      // receiveText() materializes the whole body as a String — on a low-RAM
-      // device that is an OOM/model-eviction DoS. Fail loud instead.
-      val noLengthResponse = errorInClientFormat(
-        httpJsonError(
-          413,
-          "Request must declare Content-Length. Chunked transfer-encoding is not supported by this server.",
-        ),
-      )
-      requestBodySnapshot = "[No Content-Length declared]"
-      finalizeLogEntry(logId, startMs, noLengthResponse, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
-      call.response.headers.append("x-request-id", logId)
-      call.respondHttpResponse(noLengthResponse)
-      return
-    }
-    if (contentLength != null && contentLength > MAX_FILE_SIZE_BYTES) {
-      val tooLargeResponse = errorInClientFormat(
-        httpPayloadTooLarge("Request body too large (${contentLength / 1_000_000}MB). Maximum: ${MAX_FILE_SIZE_BYTES / 1_000_000}MB."),
-      )
-      requestBodySnapshot = "[Content-Length exceeded: $contentLength]"
-      finalizeLogEntry(logId, startMs, tooLargeResponse, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
-      call.response.headers.append("x-request-id", logId)
-      call.respondHttpResponse(tooLargeResponse)
-      return
+    val headerValidation = validateRequestBodyHeaders(
+      contentLengthHeaders = call.request.headers.getAll(HttpHeaders.ContentLength) ?: emptyList(),
+      transferEncodingHeaders = call.request.headers.getAll(HttpHeaders.TransferEncoding) ?: emptyList(),
+    )
+    val contentLength = when (headerValidation) {
+      is RequestBodyHeaderValidation.Valid -> headerValidation.contentLength
+      is RequestBodyHeaderValidation.Invalid -> {
+        val rejectedResponse = errorInClientFormat(
+          if (headerValidation.statusCode == 413) {
+            httpPayloadTooLarge(headerValidation.message)
+          } else {
+            httpJsonError(headerValidation.statusCode, headerValidation.message)
+          },
+        )
+        requestBodySnapshot = headerValidation.logSnapshot
+        finalizeLogEntry(logId, startMs, rejectedResponse, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
+        call.response.headers.append("x-request-id", logId)
+        call.respondHttpResponse(rejectedResponse)
+        return
+      }
     }
 
     // Neither header means that there is no body, as in a POST to /v1/server/stop without data.
@@ -482,6 +606,15 @@ private suspend fun withRequestLoggingBody(
           call.respondHttpResponse(response)
           return
         }
+    } catch (_: PayloadTooLargeException) {
+      val tooLargeResponse = errorInClientFormat(
+        httpPayloadTooLarge("Request body exceeds the ${MAX_FILE_SIZE_BYTES / 1_000_000}MB limit"),
+      )
+      requestBodySnapshot = "[Request body exceeded size limit]"
+      finalizeLogEntry(logId, startMs, tooLargeResponse, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
+      call.response.headers.append("x-request-id", logId)
+      call.respondHttpResponse(tooLargeResponse)
+      return
     } catch (_: OutOfMemoryError) {
       System.gc()
       Log.w(TAG, "receiveText() OOM — returning HTTP 413 to client")

@@ -27,6 +27,7 @@ import android.util.Log
 import com.ollitert.llm.server.data.model.RequestLogEntry
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.ServerPrefs
+import io.ktor.http.HttpHeaders
 import io.ktor.server.application.call
 import io.ktor.server.application.install
 import io.ktor.server.plugins.PayloadTooLargeException
@@ -48,7 +49,6 @@ internal fun Route.installAudioBodyLimit(maxBytes: Long = MAX_FILE_SIZE_BYTES) {
 internal fun Routing.audioRoutes(server: KtorServer) {
   with(server) {
     route("/v1/audio/transcriptions") {
-      installAudioBodyLimit()
       post {
         if (!requireInferenceRequest(call, json = false)) return@post
         val bodyAdmission = requestBodyAdmission.tryAcquire() ?: run {
@@ -70,14 +70,40 @@ internal fun Routing.audioRoutes(server: KtorServer) {
             ),
           )
 
-          val contentLengthHeader = call.request.headers["Content-Length"]?.toLongOrNull()
+          fun cancelPendingAudioLog() {
+            RequestLogStore.unregisterCancellation(logId)
+            RequestLogStore.update(logId) {
+              if (it.isPending) {
+                it.copy(
+                  isPending = false,
+                  isCancelled = true,
+                  statusCode = 499,
+                  latencyMs = SystemClock.elapsedRealtime() - startMs,
+                )
+              } else {
+                it
+              }
+            }
+          }
 
-          if (contentLengthHeader != null && contentLengthHeader > MAX_FILE_SIZE_BYTES) {
-            val response = httpPayloadTooLarge("File too large (${contentLengthHeader / 1_000_000}MB). Maximum: ${MAX_FILE_SIZE_BYTES / 1_000_000}MB.")
-            finalizeLogEntry(logId, startMs, response, null, response.body)
-            call.response.headers.append("x-request-id", logId)
-            call.respondHttpResponse(response)
-            return@post
+          val headerValidation = validateRequestBodyHeaders(
+            contentLengthHeaders = call.request.headers.getAll(HttpHeaders.ContentLength) ?: emptyList(),
+            transferEncodingHeaders = call.request.headers.getAll(HttpHeaders.TransferEncoding) ?: emptyList(),
+            allowTransferEncoding = true,
+          )
+          val contentLengthHeader = when (headerValidation) {
+            is RequestBodyHeaderValidation.Valid -> headerValidation.contentLength
+            is RequestBodyHeaderValidation.Invalid -> {
+              val response = if (headerValidation.statusCode == 413) {
+                httpPayloadTooLarge(headerValidation.message)
+              } else {
+                httpJsonError(headerValidation.statusCode, headerValidation.message)
+              }
+              finalizeLogEntry(logId, startMs, response, headerValidation.logSnapshot, response.body)
+              call.response.headers.append("x-request-id", logId)
+              call.respondHttpResponse(response)
+              return@post
+            }
           }
 
           val upload = try {
@@ -104,10 +130,20 @@ internal fun Routing.audioRoutes(server: KtorServer) {
             call.respondHttpResponse(response)
             return@post
           } catch (e: CancellationException) {
-            RequestLogStore.update(logId) {
-              it.copy(isPending = false, isCancelled = true, statusCode = 499, latencyMs = SystemClock.elapsedRealtime() - startMs)
-            }
+            cancelPendingAudioLog()
             throw e
+          } catch (e: OutOfMemoryError) {
+            System.gc()
+            Log.e("OlliteRT.Server", "Audio multipart read ran out of memory", e)
+            if (!modelLifecycle.emergencyUnloadOnOom() && ServerMetrics.status.value != ServerStatus.LOADING) {
+              ServerMetrics.onServerError("Out of memory")
+            }
+            ServerMetrics.incrementErrorCount(ErrorCategory.NETWORK)
+            val response = httpInternalError("out_of_memory", "Try a shorter audio file or a smaller model")
+            finalizeLogEntry(logId, startMs, response, "[multipart audio — out of memory]", response.body)
+            call.response.headers.append("x-request-id", logId)
+            call.respondHttpResponse(response)
+            return@post
           } catch (e: Exception) {
             Log.w("OlliteRT.Server", "Failed to read audio multipart request", e)
             val response = httpBadRequest("Invalid or interrupted multipart audio request")
@@ -152,6 +188,7 @@ internal fun Routing.audioRoutes(server: KtorServer) {
             val response = try {
               audioTranscriptionHandler.handle(upload.fileBytes, upload.fields, actualSize, model, logId = logId, prefs = prefs)
             } catch (e: CancellationException) {
+              cancelPendingAudioLog()
               throw e
             } catch (e: OutOfMemoryError) {
               Log.e("OlliteRT.Server", "Audio transcription ran out of memory", e)
@@ -173,6 +210,11 @@ internal fun Routing.audioRoutes(server: KtorServer) {
             finalizeLogEntry(logId, startMs, response, "[multipart audio $actualSize bytes]", responseBody)
             call.response.headers.append("x-request-id", logId)
             call.respondHttpResponse(response)
+          } catch (e: CancellationException) {
+            // Also clean up pending log state if cancellation hits during model selection/reload
+            // before audioTranscriptionHandler.handle() starts.
+            cancelPendingAudioLog()
+            throw e
           } finally {
             admission.close()
           }

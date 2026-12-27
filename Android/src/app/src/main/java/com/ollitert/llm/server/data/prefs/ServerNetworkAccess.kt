@@ -16,7 +16,7 @@
 
 package com.ollitert.llm.server.data.prefs
 
-import java.net.InetAddress
+import java.util.Locale
 
 /** Stable values persisted for the HTTP listener's network exposure. */
 enum class ServerBindMode(val preferenceValue: String) {
@@ -154,22 +154,45 @@ private class IpNetwork(
   private val prefixLength: Int,
 ) {
   val canonicalKey: String = buildString {
-    networkBytes.forEach { append("%02x".format(it.toInt() and 0xff)) }
+    networkBytes.forEach { append("%02x".format(Locale.US, it.toInt() and 0xff)) }
     append('/').append(prefixLength)
   }
 
   fun matches(addressBytes: ByteArray): Boolean {
-    if (addressBytes.size != networkBytes.size) return false
+    val normalizedAddress = when {
+      addressBytes.size == networkBytes.size -> addressBytes
+      addressBytes.size == 16 && networkBytes.size == 4 -> extractIpv4FromMapped(addressBytes) ?: return false
+      addressBytes.size == 4 && networkBytes.size == 16 -> {
+        // Only match IPv4 peers against IPv6 rules that explicitly target ::ffff:0:0/96.
+        // Broad IPv6 prefixes such as ::/64 or ::/0 must not match IPv4 peers.
+        if (prefixLength < 96 || extractIpv4FromMapped(networkBytes) == null) return false
+        toIpv4MappedIpv6(addressBytes)
+      }
+      else -> return false
+    }
     val fullBytes = prefixLength / 8
     for (index in 0 until fullBytes) {
-      if (addressBytes[index] != networkBytes[index]) return false
+      if (normalizedAddress[index] != networkBytes[index]) return false
     }
     val remainingBits = prefixLength % 8
     if (remainingBits == 0) return true
     val mask = (0xff shl (8 - remainingBits)) and 0xff
-    return (addressBytes[fullBytes].toInt() and mask) ==
+    return (normalizedAddress[fullBytes].toInt() and mask) ==
       (networkBytes[fullBytes].toInt() and mask)
   }
+}
+
+private fun extractIpv4FromMapped(ipv6: ByteArray): ByteArray? {
+  if (ipv6.size != 16) return null
+  for (i in 0 until 10) if (ipv6[i] != 0.toByte()) return null
+  if (ipv6[10] != 0xff.toByte() || ipv6[11] != 0xff.toByte()) return null
+  return ipv6.copyOfRange(12, 16)
+}
+
+private fun toIpv4MappedIpv6(ipv4: ByteArray): ByteArray = ByteArray(16).also { out ->
+  out[10] = 0xff.toByte()
+  out[11] = 0xff.toByte()
+  System.arraycopy(ipv4, 0, out, 12, 4)
 }
 
 private fun parseNetwork(input: String): IpNetwork? {
@@ -198,28 +221,78 @@ private fun parseNetwork(input: String): IpNetwork? {
   return IpNetwork(networkBytes, prefixLength)
 }
 
-/** Parses numeric IP literals only; inputs that could trigger a DNS lookup are rejected first. */
-private fun parseIpLiteral(input: String): ByteArray? {
+/**
+ * Parses numeric IPv4/IPv6 literals purely in memory without ever calling `InetAddress.getByName`,
+ * guaranteeing that malformed inputs (such as `1.2.3.4:80` or `cafe.dead:1`) cannot trigger a
+ * blocking OS DNS lookup.
+ */
+internal fun parseIpLiteral(input: String): ByteArray? {
   val value = input.trim()
   if (value.isEmpty() || '%' in value) return null
+  return if (':' !in value) parseIpv4Literal(value) else parseIpv6Literal(value)
+}
 
-  if (':' !in value) {
-    val octets = value.split('.')
-    if (octets.size != 4) return null
-    return ByteArray(4) { index ->
-      val octet = octets[index]
-      if (octet.isEmpty() || octet.any { !it.isDigit() }) return null
-      val numeric = octet.toIntOrNull()?.takeIf { it in 0..255 } ?: return null
-      numeric.toByte()
+private fun parseIpv4Literal(value: String): ByteArray? {
+  val octets = value.split('.')
+  if (octets.size != 4) return null
+  return ByteArray(4) { index ->
+    val octet = octets[index]
+    if (octet.isEmpty() || octet.length > 3 || (octet.length > 1 && octet[0] == '0')) return null
+    if (octet.any { it !in '0'..'9' }) return null
+    val numeric = octet.toIntOrNull()?.takeIf { it in 0..255 } ?: return null
+    numeric.toByte()
+  }
+}
+
+private fun parseIpv6Literal(value: String): ByteArray? {
+  if (":::" in value) return null
+  val halves = value.split("::")
+  if (halves.size > 2) return null
+
+  val groups: IntArray = if (halves.size == 1) {
+    val parsed = parseIpv6Segment(halves[0], allowTrailingIpv4 = true) ?: return null
+    if (parsed.size != 8) return null
+    parsed.toIntArray()
+  } else {
+    val left = parseIpv6Segment(halves[0], allowTrailingIpv4 = false) ?: return null
+    val right = parseIpv6Segment(halves[1], allowTrailingIpv4 = true) ?: return null
+    // "::" must compress at least one 16-bit zero group.
+    if (left.size + right.size >= 8) return null
+    IntArray(8).also { out ->
+      for (i in left.indices) out[i] = left[i]
+      val rightStart = 8 - right.size
+      for (i in right.indices) out[rightStart + i] = right[i]
     }
   }
 
-  if (value.any { it !in "0123456789abcdefABCDEF:." }) return null
-  return try {
-    InetAddress.getByName(value).address
-  } catch (_: IllegalArgumentException) {
-    null
-  } catch (_: java.net.UnknownHostException) {
-    null
+  return ByteArray(16).also { out ->
+    for (i in 0 until 8) {
+      out[i * 2] = ((groups[i] ushr 8) and 0xff).toByte()
+      out[i * 2 + 1] = (groups[i] and 0xff).toByte()
+    }
   }
 }
+
+private fun parseIpv6Segment(segment: String, allowTrailingIpv4: Boolean): List<Int>? {
+  if (segment.isEmpty()) return emptyList()
+  val tokens = segment.split(':')
+  val result = ArrayList<Int>(tokens.size + 1)
+  for (i in tokens.indices) {
+    val token = tokens[i]
+    if (token.isEmpty()) return null
+    if ('.' in token) {
+      // Embedded IPv4 is only legal as the final element of the entire IPv6 address.
+      if (!allowTrailingIpv4 || i != tokens.lastIndex) return null
+      val ipv4 = parseIpv4Literal(token) ?: return null
+      result.add(((ipv4[0].toInt() and 0xff) shl 8) or (ipv4[1].toInt() and 0xff))
+      result.add(((ipv4[2].toInt() and 0xff) shl 8) or (ipv4[3].toInt() and 0xff))
+    } else {
+      if (token.length > 4 || token.any { !isHexDigit(it) }) return null
+      result.add(token.toInt(16))
+    }
+  }
+  return result
+}
+
+private fun isHexDigit(ch: Char): Boolean =
+  ch in '0'..'9' || ch in 'a'..'f' || ch in 'A'..'F'

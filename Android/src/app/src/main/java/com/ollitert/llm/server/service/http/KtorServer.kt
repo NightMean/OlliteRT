@@ -45,6 +45,7 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.http.HttpRequestLifecycle
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.PayloadTooLargeException
+import io.ktor.server.plugins.bodylimit.RequestBodyLimit
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.uri
 import io.ktor.server.routing.routing
@@ -121,6 +122,11 @@ class KtorServer(
       )
       configureCors(serviceContext)
       install(ContentNegotiation) { json(json) }
+      // Enforce the 50 MB body ceiling at the transport layer across all routes (chat, control,
+      // audio) so receiveText() and multipart reads stay bounded even when headers lie.
+      install(RequestBodyLimit) {
+        bodyLimit { MAX_FILE_SIZE_BYTES }
+      }
       install(StatusPages) {
         exception<PayloadTooLargeException> { call, _ ->
           call.respondHttpResponse(errorForPath(call, httpPayloadTooLarge("Request body exceeds the 50MB limit")))
@@ -179,12 +185,12 @@ class KtorServer(
   internal suspend fun requireInferenceRequest(call: ApplicationCall, json: Boolean = true, anthropic: Boolean = false): Boolean =
     requireInferenceRequest(call, serviceContext, json, anthropic)
 
-  internal suspend fun requireServerControl(call: ApplicationCall): Boolean {
+  internal suspend fun requireServerControl(call: ApplicationCall, requireJson: Boolean = false): Boolean {
     if (!ServerPrefs.isHaIntegrationEnabled(serviceContext)) {
       withGetLogging(call) { httpNotFound() }
       return false
     }
-    return requireAuth(call)
+    return requireServerControl(call, serviceContext, requireJson)
   }
 
   internal fun finalizeLogEntry(

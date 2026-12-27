@@ -19,14 +19,21 @@ package com.ollitert.llm.server.service
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.io.StringWriter
 import java.io.Writer
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class KtorSseWriterTest {
 
@@ -135,6 +142,68 @@ class KtorSseWriterTest {
     writer.finish()
 
     assertEquals("data: hello\n\n", underlying.toString())
+    assertFalse(writer.isCancelled)
+  }
+
+  @Test
+  fun emitDispatchesBlockingWriteOffCallerThread() {
+    val callerExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "sse-caller-thread") }
+    try {
+      val callerDispatcher = callerExecutor.asCoroutineDispatcher()
+      val callerThread = AtomicReference<Thread>()
+      val writeThread = AtomicReference<Thread>()
+      val flushThread = AtomicReference<Thread>()
+      val recordingWriter = object : Writer() {
+        override fun write(cbuf: CharArray, off: Int, len: Int) {
+          writeThread.set(Thread.currentThread())
+        }
+        override fun flush() {
+          flushThread.set(Thread.currentThread())
+        }
+        override fun close() {}
+      }
+      val writer = KtorSseWriterImpl(recordingWriter)
+
+      runBlocking(callerDispatcher) {
+        callerThread.set(Thread.currentThread())
+        assertTrue(Thread.currentThread().name.startsWith("sse-caller-thread"))
+        writer.emit("data: hello\n\n")
+      }
+
+      assertNotEquals(callerThread.get(), writeThread.get())
+      assertNotEquals(callerThread.get(), flushThread.get())
+      assertFalse(writer.isCancelled)
+    } finally {
+      callerExecutor.shutdownNow()
+    }
+  }
+
+  @Test
+  fun concurrentEmitsSerializeWithoutInterleaving() = runBlocking {
+    val activeWriters = AtomicInteger(0)
+    val maxConcurrentWriters = AtomicInteger(0)
+    val frames = mutableListOf<String>()
+    val checkedWriter = object : Writer() {
+      override fun write(cbuf: CharArray, off: Int, len: Int) {
+        val concurrent = activeWriters.incrementAndGet()
+        maxConcurrentWriters.accumulateAndGet(concurrent, ::maxOf)
+        try {
+          frames.add(String(cbuf, off, len))
+        } finally {
+          activeWriters.decrementAndGet()
+        }
+      }
+      override fun flush() {}
+      override fun close() {}
+    }
+    val writer = KtorSseWriterImpl(checkedWriter)
+
+    (1..20).map { i ->
+      async { writer.emit("data: frame-$i\n\n") }
+    }.awaitAll()
+
+    assertEquals(1, maxConcurrentWriters.get())
+    assertEquals(20, frames.size)
     assertFalse(writer.isCancelled)
   }
 }

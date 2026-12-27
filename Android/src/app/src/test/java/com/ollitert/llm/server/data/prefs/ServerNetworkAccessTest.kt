@@ -18,6 +18,8 @@ package com.ollitert.llm.server.data.prefs
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -135,6 +137,47 @@ class ServerNetworkAccessTest {
     assertEquals("192.168.1.20", formatHostForUrl("192.168.1.20"))
     assertEquals("[2001:db8::20]", formatHostForUrl("2001:db8::20"))
     assertEquals("[2001:db8::20]", formatHostForUrl("[2001:db8::20]"))
+  }
+
+  @Test
+  fun parseIpLiteralAcceptsValidIpv4AndIpv6AndRejectsMalformedStrings() {
+    for (ipv4 in listOf("0.0.0.0", "127.0.0.1", "192.168.1.255", "255.255.255.255")) {
+      val bytes = parseIpLiteral(ipv4)
+      assertNotNull("Expected valid IPv4: $ipv4", bytes)
+      assertEquals(4, bytes!!.size)
+    }
+    for (ipv6 in listOf(
+      "::", "::1", "fe80::", "2001:db8::1", "2001:0db8:0000:0000:0000:ff00:0042:8329",
+      "::ffff:192.168.1.1", "0:0:0:0:0:ffff:192.168.1.1",
+    )) {
+      val bytes = parseIpLiteral(ipv6)
+      assertNotNull("Expected valid IPv6: $ipv6", bytes)
+      assertEquals(16, bytes!!.size)
+    }
+    for (malformed in listOf(
+      "", "   ", "localhost", "example.com",
+      "1.2.3.4:80", "cafe.dead:1", "1:cafe.dead", "::cafe.dead", "cafe::dead.beef",
+      "192.168.01.1", "192.168.1.999", "1.2.3", "1.2.3.4.5",
+      ":::1", "1::2::3", "1:2:3:4:5:6:7::8", ":1:2:3:4:5:6:7", "1:2:3:4:5:6:7:",
+      "::1:", ":1::", "[::1]", "fe80::1%wlan0", "12345::1",
+    )) {
+      assertNull("Expected rejection for malformed IP: '$malformed'", parseIpLiteral(malformed))
+    }
+  }
+
+  @Test
+  fun ipv4MappedIpv6MatchesIpv4RulesWithoutLeakingBroadIpv6Prefixes() {
+    val ipv4Policy = compilePolicy(ClientIpPolicyMode.ALLOW_ONLY, "192.168.1.0/24")
+    assertTrue(ipv4Policy.allows("::ffff:192.168.1.5"))
+    assertFalse(ipv4Policy.allows("::ffff:10.0.0.1"))
+
+    val mappedPolicy = compilePolicy(ClientIpPolicyMode.ALLOW_ONLY, "::ffff:192.168.1.0/120")
+    assertTrue(mappedPolicy.allows("192.168.1.5"))
+    assertFalse(mappedPolicy.allows("192.168.2.5"))
+
+    val broadIpv6Policy = compilePolicy(ClientIpPolicyMode.ALLOW_ONLY, "::/64")
+    assertTrue(broadIpv6Policy.allows("::1"))
+    assertFalse(broadIpv6Policy.allows("192.168.1.5"))
   }
 
   private fun compilePolicy(mode: ClientIpPolicyMode, rules: String): ClientIpAccessPolicy {

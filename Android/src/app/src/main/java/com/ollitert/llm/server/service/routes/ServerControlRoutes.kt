@@ -29,39 +29,35 @@ import io.ktor.server.routing.post
 internal fun Routing.serverControlRoutes(server: KtorServer) {
   with(server) {
     post("/v1/server/stop") {
-      if (!requireServerControl(call)) return@post
-      if (!requireServerControlJson(call)) return@post
+      if (!requireServerControl(call, requireJson = true)) return@post
       withRequestLogging(call) { _, _, _, _, _, _ ->
         handleServerStop()
       }
     }
 
     post("/v1/server/reload") {
-      if (!requireServerControl(call)) return@post
-      if (!requireServerControlJson(call)) return@post
+      if (!requireServerControl(call, requireJson = true)) return@post
       withRequestLogging(call) { _, _, _, _, _, _ ->
         handleServerReload()
       }
     }
 
     post("/v1/server/thinking") {
-      if (!requireServerControl(call)) return@post
-      if (!requireServerControlJson(call)) return@post
+      if (!requireServerControl(call, requireJson = true)) return@post
       withRequestLogging(call) { body, _, _, _, _, _ ->
         handleServerThinking(body)
       }
     }
 
     post("/v1/server/config") {
-      if (!requireServerControl(call)) return@post
-      if (!requireServerControlJson(call)) return@post
+      if (!requireServerControl(call, requireJson = true)) return@post
       withRequestLogging(call) { body, _, _, _, _, _ ->
         handleServerConfig(body)
       }
     }
 
     get("/v1/server/config") {
-      if (!requireServerControl(call)) return@get
+      if (!requireServerControl(call, requireJson = false)) return@get
       withGetLogging(call) {
         handleServerConfig("")
       }

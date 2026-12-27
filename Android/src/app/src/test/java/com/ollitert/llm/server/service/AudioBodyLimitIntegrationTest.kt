@@ -155,4 +155,79 @@ class AudioBodyLimitIntegrationTest {
       server.stop(100, 1000)
     }
   }
+
+  @Test
+  fun boundsFormFieldsIndependentlyOfAudioFileSize() {
+    val server = embeddedServer(CIO, host = "127.0.0.1", port = 0) {
+      install(StatusPages) {
+        exception<PayloadTooLargeException> { call, _ ->
+          call.respondText("too large", status = HttpStatusCode.PayloadTooLarge)
+        }
+        exception<AudioMultipartLimitException> { call, _ ->
+          call.respondText("limit exceeded", status = HttpStatusCode.PayloadTooLarge)
+        }
+      }
+      routing {
+        route("/upload-large") {
+          installAudioBodyLimit(1_000_000)
+          post {
+            val parsed = readAudioMultipart(call)
+            call.respondText("${parsed.fileBytes?.size ?: 0}:${parsed.fields["prompt"]?.length ?: 0}")
+          }
+        }
+      }
+    }.start(wait = false)
+    try {
+      val port = runBlocking { server.engine.resolvedConnectors().first().port }
+      fun postMultipart(body: String): Pair<Int, String> {
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val connection = URL("http://127.0.0.1:$port/upload-large").openConnection() as HttpURLConnection
+        connection.connectTimeout = 5_000
+        connection.readTimeout = 5_000
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=boundary")
+        connection.setFixedLengthStreamingMode(bytes.size)
+        return try {
+          connection.outputStream.use { it.write(bytes) }
+          val code = connection.responseCode
+          val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+          val responseBody = stream?.bufferedReader()?.readText().orEmpty()
+          code to responseBody
+        } finally {
+          connection.disconnect()
+        }
+      }
+
+      // Audio file part of 300 KB (> 256 KB form-field byte cap) must succeed.
+      val largeAudioBody =
+        "--boundary\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\nhello\r\n" +
+          "--boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\n" +
+          "Content-Type: audio/wav\r\n\r\n" + "a".repeat(300_000) + "\r\n--boundary--\r\n"
+      val audioResp = postMultipart(largeAudioBody)
+      assertEquals(200, audioResp.first)
+      assertEquals("300000:5", audioResp.second)
+
+      // Form field of 300 KB (> 256 KB form-field byte cap) must be rejected with 413.
+      val hugeFieldBody =
+        "--boundary\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\n" +
+          "x".repeat(300_000) + "\r\n--boundary--\r\n"
+      assertEquals(413, postMultipart(hugeFieldBody).first)
+
+      // Multibyte UTF-8 form field at 65,536 chars (131,072 bytes) succeeds; 65,537 chars fails.
+      val multibyteOk =
+        "--boundary\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\n" +
+          "é".repeat(65_536) + "\r\n--boundary--\r\n"
+      val multibyteResp = postMultipart(multibyteOk)
+      assertEquals(200, multibyteResp.first)
+      assertEquals("0:65536", multibyteResp.second)
+
+      val multibyteTooLong =
+        "--boundary\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\n" +
+          "é".repeat(65_537) + "\r\n--boundary--\r\n"
+      assertEquals(413, postMultipart(multibyteTooLong).first)
+    } finally {
+      server.stop(100, 1000)
+    }
+  }
 }

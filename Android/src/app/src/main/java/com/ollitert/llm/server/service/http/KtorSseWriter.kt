@@ -21,6 +21,12 @@ import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.Writer
 
@@ -34,6 +40,7 @@ import java.io.Writer
  */
 class KtorSseWriterImpl(
   private val writer: Writer,
+  private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : SseWriter {
   @Volatile
   override var isCancelled: Boolean = false
@@ -51,23 +58,27 @@ class KtorSseWriterImpl(
     disconnectAction?.invoke()
   }
 
-  // Serializes SSE frame writes. The streaming heartbeat coroutine can emit ping
-  // events concurrently with token deltas from the consume loop — without this
-  // lock two coroutines could interleave partial frames on the shared Writer.
-  private val writeLock = Any()
+  // Serializes SSE frame writes without blocking the caller coroutine's thread.
+  // The streaming heartbeat coroutine can emit ping events concurrently with token
+  // deltas from the consume loop — without this mutex two coroutines could
+  // interleave partial frames on the shared Writer.
+  private val writeMutex = Mutex()
 
   override suspend fun emit(text: String) {
-    try {
-      synchronized(writeLock) {
-        writer.write(text)
-        writer.flush()
+    writeMutex.withLock {
+      withContext(ioDispatcher) {
+        try {
+          writer.write(text)
+          writer.flush()
+        } catch (e: IOException) {
+          Log.d(TAG, "SSE write failed (client disconnect): ${e.javaClass.simpleName}")
+          clientDisconnected()
+        } catch (e: Exception) {
+          if (e is CancellationException) throw e
+          Log.w(TAG, "SSE write failed (unexpected): ${e.javaClass.simpleName}: ${e.message}")
+          clientDisconnected()
+        }
       }
-    } catch (e: IOException) {
-      Log.d(TAG, "SSE write failed (client disconnect): ${e.javaClass.simpleName}")
-      clientDisconnected()
-    } catch (e: Exception) {
-      Log.w(TAG, "SSE write failed (unexpected): ${e.javaClass.simpleName}: ${e.message}")
-      clientDisconnected()
     }
   }
 

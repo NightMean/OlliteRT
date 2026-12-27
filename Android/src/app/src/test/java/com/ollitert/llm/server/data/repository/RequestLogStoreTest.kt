@@ -641,4 +641,53 @@ class RequestLogStoreTest {
     RequestLogStore.trimToPercentage(50)
     assertTrue(RequestLogStore.entries.value.isEmpty())
   }
+
+  // ── Terminal state & clear cleanup for pendingPartialText and earlyStops ──
+
+  @Test
+  fun terminalUpdateClearsMatchingPendingPartialTextOnly() {
+    RequestLogStore.add(entry("active", isPending = true))
+    RequestLogStore.add(entry("other", isPending = true))
+    RequestLogStore.updatePartialText("active", "partial tokens")
+
+    // Completing a different entry must not clear "active"'s partial text.
+    RequestLogStore.update("other") { it.copy(isPending = false) }
+    assertEquals("active" to "partial tokens", RequestLogStore.pendingPartialText.value)
+
+    // Completing the matching entry clears pendingPartialText.
+    RequestLogStore.update("active") { it.copy(isPending = false) }
+    assertEquals("" to null, RequestLogStore.pendingPartialText.value)
+  }
+
+  @Test
+  fun clearAndCancelAllPendingClearPendingPartialText() {
+    RequestLogStore.add(entry("s1", isPending = true))
+    RequestLogStore.updatePartialText("s1", "streaming...")
+    RequestLogStore.cancelAllPending(CancelSource.SERVER)
+    assertEquals("" to null, RequestLogStore.pendingPartialText.value)
+
+    RequestLogStore.add(entry("s2", isPending = true))
+    RequestLogStore.updatePartialText("s2", "more streaming...")
+    RequestLogStore.clear()
+    assertEquals("" to null, RequestLogStore.pendingPartialText.value)
+  }
+
+  @Test
+  fun terminalUpdateAndClearRemoveStaleEarlyStops() {
+    val sources = mutableListOf<CancelSource>()
+
+    // Entry receives early stop before registration, then finishes via terminal update.
+    RequestLogStore.add(entry("req-terminal", isPending = true))
+    RequestLogStore.cancelRequest("req-terminal")
+    RequestLogStore.update("req-terminal") { it.copy(isPending = false) }
+    RequestLogStore.registerCancellation("req-terminal") { sources.add(it) }
+
+    // Entry receives early stop before registration, then logs are cleared.
+    RequestLogStore.add(entry("req-cleared", isPending = true))
+    RequestLogStore.cancelRequest("req-cleared")
+    RequestLogStore.clear()
+    RequestLogStore.registerCancellation("req-cleared") { sources.add(it) }
+
+    assertTrue("stale early stops should have been cleaned up, got $sources", sources.isEmpty())
+  }
 }
