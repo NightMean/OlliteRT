@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.data.allowlist
 
 import com.ollitert.llm.server.common.SemVer
+import com.ollitert.llm.server.common.hexagonNpuOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -104,7 +105,11 @@ class BundledAllowlistDecodeTest {
       }
 
       model.socToModelFiles?.forEach { (socKey, socFile) ->
-        assertTrue("SoC key must not be blank for ${model.name}", socKey.isNotBlank())
+        // Phones look up their own chip name, so a key such as "tensor_g5" would hide the file.
+        assertTrue(
+          "SoC key '$socKey' of ${model.name} must be the name of a supported chip in lowercase",
+          socKey == socKey.lowercase() && (Regex("tensor g\\d").matches(socKey) || hexagonNpuOf(socKey) != null),
+        )
         socFile.modelFile?.let { fileName ->
           assertTrue(
             "SoC modelFile '$fileName' for ${model.name}/$socKey must end with .litertlm",

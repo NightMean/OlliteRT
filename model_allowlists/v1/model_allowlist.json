@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "contentVersion": 2,
+  "contentVersion": 3,
   "sourceName": "Official",
   "sourceDescription": "The official OlliteRT model source.",
   "sourceIconUrl": "",
@@ -39,6 +39,42 @@
       "updateInfo": "The updated model leverages Gemma 4's built-in Multi Token Prediction (MTP) for faster decode. Enable or disable MTP using the speculative decoding toggle in inference settings."
     },
     {
+      "name": "Gemma-4-E2B-it-NPU",
+      "parentModelName": "Gemma-4-E2B-it",
+      "modelId": "litert-community/gemma-4-E2B-it-litert-lm",
+      "modelFile": "gemma-4-E2B-it_Qualcomm_QCS8275.litertlm",
+      "description": "Gemma 4 E2B compiled for the NPU of the Snapdragon 8 Gen 3 and of Tensor G5 and G6, with a fixed context length of 4K.",
+      "sizeInBytes": 2722352245,
+      "minDeviceMemoryInGb": 8,
+      "commitHash": "c6a1202a829ddd234650c1adaebfa7215c935c8b",
+      "llmSupportImage": true,
+      "llmSupportAudio": true,
+      "llmSupportThinking": true,
+      "llmSupportTools": true,
+      "minAppVersion": "0.9.8",
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 1.0,
+        "maxContextLength": 4096,
+        "maxTokens": 4096,
+        "accelerators": "npu"
+      },
+      "socToModelFiles": {
+        "sm8650": {
+          "modelFile": "gemma-4-E2B-it_Qualcomm_QCS8275.litertlm"
+        },
+        "tensor g5": {
+          "modelFile": "gemma-4-E2B-it_Google_Tensor_G5.litertlm",
+          "sizeInBytes": 3206299658
+        },
+        "tensor g6": {
+          "modelFile": "gemma-4-E2B-it_Google_Tensor_G6.litertlm",
+          "sizeInBytes": 3453960202
+        }
+      }
+    },
+    {
       "name": "Gemma-4-E4B-it",
       "modelId": "litert-community/gemma-4-E4B-it-litert-lm",
       "modelFile": "gemma-4-E4B-it.litertlm",
@@ -70,6 +106,56 @@
         }
       ],
       "updateInfo": "The updated model leverages Gemma 4's built-in Multi Token Prediction (MTP) for faster decode. Enable or disable MTP using the speculative decoding toggle in inference settings."
+    },
+    {
+      "name": "Gemma-4-E4B-it-NPU",
+      "parentModelName": "Gemma-4-E4B-it",
+      "modelId": "litert-community/gemma-4-E4B-it-litert-lm",
+      "modelFile": "Gemma4-E4B-IT_Tensor_G6.litertlm",
+      "description": "Gemma 4 E4B compiled for the NPU of Tensor G3, G4, G5 and G6, with a fixed context length of 4K.",
+      "sizeInBytes": 3847006836,
+      "minDeviceMemoryInGb": 12,
+      "commitHash": "c042912c1487ca92720fffbad41d3c805ce013f4",
+      "url": "https://huggingface.co/litert-community/Gemma4-E4B-IT-Tensor-NPU/resolve/c042912c1487ca92720fffbad41d3c805ce013f4/Gemma4-E4B-IT_Tensor_G6.litertlm?download=true",
+      "llmSupportImage": true,
+      "llmSupportAudio": true,
+      "llmSupportThinking": true,
+      "llmSupportTools": true,
+      "minAppVersion": "0.9.8",
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 1.0,
+        "maxContextLength": 4096,
+        "maxTokens": 4096,
+        "accelerators": "npu"
+      },
+      "socToModelFiles": {
+        "tensor g3": {
+          "modelFile": "Gemma4-E4B-IT_Tensor_G3.litertlm",
+          "url": "https://huggingface.co/litert-community/Gemma4-E4B-IT-Tensor-NPU/resolve/c042912c1487ca92720fffbad41d3c805ce013f4/Gemma4-E4B-IT_Tensor_G3.litertlm?download=true",
+          "commitHash": "c042912c1487ca92720fffbad41d3c805ce013f4",
+          "sizeInBytes": 3820415604
+        },
+        "tensor g4": {
+          "modelFile": "Gemma4-E4B-IT_Tensor_G4.litertlm",
+          "url": "https://huggingface.co/litert-community/Gemma4-E4B-IT-Tensor-NPU/resolve/c042912c1487ca92720fffbad41d3c805ce013f4/Gemma4-E4B-IT_Tensor_G4.litertlm?download=true",
+          "commitHash": "c042912c1487ca92720fffbad41d3c805ce013f4",
+          "sizeInBytes": 3820415604
+        },
+        "tensor g5": {
+          "modelFile": "Gemma4-E4B-IT_Tensor_G5.litertlm",
+          "url": "https://huggingface.co/litert-community/Gemma4-E4B-IT-Tensor-NPU/resolve/c042912c1487ca92720fffbad41d3c805ce013f4/Gemma4-E4B-IT_Tensor_G5.litertlm?download=true",
+          "commitHash": "c042912c1487ca92720fffbad41d3c805ce013f4",
+          "sizeInBytes": 3806980724
+        },
+        "tensor g6": {
+          "modelFile": "Gemma4-E4B-IT_Tensor_G6.litertlm",
+          "url": "https://huggingface.co/litert-community/Gemma4-E4B-IT-Tensor-NPU/resolve/c042912c1487ca92720fffbad41d3c805ce013f4/Gemma4-E4B-IT_Tensor_G6.litertlm?download=true",
+          "commitHash": "c042912c1487ca92720fffbad41d3c805ce013f4",
+          "sizeInBytes": 3847006836
+        }
+      }
     },
     {
       "name": "Gemma-3n-E2B-it",
@@ -124,6 +210,72 @@
         "temperature": 1.0,
         "maxTokens": 1024,
         "accelerators": "gpu,cpu"
+      }
+    },
+    {
+      "name": "Gemma3-1B-IT-NPU",
+      "parentModelName": "Gemma3-1B-IT",
+      "modelId": "litert-community/Gemma3-1B-IT",
+      "modelFile": "Gemma3-1B-IT_q4_ekv1280_sm8650.litertlm",
+      "description": "Gemma 3 1B compiled for the NPU of some Snapdragon and Tensor chips, with a fixed context length.",
+      "sizeInBytes": 690094080,
+      "minDeviceMemoryInGb": 6,
+      "commitHash": "a9bd85643f05cdb1e5cd5af7ba4e74b0e8210ca0",
+      "minAppVersion": "0.9.8",
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 1.0,
+        "maxContextLength": 1280,
+        "maxTokens": 1280,
+        "accelerators": "npu"
+      },
+      "socToModelFiles": {
+        "sm8550": {
+          "modelFile": "Gemma3-1B-IT_q4_ekv1280_sm8550.litertlm",
+          "sizeInBytes": 690143232
+        },
+        "sm8650": {
+          "modelFile": "Gemma3-1B-IT_q4_ekv1280_sm8650.litertlm",
+          "sizeInBytes": 690094080
+        },
+        "sm8750": {
+          "modelFile": "Gemma3-1B-IT_q4_ekv1280_sm8750.litertlm",
+          "sizeInBytes": 689291264
+        },
+        "sm8845": {
+          "modelFile": "Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm",
+          "sizeInBytes": 693747712
+        },
+        "sm8850": {
+          "modelFile": "Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm",
+          "sizeInBytes": 693747712
+        },
+        "tensor g3": {
+          "modelFile": "Gemma3-1B-IT_w4a16_int8kv_aot_ekv4096_G3.litertlm",
+          "url": "https://huggingface.co/litert-community/Gemma3-1B-IT-Tensor-NPU/resolve/18ac343ded21d819579563dd4a71b143ef681294/Gemma3-1B-IT_w4a16_int8kv_aot_ekv4096_G3.litertlm?download=true",
+          "commitHash": "18ac343ded21d819579563dd4a71b143ef681294",
+          "sizeInBytes": 755596688,
+          "maxContextLength": 4096
+        },
+        "tensor g4": {
+          "modelFile": "Gemma3-1B-IT_w4a16_int8kv_aot_ekv4096_G4.litertlm",
+          "url": "https://huggingface.co/litert-community/Gemma3-1B-IT-Tensor-NPU/resolve/18ac343ded21d819579563dd4a71b143ef681294/Gemma3-1B-IT_w4a16_int8kv_aot_ekv4096_G4.litertlm?download=true",
+          "commitHash": "18ac343ded21d819579563dd4a71b143ef681294",
+          "sizeInBytes": 755596688,
+          "maxContextLength": 4096
+        },
+        "tensor g5": {
+          "modelFile": "Gemma3-1B-IT_q8_ekv1280_Google_Tensor_G5.litertlm",
+          "sizeInBytes": 2018723808
+        },
+        "tensor g6": {
+          "modelFile": "Gemma3-1B-IT_w4a16_int8kv_aot_ekv4096_G6.litertlm",
+          "url": "https://huggingface.co/litert-community/Gemma3-1B-IT-Tensor-NPU/resolve/18ac343ded21d819579563dd4a71b143ef681294/Gemma3-1B-IT_w4a16_int8kv_aot_ekv4096_G6.litertlm?download=true",
+          "commitHash": "18ac343ded21d819579563dd4a71b143ef681294",
+          "sizeInBytes": 1062256016,
+          "maxContextLength": 4096
+        }
       }
     },
     {

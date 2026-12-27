@@ -90,8 +90,8 @@ Use `parentModelName` to list another version of a model, such as one compiled f
 
 - Give the variant its own `name`. The API uses it as the model name.
 - Give the variant its own `modelFile` name. The app stores the settings of a model by its file name.
-- Use the same `modelId` for the parent and the variant. App versions without variant support keep only the first entry of a `modelId`, so put the parent first.
-- Set `accelerators` to `npu` and list one file per chip in `socToModelFiles` for an NPU variant. The app offers the file for the device's chip. The other chips are listed under **Show unsupported variants**, but only when the device has more than one version to choose from.
+- Use the same `modelId` for the parent and the variant. App versions without variant support keep only the first entry of a `modelId`, so put the parent first. If a file is in another repository, set its `url`, and set `commitHash` to the revision in that repository.
+- Set `accelerators` to `npu` and list one file per chip in `socToModelFiles` for an NPU variant. The app offers the file for the device's chip. The key must be the exact chip name in lowercase, such as `sm8650`, also when the file was compiled for another chip of the same NPU generation. The other chips are listed under **Show unsupported variants**, but only when the device has more than one version to choose from.
 - Set `maxContextLength` to the context size that the NPU file was compiled for. The app shows it as set by the model, and users cannot change it. If the files for some chips have another size, set `maxContextLength` for those chips in `socToModelFiles`.
 - The app ignores a variant if another source already provides its parent. A variant whose parent is not in the list is shown as a separate model.
 

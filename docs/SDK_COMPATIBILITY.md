@@ -13,7 +13,7 @@ OlliteRT bundles Google's [LiteRT LM](https://github.com/google-ai-edge/LiteRT-L
 
 ## Google Tensor NPU Runtime
 
-The app includes Google's NPU runtime for Tensor chips (Pixel). To use it, import a `.litertlm` model that was compiled for the exact chip, such as Tensor G5. The app detects such files during import and selects the NPU, which Pixel devices show as **TPU**. For the settings of these models, see [Model Variants](MODELS.md#model-variants).
+The app includes Google's NPU runtime for Tensor chips (Pixel). Some models in the official list have a version for Tensor G3, G4, G5, or G6. You can also import a `.litertlm` model that was compiled for the exact chip. The app detects such files during import and selects the NPU, which Pixel devices show as **TPU**. For the settings of these models, see [Model Variants](MODELS.md#model-variants).
 
 - **Temperature**, **Top-K**, and **Top-P** are disabled, and a `seed` in API requests has no effect.
 - The context size is fixed when the model is compiled. The app reads it from the file and locks **Max Tokens** to it. If the file does not show its size, enter the size from the model card.
