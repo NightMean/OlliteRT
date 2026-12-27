@@ -163,7 +163,8 @@ internal class ConversationDispatchSession(
       incrementalUserText = preparedIncrementalUserText,
       conversationCacheGeneration = preparedCacheGeneration,
       onNativeToolCalls = if (schemaInjectionProviders.isNotEmpty()) { calls ->
-        capturedNativeToolCalls.set(calls)
+        // The runtime sends each call of one answer in its own message.
+        capturedNativeToolCalls.updateAndGet { it.orEmpty() + calls }
       } else null,
       responseFormatSchema = responseFormatSchema,
       thinkingConfig = sdkThinkingConfig,

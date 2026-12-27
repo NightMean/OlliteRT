@@ -18,10 +18,16 @@ package com.ollitert.llm.server.service.inference
 
 import android.content.Context
 import com.google.ai.edge.litertlm.ThinkingConfig
+import com.google.ai.edge.litertlm.ToolCall
+import com.google.ai.edge.litertlm.ToolProvider
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.prefs.ConfigKeys
+import com.ollitert.llm.server.runtime.ServerLlmModelHelper
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -36,6 +42,7 @@ class ConversationDispatchSessionTest {
     model: Model,
     enableThinkingOverride: Boolean? = null,
     thinkingBudgetTokens: Int? = null,
+    schemaInjectionProviders: List<ToolProvider> = emptyList(),
   ): ConversationDispatchSession = ConversationDispatchSession(
     context = context,
     debugLogTag = "TestTag",
@@ -53,7 +60,7 @@ class ConversationDispatchSessionTest {
     incrementalUserText = null,
     conversationCacheGeneration = null,
     prepareConversation = null,
-    schemaInjectionProviders = emptyList(),
+    schemaInjectionProviders = schemaInjectionProviders,
     schemaInjectionMessages = emptyList(),
     reinitIfNeeded = { null },
     logId = null,
@@ -70,6 +77,35 @@ class ConversationDispatchSessionTest {
     val cfg = mutableMapOf<String, Any>(ConfigKeys.ENABLE_THINKING.id to enabledInConfig)
     if (budgetInConfig != null) cfg[ConfigKeys.THINKING_BUDGET.id] = budgetInConfig
     configValues = cfg
+  }
+
+  @Test
+  fun toolCallsFromSeparateMessagesAreAllKept() {
+    val rome = ToolCall(name = "get_weather", arguments = mapOf("city" to "Rome"))
+    val madrid = ToolCall(name = "get_weather", arguments = mapOf("city" to "Madrid"))
+    mockkObject(ServerLlmModelHelper)
+    try {
+      every {
+        ServerLlmModelHelper.runInference(
+          context = any(), model = any(), input = any(), resultListener = any(), cleanUpListener = any(),
+          onError = any(), images = any(), audioClips = any(), coroutineScope = any(), extraContext = any(),
+          onNativeToolCalls = any(), incrementalUserText = any(), conversationCacheGeneration = any(),
+          responseFormatSchema = any(), thinkingConfig = any(), repetitionPenaltyConfig = any(), maxOutputToken = any(),
+        )
+      } answers {
+        @Suppress("UNCHECKED_CAST")
+        val onNativeToolCalls = args[10] as (List<ToolCall>) -> Unit
+        onNativeToolCalls(listOf(rome))
+        onNativeToolCalls(listOf(madrid))
+      }
+      val session = sessionFor(Model(name = "tool-model"), schemaInjectionProviders = listOf(mockk()))
+
+      session.runInference("input", onPartial = { _, _, _ -> }, onError = {})
+
+      assertEquals(listOf(rome, madrid), session.capturedNativeToolCalls.get())
+    } finally {
+      unmockkObject(ServerLlmModelHelper)
+    }
   }
 
   @Test
