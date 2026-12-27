@@ -35,6 +35,8 @@ import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
+import com.ollitert.llm.server.data.model.llmSupportAudio
+import com.ollitert.llm.server.data.model.llmSupportImage
 import com.ollitert.llm.server.data.model.maxContextTokens
 import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.inference.LlmRunResult
@@ -60,6 +62,22 @@ internal fun validateBestOfParam(bestOf: Int?): Pair<String, String>? {
 internal fun validateMaxTokensParam(paramName: String, value: Int?): Pair<String, String>? {
   if (value != null && value <= 0) return paramName to "Invalid value for $paramName: must be >= 1."
   return null
+}
+
+/**
+ * Error message if the current turn has media that [model] cannot read, null if it has none.
+ * Clients send the complete history with each request, so an error for older media would end the
+ * conversation after a change to a text-only model.
+ */
+internal fun unsupportedMediaError(model: Model, messages: List<ChatMessage>): String? {
+  // Some clients end with the start of the answer. The question before it is still the current turn.
+  val currentTurn = messages.dropLastWhile { it.role == "assistant" }.takeLastWhile { it.role != "assistant" }
+  fun has(type: String) = currentTurn.any { message -> message.content.parts.any { it.type == type } }
+  return when {
+    !model.llmSupportImage && has("image_url") -> "Model '${model.name}' does not support image input."
+    !model.llmSupportAudio && has("input_audio") -> "Model '${model.name}' does not support audio input."
+    else -> null
+  }
 }
 
 internal fun handleBlockingInferenceError(

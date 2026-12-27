@@ -83,7 +83,7 @@ In every example below the literal string `your-token` is purely a placeholder �
 See the [Security Guide](../SECURITY.md) for details on network exposure and credential storage.
 
 > [!TIP]
-> Each inference endpoint accepts its own parameter set — see the tables below (for example, `/v1/completions` does not accept `top_k`, `/v1/responses` uses `max_output_tokens`, and `/generate` accepts only `prompt`). NPU models ignore `temperature`, `top_p`, `top_k`, and `seed`. Passing `max_tokens <= 0` (or `max_completion_tokens <= 0` / `max_output_tokens <= 0`), or sending images or audio to a model that does not support vision or audio, returns HTTP `400`.
+> Each inference endpoint accepts its own parameter set — see the tables below (for example, `/v1/completions` does not accept `top_k`, `/v1/responses` uses `max_output_tokens`, and `/generate` accepts only `prompt`). NPU models ignore `temperature`, `top_p`, `top_k`, and `seed`. Passing `max_tokens <= 0` (or `max_completion_tokens <= 0` / `max_output_tokens <= 0`), or sending new images or audio to a model that does not support vision or audio, returns HTTP `400`.
 
 ## Chat Completions — `POST /v1/chat/completions`
 
@@ -143,7 +143,7 @@ For vision and audio input, use content parts:
 }
 ```
 
-Supported audio formats: `wav`, `mp3`, `ogg`, `flac`. Audio must be mono — stereo is automatically downmixed. Sending images or audio to a model that does not support vision or audio returns HTTP `400`.
+Supported audio formats: `wav`, `mp3`, `ogg`, `flac`. Audio must be mono — stereo is automatically downmixed. Sending images or audio to a model that does not support vision or audio returns HTTP `400`. This applies only to the current turn: the model ignores such media in earlier turns, so a chat can continue after a change to a text-only model.
 
 > [!TIP]
 > For dedicated audio transcription, use the [`/v1/audio/transcriptions`](#audio-transcriptions--post-v1audiotranscriptions) endpoint instead.
@@ -254,7 +254,7 @@ Alternative API format. Each request must contain the complete conversation, bec
 | Parameter | Type | Required | Description |
 |:----------|:-----|:--------:|:------------|
 | `model` | string | No | Model name (optional — defaults to the active model if omitted) |
-| `input` | string or array | Yes | Input text, or an array of messages, `function_call`, and `function_call_output` items. Message content can contain `input_text` and `input_image` parts (images require a vision-capable model; otherwise HTTP `400`). `messages` is accepted as another name |
+| `input` | string or array | Yes | Input text, or an array of messages, `function_call`, and `function_call_output` items. Message content can contain `input_text` and `input_image` parts (a new image requires a vision-capable model; otherwise HTTP `400`). `messages` is accepted as another name |
 | `instructions` | string | No | System instruction |
 | `stream` | boolean | No | Enable SSE streaming |
 | `tools` | array | No | Tool definitions |
@@ -336,7 +336,7 @@ Anthropic-compatible Messages API. Lets Claude Code and the official Anthropic S
 | `tool_choice` | object | No | `{type:"auto"}`, `{type:"any"}`, `{type:"none"}`, or `{type:"tool", name:"..."}` |
 | `thinking` | object | No | `{type:"enabled", budget_tokens?: integer}` / `{type:"disabled"}` — per-request override of the model's persisted thinking setting and optional reasoning token budget (only applied when the model supports thinking) |
 
-The following Anthropic features are accepted on the wire but silently dropped because LiteRT-LM has no equivalent: `metadata`, `service_tier`, `cache_control`, `parallel_tool_calls`, echoed `thinking` blocks. URL-sourced images, images sent to a model without vision capability, document blocks, and `computer_*` / `text_editor_*` / `bash_*` tool types return HTTP 400.
+The following Anthropic features are accepted on the wire but silently dropped because LiteRT-LM has no equivalent: `metadata`, `service_tier`, `cache_control`, `parallel_tool_calls`, echoed `thinking` blocks. URL-sourced images, new images sent to a model without vision capability, document blocks, and `computer_*` / `text_editor_*` / `bash_*` tool types return HTTP 400.
 
 ### Response (non-streaming)
 
@@ -714,7 +714,7 @@ Returns server identity, version, status, update availability, and the full list
 
 | Status | When |
 |:-------|:-----|
-| `400` | Malformed request, missing required fields, invalid parameter values (such as `max_tokens <= 0` or `n != 1`), media sent to a model without vision/audio capability, an image or audio part that cannot be read (image links are not supported), or a prompt that is longer than the context of the model |
+| `400` | Malformed request, missing required fields, invalid parameter values (such as `max_tokens <= 0` or `n != 1`), new media sent to a model without vision/audio capability, an image or audio part that cannot be read (image links are not supported), or a prompt that is longer than the context of the model |
 | `401` | Missing or invalid bearer token or `x-api-key` |
 | `403` | Client IP access policy rejected the direct network peer, or an anonymous browser request came from an untrusted origin / invalid Host |
 | `404` | Not Found — model or endpoint doesn't exist (or server control endpoint called while REST API Integration is disabled) |

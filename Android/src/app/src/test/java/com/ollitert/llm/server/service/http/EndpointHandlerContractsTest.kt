@@ -110,6 +110,29 @@ class EndpointHandlerContractsTest {
   }
 
   @Test
+  fun oldMediaDoesNotEndTheConversationOnATextOnlyModel() = runBlocking {
+    stubModelLifecycle(textOnlyModel())
+    val chat = ChatCompletionsHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+    val responses = ResponsesHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+    val image = """{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}"""
+    val audio = """{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}"""
+    val inputImage = """{"type":"input_image","image_url":"data:image/png;base64,AAAA"}"""
+    val answer = """{"role":"assistant","content":"A cat."}"""
+    fun user(part: String) = """{"role":"user","content":[$part]}"""
+    suspend fun chatStatus(messages: String) = chat.handleChatCompletion("""{"messages":[$messages]}""").statusCode
+    suspend fun responsesStatus(input: String) = responses.handleResponses("""{"input":[$input]}""").statusCode
+
+    val question = """{"role":"user","content":"hello"}"""
+    assertEquals(200, chatStatus("${user(image)},$answer,$question"))
+    assertEquals(200, chatStatus("${user(audio)},$answer,$question"))
+    assertEquals(200, responsesStatus("${user(inputImage)},$answer,$question"))
+    // New media is still an error, also when the client starts the answer itself.
+    assertEquals(400, chatStatus("$question,$answer,${user(image)}"))
+    assertEquals(400, chatStatus("${user(image)},$answer"))
+    assertEquals(400, responsesStatus("$question,$answer,${user(inputImage)}"))
+  }
+
+  @Test
   fun chatRejectsNonPositiveMaxTokensAndUnknownToolChoice() = runBlocking {
     stubModelLifecycle(textOnlyModel())
     val handler = ChatCompletionsHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }

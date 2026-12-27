@@ -70,14 +70,7 @@ internal class ResponsesHandler(
       is ModelLifecycle.ModelSelection.Ok -> sel.model
       is ModelLifecycle.ModelSelection.Error -> return sel.toHttpResponse()
     }
-    val requestHasImages = messages.any { msg -> msg.content.parts.any { it.type == "image_url" } }
-    if (requestHasImages && !model.llmSupportImage) {
-      return httpBadRequest("Model '${model.name}' does not support image input.")
-    }
-    val requestHasAudio = messages.any { msg -> msg.content.parts.any { it.type == "input_audio" } }
-    if (requestHasAudio && !model.llmSupportAudio) {
-      return httpBadRequest("Model '${model.name}' does not support audio input.")
-    }
+    unsupportedMediaError(model, messages)?.let { return httpBadRequest(it) }
     // Build prompt with progressive compaction if context window is exceeded
     if (req.messages != null && req.input != null) {
       logEvent("request_warning id=$requestId endpoint=/v1/responses detail=input_ignored_when_messages_present")

@@ -118,19 +118,8 @@ internal class ChatCompletionsHandler(
       is ModelLifecycle.ModelSelection.Ok -> sel.model
       is ModelLifecycle.ModelSelection.Error -> return ChatCompletionExecution(sel.toHttpResponse(), requestId = requestId)
     }
-    val requestHasImages = req.messages.any { msg -> msg.content.parts.any { it.type == "image_url" } }
-    if (requestHasImages && !model.llmSupportImage) {
-      return ChatCompletionExecution(
-        httpBadRequest("Model '${model.name}' does not support image input."),
-        requestId = requestId,
-      )
-    }
-    val requestHasAudio = req.messages.any { msg -> msg.content.parts.any { it.type == "input_audio" } }
-    if (requestHasAudio && !model.llmSupportAudio) {
-      return ChatCompletionExecution(
-        httpBadRequest("Model '${model.name}' does not support audio input."),
-        requestId = requestId,
-      )
+    unsupportedMediaError(model, req.messages)?.let { errMsg ->
+      return ChatCompletionExecution(httpBadRequest(errMsg), requestId = requestId)
     }
     // Build prompt with progressive compaction if context window is exceeded.
     // Two independent toggles: "Truncate History" (drop older messages) and
