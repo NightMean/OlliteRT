@@ -212,10 +212,15 @@ class ModelScopeDownloadConnectionTest {
 
   @Test fun providerDenialsAndNetworkFailuresAreNeverInferredToBeDiskFailures() {
     val site = com.ollitert.llm.server.data.allowlist.ModelScopeSite.CHINA
-    org.junit.Assert.assertFalse(mayBeDiskWriteFailure(ModelScopeDownloadAccessException(site)))
-    org.junit.Assert.assertFalse(mayBeDiskWriteFailure(ModelScopeRateLimitException()))
-    org.junit.Assert.assertFalse(mayBeDiskWriteFailure(java.net.ProtocolException("unexpected end of stream")))
-    org.junit.Assert.assertFalse(mayBeDiskWriteFailure(javax.net.ssl.SSLException("Connection reset by peer")))
-    org.junit.Assert.assertTrue(mayBeDiskWriteFailure(IOException("write failed")))
+    // All system error numbers are 0 in a JVM test, so another number cannot be tested here.
+    val noSpace = android.system.ErrnoException("write", android.system.OsConstants.ENOSPC)
+    org.junit.Assert.assertFalse(isStorageFull(ModelScopeDownloadAccessException(site)))
+    org.junit.Assert.assertFalse(isStorageFull(ModelScopeRateLimitException()))
+    org.junit.Assert.assertFalse(isStorageFull(java.net.ProtocolException("unexpected end of stream")))
+    org.junit.Assert.assertFalse(isStorageFull(javax.net.ssl.SSLException("Connection reset by peer")))
+    org.junit.Assert.assertFalse(isStorageFull(java.io.EOFException()))
+    org.junit.Assert.assertFalse(isStorageFull(IOException("unexpected end of stream")))
+    org.junit.Assert.assertFalse(isStorageFull(DownloadFinalizationException("not renamed", noSpace)))
+    org.junit.Assert.assertTrue(isStorageFull(IOException("write failed", noSpace)))
   }
 }

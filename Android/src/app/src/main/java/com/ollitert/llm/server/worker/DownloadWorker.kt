@@ -22,9 +22,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.ServiceInfo
-import android.os.Environment
-import android.os.StatFs
 import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
@@ -72,7 +72,6 @@ import com.ollitert.llm.server.data.storage.KEY_MODEL_EXTRA_FILE_BYTES
 import com.ollitert.llm.server.data.storage.KEY_MODEL_UNZIPPED_DIR
 import com.ollitert.llm.server.data.storage.KEY_MODEL_URL
 import com.ollitert.llm.server.data.storage.ModelDownloadLocks
-import com.ollitert.llm.server.data.prefs.MIN_STORAGE_FOR_MODEL_INIT_BYTES
 import com.ollitert.llm.server.data.storage.TMP_EXTRACT_EXT
 import com.ollitert.llm.server.data.storage.TMP_FILE_EXT
 import dagger.assisted.Assisted
@@ -88,12 +87,10 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.ProtocolException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
-import javax.net.ssl.SSLException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 
@@ -246,14 +243,16 @@ private class HttpErrorException(
 private const val FOREGROUND_NOTIFICATION_CHANNEL_ID = "model_download_channel_foreground"
 private var channelCreated = false
 
-internal fun mayBeDiskWriteFailure(error: IOException): Boolean =
-  error !is DownloadFinalizationException && error !is InvalidArtifactException &&
-    error !is UnsafeDownloadPathException &&
-    error !is ModelScopeDownloadAccessException && error !is ModelScopeRateLimitException &&
-    error !is HttpErrorException && error !is SocketException &&
-    error !is SocketTimeoutException && error !is UnknownHostException &&
-    // A connection that ends early.
-    error !is ProtocolException && error !is SSLException
+/**
+ * Android gives a failed file write the system error as its cause. Little free space alone does
+ * not show this: a broken connection can occur on an almost full phone too.
+ */
+internal fun isStorageFull(error: IOException): Boolean =
+  // A complete file that could not get its final name stays for the next try.
+  error !is DownloadFinalizationException &&
+    generateSequence<Throwable>(error) { it.cause }.any { cause ->
+      cause is ErrnoException && (cause.errno == OsConstants.ENOSPC || cause.errno == OsConstants.EDQUOT)
+    }
 
 @HiltWorker
 class DownloadWorker @AssistedInject internal constructor(
@@ -586,23 +585,11 @@ class DownloadWorker @AssistedInject internal constructor(
         } catch (e: IOException) {
           logDownloadFailure("Download I/O failed", e)
 
-          // Detect disk-full failures: if available space is critically low after
-          // the error, the partial .tmp files are actively harmful — they consume
-          // the little space left and can't be resumed meaningfully. Delete them
-          // to give the user their storage back. For network errors (where space
-          // is still available), keep .tmp files so downloads can resume.
-          val isDiskFull =
-            if (!mayBeDiskWriteFailure(e)) {
-              false
-            } else {
-              try {
-                val stat = StatFs(Environment.getDataDirectory().path)
-                // Less than 500 MB left → almost certainly a disk-full write failure
-                stat.availableBytes < MIN_STORAGE_FOR_MODEL_INIT_BYTES
-              } catch (_: Exception) {
-                false
-              }
-            }
+          // When the storage is full, the partial .tmp files are actively harmful — they
+          // consume the space and can't be resumed meaningfully. Delete them to give the
+          // user their storage back. After all other errors, keep them so that the
+          // download can resume.
+          val isDiskFull = isStorageFull(e)
 
           if (isDiskFull) {
             var freedBytes = 0L
