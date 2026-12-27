@@ -39,4 +39,26 @@ class BenchmarkPersistenceWriterTest {
 
     assertEquals(listOf("add", "delete"), completed)
   }
+
+  @Test
+  fun failingOperationInvokesOnFailureAndContinuesQueue() = runTest {
+    val repository = FakeProtoDataStoreRepository()
+    val failures = mutableListOf<Pair<String, String?>>()
+    val completed = mutableListOf<String>()
+    val writer = BenchmarkPersistenceWriter(repository, backgroundScope) { op, error ->
+      failures += op to error.message
+    }
+
+    writer.enqueue("failing-add") {
+      throw IllegalStateException("disk full")
+    }
+    writer.enqueue("subsequent-delete") {
+      completed += "subsequent-delete"
+    }
+
+    writer.awaitIdle()
+
+    assertEquals(listOf("failing-add" to "disk full"), failures)
+    assertEquals(listOf("subsequent-delete"), completed)
+  }
 }

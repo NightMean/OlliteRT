@@ -43,26 +43,43 @@ internal fun getBenchmarkResultCsv(llmResult: LlmBenchmarkResult, aggregation: A
       )
       .joinToString(",")
 
+  // 1-run benchmarks have no steady-state init sample; emit a blank cell instead of 0.0.
+  val steadyInitTime: Any =
+    if (stats.nonFirstInitTimeMs.valueCount > 0) {
+      getAggregationValue(stats.nonFirstInitTimeMs, aggregation)
+    } else {
+      ""
+    }
+
   val data =
     listOf(
         basicInfo.startMs,
         basicInfo.endMs,
-        basicInfo.modelName,
-        basicInfo.accelerator,
+        csvEscape(basicInfo.modelName),
+        csvEscape(basicInfo.accelerator),
         basicInfo.speculativeDecoding,
         basicInfo.prefillTokens,
         basicInfo.decodeTokens,
         basicInfo.numberOfRuns,
-        basicInfo.appVersion,
+        csvEscape(basicInfo.appVersion),
         getAggregationValue(stats.prefillSpeed, aggregation),
         getAggregationValue(stats.decodeSpeed, aggregation),
         getAggregationValue(stats.timeToFirstToken, aggregation),
         stats.firstInitTimeMs,
-        getAggregationValue(stats.nonFirstInitTimeMs, aggregation),
+        steadyInitTime,
       )
       .joinToString(",")
 
   return "$header\n$data"
+}
+
+/** Escapes a CSV cell according to RFC 4180 when it contains commas, quotes, or line breaks. */
+internal fun csvEscape(value: String): String {
+  return if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+    "\"${value.replace("\"", "\"\"")}\""
+  } else {
+    value
+  }
 }
 
 internal fun getAggregationValue(valueSeries: ValueSeries, aggregation: Aggregation): Double {

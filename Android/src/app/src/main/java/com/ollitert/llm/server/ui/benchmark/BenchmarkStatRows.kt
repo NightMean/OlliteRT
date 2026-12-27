@@ -87,7 +87,7 @@ internal fun StatRow(
           contentAlignment = Alignment.CenterStart,
           transitionSpec = { fadeIn() togetherWith fadeOut() },
         ) { curBaselineValue ->
-          if (curBaselineValue != null && rawValue != null) {
+          if (curBaselineValue != null && rawValue != null && abs(curBaselineValue) > 1e-6) {
             val doubleValue = rawValue
             val pct = (doubleValue - curBaselineValue) / curBaselineValue * 100
             val strPct = String.format(Locale.US, "%.1f", abs(pct))

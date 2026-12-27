@@ -18,7 +18,11 @@ package com.ollitert.llm.server.ui.benchmark
 
 import android.content.Context
 import android.util.Log
+import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.FakeProtoDataStoreRepository
+import com.ollitert.llm.server.data.repository.ServerStateRepository
 import com.ollitert.llm.server.proto.BenchmarkResult
 import com.ollitert.llm.server.proto.LlmBenchmarkBasicInfo
 import com.ollitert.llm.server.proto.LlmBenchmarkResult
@@ -26,15 +30,17 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -66,17 +72,31 @@ class BenchmarkViewModelTest {
     unmockkStatic(Log::class)
   }
 
-  private fun createVm() {
+  private fun createVm(
+    serverStatus: ServerStatus = ServerStatus.STOPPED,
+    runLock: BenchmarkRunLock = BenchmarkRunLock(),
+    cacheDir: File? = null,
+  ) {
+    val appContext = mockk<Context>(relaxed = true)
+    every { appContext.getString(R.string.benchmark_busy) } returns "Benchmark already running"
+    every { appContext.getString(R.string.benchmark_error_cache) } returns "Cannot create benchmark cache"
+    if (cacheDir != null) every { appContext.cacheDir } returns cacheDir
+    val serverStateRepo = mockk<ServerStateRepository>(relaxed = true)
+    every { serverStateRepo.status } returns MutableStateFlow(serverStatus)
     vm = BenchmarkViewModel(
-      appContext = mockk<Context>(relaxed = true),
+      appContext = appContext,
       protoDataStoreRepository = fakeRepo,
+      serverStateRepository = serverStateRepo,
+      runLock = runLock,
       ioDispatcher = testDispatcher,
     )
   }
 
-  private fun createVmWithResults(vararg modelNames: String) {
+  private fun TestScope.createVmWithResults(vararg modelNames: String) {
+    fakeRepo.storedResults.clear()
+    fakeRepo.storedResults.addAll(modelNames.map { makeResult(it) })
     createVm()
-    vm.setBenchmarkResults(modelNames.map { makeResult(it) })
+    advanceUntilIdle()
   }
 
   // --- Init ---
@@ -281,62 +301,132 @@ class BenchmarkViewModelTest {
   // --- UI State ---
 
   @Test
-  fun setRunningUpdatesState() = runTest(testDispatcher) {
+  fun setShowResultsViewerUpdatesState() = runTest(testDispatcher) {
     createVm()
     advanceUntilIdle()
 
-    vm.setRunning(true)
-    assertTrue(vm.uiState.value.running)
+    vm.setShowResultsViewer(true)
+    assertTrue(vm.uiState.value.showResultsViewer)
 
-    vm.setRunning(false)
+    vm.setShowResultsViewer(false)
+    assertFalse(vm.uiState.value.showResultsViewer)
+  }
+
+  @Test
+  fun runBenchmarkWhenServerRunningSetsConflictWarning() = runTest(testDispatcher) {
+    createVm(serverStatus = ServerStatus.RUNNING)
+    advanceUntilIdle()
+
+    vm.runBenchmark(
+      model = Model(name = "test-model"),
+      accelerator = "CPU",
+      prefillTokens = 64,
+      decodeTokens = 64,
+      runCount = 2,
+    )
+
+    assertTrue(vm.uiState.value.serverConflictWarning)
     assertFalse(vm.uiState.value.running)
   }
 
   @Test
-  fun runProgressUpdates() = runTest(testDispatcher) {
-    createVm()
+  fun runBenchmarkWhenServerLoadingSetsConflictWarning() = runTest(testDispatcher) {
+    createVm(serverStatus = ServerStatus.LOADING)
     advanceUntilIdle()
 
-    vm.setTotalRunCount(5)
-    vm.setRunProgress(3)
-    assertEquals(5, vm.uiState.value.totalRunCount)
-    assertEquals(3, vm.uiState.value.completedRunCount)
+    vm.runBenchmark(
+      model = Model(name = "test-model"),
+      accelerator = "CPU",
+      prefillTokens = 64,
+      decodeTokens = 64,
+      runCount = 2,
+    )
+
+    assertTrue(vm.uiState.value.serverConflictWarning)
+    assertFalse(vm.uiState.value.running)
+  }
+
+  @Test
+  fun runBenchmarkReportsBusyWhenSharedLockHeldByAnotherRun() = runTest(testDispatcher) {
+    val sharedLock = BenchmarkRunLock()
+    assertTrue(sharedLock.mutex.tryLock())
+    try {
+      createVm(serverStatus = ServerStatus.STOPPED, runLock = sharedLock)
+      advanceUntilIdle()
+
+      vm.runBenchmark(
+        model = Model(name = "test-model"),
+        accelerator = "CPU",
+        prefillTokens = 64,
+        decodeTokens = 64,
+        runCount = 2,
+      )
+
+      assertFalse(vm.uiState.value.running)
+      assertEquals("Benchmark already running", vm.uiState.value.errorMessage)
+
+      vm.dismissError()
+      assertNull(vm.uiState.value.errorMessage)
+    } finally {
+      sharedLock.mutex.unlock()
+    }
+  }
+
+  @Test
+  fun runBenchmarkFailsFastAndUnlocksWhenCacheDirCannotBeCreated() = runTest(testDispatcher) {
+    val sharedLock = BenchmarkRunLock()
+    // Point cacheDir at a regular file so mkdir() inside it fails immediately.
+    val regularFile = File.createTempFile("ollitert-bench-file", ".tmp")
+    try {
+      createVm(serverStatus = ServerStatus.STOPPED, runLock = sharedLock, cacheDir = regularFile)
+      advanceUntilIdle()
+
+      vm.runBenchmark(
+        model = Model(name = "test-model"),
+        accelerator = "CPU",
+        prefillTokens = 64,
+        decodeTokens = 64,
+        runCount = 2,
+      )
+      // Re-entrant call while the first run is queued must be ignored silently.
+      vm.runBenchmark(
+        model = Model(name = "test-model"),
+        accelerator = "CPU",
+        prefillTokens = 64,
+        decodeTokens = 64,
+        runCount = 9,
+      )
+      assertEquals(2, vm.uiState.value.totalRunCount)
+
+      advanceUntilIdle()
+
+      assertFalse(vm.uiState.value.running)
+      assertEquals("Cannot create benchmark cache", vm.uiState.value.errorMessage)
+      assertFalse(sharedLock.mutex.isLocked)
+    } finally {
+      regularFile.delete()
+    }
   }
 
   @Test
   fun dismissServerConflictWarning() = runTest(testDispatcher) {
-    createVm()
+    createVm(serverStatus = ServerStatus.RUNNING)
     advanceUntilIdle()
 
-    // Set warning state first so dismiss has something to clear
-    getInternalUiState().value = vm.uiState.value.copy(serverConflictWarning = true)
+    vm.runBenchmark(
+      model = Model(name = "test-model"),
+      accelerator = "CPU",
+      prefillTokens = 64,
+      decodeTokens = 64,
+      runCount = 1,
+    )
     assertTrue(vm.uiState.value.serverConflictWarning)
 
     vm.dismissServerConflictWarning()
     assertFalse(vm.uiState.value.serverConflictWarning)
   }
 
-  @Test
-  fun dismissErrorClearsMessage() = runTest(testDispatcher) {
-    createVm()
-    advanceUntilIdle()
-
-    // Set error state first so dismiss has something to clear
-    getInternalUiState().value = vm.uiState.value.copy(errorMessage = "Test error")
-    assertEquals("Test error", vm.uiState.value.errorMessage)
-
-    vm.dismissError()
-    assertNull(vm.uiState.value.errorMessage)
-  }
-
   // --- Helpers ---
-
-  @Suppress("UNCHECKED_CAST")
-  private fun getInternalUiState(): MutableStateFlow<BenchmarkUiState> {
-    val field = BenchmarkViewModel::class.java.getDeclaredField("_uiState")
-    field.isAccessible = true
-    return field.get(vm) as MutableStateFlow<BenchmarkUiState>
-  }
 
   private fun makeResult(modelName: String): BenchmarkResult =
     BenchmarkResult.newBuilder()

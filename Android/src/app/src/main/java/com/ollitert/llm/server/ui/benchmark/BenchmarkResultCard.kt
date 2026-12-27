@@ -256,7 +256,7 @@ internal fun BenchmarkResultCard(
             baselineValue = if (isDifferentFromBaseline) baselineStats?.firstInitTimeMs else null,
             lessIsBetter = true,
           )
-          if (llmResult.stats.nonFirstInitTimeMs.valueCount > 1) {
+          if (llmResult.stats.nonFirstInitTimeMs.valueCount > 0) {
             ValueSeriesRow(
               label = stringResource(R.string.benchmark_stat_steady_init_time),
               valueSeries = llmResult.stats.nonFirstInitTimeMs,

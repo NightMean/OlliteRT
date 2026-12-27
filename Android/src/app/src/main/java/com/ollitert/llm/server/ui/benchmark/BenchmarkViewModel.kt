@@ -47,7 +47,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.sync.Mutex
+import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -89,6 +92,12 @@ data class BenchmarkUiState(
   val errorMessage: String? = null,
 )
 
+// Navigation can create a second ViewModel while a native run still owns the cache.
+@Singleton
+class BenchmarkRunLock @Inject constructor() {
+  internal val mutex = Mutex()
+}
+
 @HiltViewModel
 class BenchmarkViewModel
 @Inject
@@ -96,9 +105,10 @@ constructor(
   @param:ApplicationContext private val appContext: Context,
   val protoDataStoreRepository: ProtoDataStoreRepository,
   private val serverStateRepository: ServerStateRepository = DefaultServerStateRepository(),
+  private val runLock: BenchmarkRunLock,
   @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
-  protected val _uiState = MutableStateFlow(BenchmarkUiState())
+  private val _uiState = MutableStateFlow(BenchmarkUiState())
   val uiState = _uiState.asStateFlow()
   private val persistenceWriter = BenchmarkPersistenceWriter(
     repository = protoDataStoreRepository,
@@ -108,13 +118,14 @@ constructor(
     Log.e(TAG, "Benchmark persistence failed: $operation", error)
   }
 
-  init {
-    viewModelScope.launch(ioDispatcher) {
-      val storedResults = protoDataStoreRepository.getAllBenchmarkResults()
-      Log.d(TAG, "Loaded ${storedResults.size} benchmark results")
-      setBenchmarkResults(results = storedResults)
-      collapseAll()
+  private val loadHistory = viewModelScope.launch(ioDispatcher) {
+    val results = protoDataStoreRepository.getAllBenchmarkResults().map { result ->
+      val stored = result.withStableBenchmarkId()
+      BenchmarkResultInfo(
+        id = stored.id, benchmarkResult = stored, basicInfoExpanded = false, statsExpanded = false,
+      )
     }
+    _uiState.update { it.copy(results = results) }
   }
 
   fun dismissServerConflictWarning() {
@@ -139,12 +150,24 @@ constructor(
       _uiState.update { it.copy(serverConflictWarning = true) }
       return
     }
-    viewModelScope.launch(Dispatchers.Default) {
-      setRunning(running = true)
-      setRunProgress(completedRunCount = 0)
-      setTotalRunCount(totalRunCount = runCount)
-      setShowResultsViewer(showResultsViewer = true)
-
+    if (!runLock.mutex.tryLock()) {
+      if (!uiState.value.running) {
+        _uiState.update { it.copy(errorMessage = appContext.getString(R.string.benchmark_busy)) }
+      }
+      return
+    }
+    _uiState.update {
+      it.copy(
+        running = true,
+        completedRunCount = 0,
+        totalRunCount = runCount,
+        showResultsViewer = true,
+        errorMessage = null,
+      )
+    }
+    viewModelScope.launch(ioDispatcher) {
+      // Do not let a late read of the history overwrite a new result.
+      loadHistory.join()
       val parts: List<String> =
         listOf(
           "- model: ${model.name}",
@@ -156,97 +179,96 @@ constructor(
         )
       Log.d(TAG, "Running benchmark: ${parts.joinToString("\n")}")
 
-      // The cache can be as large as the model. A killed app leaves it behind.
-      appContext.cacheDir.listFiles { file -> file.name.startsWith(CACHE_DIR_PREFIX) }?.forEach { it.deleteRecursively() }
       var benchmarkCacheDir: File? = null
       try {
-      val startMs = System.currentTimeMillis()
-      val prefillSpeeds = mutableListOf<Double>()
-      val decodeSpeeds = mutableListOf<Double>()
-      val timesToFirstToken = mutableListOf<Double>()
-      var firstInitTime = 0.0
-      val nonFirstInitTimes = mutableListOf<Double>()
-      // Create a temporary cache dir to run benchmark in.
-      val timestamp = System.currentTimeMillis()
-      val ownCacheDir = File(appContext.cacheDir, "$CACHE_DIR_PREFIX$timestamp")
-      if (ownCacheDir.mkdirs()) {
+        // The cache can be as large as the model. A killed app leaves it behind.
+        appContext.cacheDir.listFiles { file -> file.name.startsWith(CACHE_DIR_PREFIX) }?.forEach(::removeCache)
+        val startMs = System.currentTimeMillis()
+        val prefillSpeeds = mutableListOf<Double>()
+        val decodeSpeeds = mutableListOf<Double>()
+        val timesToFirstToken = mutableListOf<Double>()
+        var firstInitTime = 0.0
+        val nonFirstInitTimes = mutableListOf<Double>()
+        val ownCacheDir = File(appContext.cacheDir, "$CACHE_DIR_PREFIX$startMs")
+        if (!ownCacheDir.mkdir()) {
+          throw IOException(appContext.getString(R.string.benchmark_error_cache))
+        }
         benchmarkCacheDir = ownCacheDir
-      } else {
-        Log.e(TAG, "Failed to create benchmark cache directory: ${ownCacheDir.absolutePath}")
-      }
-      val cacheDirPath = (benchmarkCacheDir ?: appContext.cacheDir).absolutePath
-      Log.d(TAG, "Using benchmark cache dir: $cacheDirPath")
-      val backend: Backend =
-        when (accelerator.lowercase()) {
-          "gpu" -> Backend.GPU()
-          "npu",
-          "tpu" -> Backend.NPU(nativeLibraryDir = appContext.applicationInfo.nativeLibraryDir)
-          else -> Backend.CPU()
-        }
-      val modelPath = model.getPath(context = appContext)
-      CpuWeightCache.storageError(appContext, backend, File(modelPath), File(cacheDirPath), hasMediaParts = false)
-        ?.let { throw IOException(it) }
-      for (i in 0 until runCount) {
-        Log.d(TAG, "Start running #$i...")
-        val benchmarkInfo =
-          LiteRtEngineFactory.withNativeFlagScope(backend) {
-            benchmark(
-              modelPath = modelPath,
-              backend = backend,
-              prefillTokens = prefillTokens,
-              decodeTokens = decodeTokens,
-              cacheDir = cacheDirPath,
-              speculativeDecodingConfig = speculativeDecodingConfig(speculativeDecoding),
-            )
+        val cacheDirPath = ownCacheDir.absolutePath
+        Log.d(TAG, "Using benchmark cache dir: $cacheDirPath")
+        val backend: Backend =
+          when (accelerator.lowercase()) {
+            "gpu" -> Backend.GPU()
+            "npu",
+            "tpu" -> Backend.NPU(nativeLibraryDir = appContext.applicationInfo.nativeLibraryDir)
+            else -> Backend.CPU()
           }
-        Log.d(TAG, "Done #$i")
+        val modelPath = model.getPath(context = appContext)
+        CpuWeightCache.storageError(appContext, backend, File(modelPath), File(cacheDirPath), hasMediaParts = false)
+          ?.let { throw IOException(it) }
+        for (i in 0 until runCount) {
+          ensureActive()
+          Log.d(TAG, "Start running #$i...")
+          val benchmarkInfo =
+            LiteRtEngineFactory.withNativeFlagScope(backend) {
+              benchmark(
+                modelPath = modelPath,
+                backend = backend,
+                prefillTokens = prefillTokens,
+                decodeTokens = decodeTokens,
+                cacheDir = cacheDirPath,
+                speculativeDecodingConfig = speculativeDecodingConfig(speculativeDecoding),
+              )
+            }
+          ensureActive()
+          Log.d(TAG, "Done #$i")
 
-        val initTimeMs = benchmarkInfo.initTimeInSecond * 1000.0
-        if (i == 0) {
-          firstInitTime = initTimeMs
-        } else {
-          nonFirstInitTimes.add(initTimeMs)
+          val initTimeMs = benchmarkInfo.initTimeInSecond * 1000.0
+          if (i == 0) {
+            firstInitTime = initTimeMs
+          } else {
+            nonFirstInitTimes.add(initTimeMs)
+          }
+          prefillSpeeds.add(benchmarkInfo.lastPrefillTokensPerSecond)
+          decodeSpeeds.add(benchmarkInfo.lastDecodeTokensPerSecond)
+          timesToFirstToken.add(benchmarkInfo.timeToFirstTokenInSecond)
+
+          // Mark finish for this run.
+          _uiState.update { it.copy(completedRunCount = i + 1) }
         }
-        prefillSpeeds.add(benchmarkInfo.lastPrefillTokensPerSecond)
-        decodeSpeeds.add(benchmarkInfo.lastDecodeTokensPerSecond)
-        timesToFirstToken.add(benchmarkInfo.timeToFirstTokenInSecond)
+        val endMs = System.currentTimeMillis()
 
-        // Mark finish for this run.
-        setRunProgress(completedRunCount = i + 1)
-      }
-      val endMs = System.currentTimeMillis()
+        val basicInfo =
+          LlmBenchmarkBasicInfo.newBuilder()
+            .setStartMs(startMs)
+            .setEndMs(endMs)
+            .setModelName(model.name)
+            .setAccelerator(accelerator)
+            .setPrefillTokens(prefillTokens)
+            .setDecodeTokens(decodeTokens)
+            .setNumberOfRuns(runCount)
+            .setAppVersion(BuildConfig.VERSION_NAME)
+            .setSpeculativeDecoding(speculativeDecoding)
+            .build()
+        val stats =
+          LlmBenchmarkStats.newBuilder()
+            .setPrefillSpeed(calculateValueSeries(prefillSpeeds))
+            .setDecodeSpeed(calculateValueSeries(decodeSpeeds))
+            .setTimeToFirstToken(calculateValueSeries(timesToFirstToken))
+            .setFirstInitTimeMs(firstInitTime)
+            .setNonFirstInitTimeMs(calculateValueSeries(nonFirstInitTimes))
+            .build()
 
-      val basicInfo =
-        LlmBenchmarkBasicInfo.newBuilder()
-          .setStartMs(startMs)
-          .setEndMs(endMs)
-          .setModelName(model.name)
-          .setAccelerator(accelerator)
-          .setPrefillTokens(prefillTokens)
-          .setDecodeTokens(decodeTokens)
-          .setNumberOfRuns(runCount)
-          .setAppVersion(BuildConfig.VERSION_NAME)
-          .setSpeculativeDecoding(speculativeDecoding)
-          .build()
-      val stats =
-        LlmBenchmarkStats.newBuilder()
-          .setPrefillSpeed(calculateValueSeries(prefillSpeeds))
-          .setDecodeSpeed(calculateValueSeries(decodeSpeeds))
-          .setTimeToFirstToken(calculateValueSeries(timesToFirstToken))
-          .setFirstInitTimeMs(firstInitTime)
-          .setNonFirstInitTimeMs(calculateValueSeries(nonFirstInitTimes))
-          .build()
-
-      val result =
-        BenchmarkResult.newBuilder()
-          .setLlmResult(
-            LlmBenchmarkResult.newBuilder().setBasicInfo(basicInfo).setStats(stats).build()
-          )
-          .build()
-      val newId = addBenchmarkResult(result = result)
-      Log.d(TAG, "Benchmark completed: ${model.name}, $runCount runs, saved as $newId")
-      collapseAll()
-      setExpanded(id = newId, expanded = true)
+        val result =
+          BenchmarkResult.newBuilder()
+            .setLlmResult(
+              LlmBenchmarkResult.newBuilder().setBasicInfo(basicInfo).setStats(stats).build()
+            )
+            .build()
+        val newId = addBenchmarkResult(result = result)
+        Log.d(TAG, "Benchmark completed: ${model.name}, $runCount runs, saved as $newId")
+        collapseAll()
+        setExpanded(id = newId, expanded = true)
       } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -261,43 +283,40 @@ constructor(
         }
         _uiState.update { it.copy(errorMessage = userMsg) }
       } finally {
-        benchmarkCacheDir?.deleteRecursively()
-        setRunning(running = false)
+        benchmarkCacheDir?.let(::removeCache)
       }
+    }.invokeOnCompletion {
+      // Also release the lock if the scope was cancelled before launch.
+      _uiState.update { it.copy(running = false) }
+      runLock.mutex.unlock()
+    }
+  }
+
+  private fun removeCache(dir: File) {
+    try {
+      if (!dir.deleteRecursively()) Log.w(TAG, "Could not remove benchmark cache")
+    } catch (e: SecurityException) {
+      Log.w(TAG, "Benchmark cache cleanup denied", e)
     }
   }
 
   fun setShowResultsViewer(showResultsViewer: Boolean) {
-    _uiState.update { _uiState.value.copy(showResultsViewer = showResultsViewer) }
-  }
-
-  fun setRunning(running: Boolean) {
-    _uiState.update { _uiState.value.copy(running = running) }
-  }
-
-  fun setTotalRunCount(totalRunCount: Int) {
-    _uiState.update { _uiState.value.copy(totalRunCount = totalRunCount) }
-  }
-
-  fun setRunProgress(completedRunCount: Int) {
-    _uiState.update { _uiState.value.copy(completedRunCount = completedRunCount) }
+    _uiState.update { state -> state.copy(showResultsViewer = showResultsViewer) }
   }
 
   fun addBenchmarkResult(result: BenchmarkResult): String {
     val storedResult = result.withStableBenchmarkId()
-    val newResults = _uiState.value.results.toMutableList()
-    // Add the new result to the beginning of the list.
     val newId = storedResult.id
-    newResults.add(
-      0,
-      BenchmarkResultInfo(
-        benchmarkResult = storedResult,
-        id = newId,
-        basicInfoExpanded = true,
-        statsExpanded = true,
-      ),
+    val newEntry = BenchmarkResultInfo(
+      benchmarkResult = storedResult,
+      id = newId,
+      basicInfoExpanded = true,
+      statsExpanded = true,
     )
-    _uiState.update { _uiState.value.copy(results = newResults) }
+    // Add the new result to the beginning of the list.
+    _uiState.update { state ->
+      state.copy(results = listOf(newEntry) + state.results)
+    }
 
     persistenceWriter.enqueue("add benchmark $newId") {
       addBenchmarkResult(storedResult)
@@ -307,34 +326,14 @@ constructor(
     return newId
   }
 
-  fun setBenchmarkResults(results: List<BenchmarkResult>) {
-    _uiState.update {
-      _uiState.value.copy(
-        results =
-          results.map { result ->
-            val storedResult = result.withStableBenchmarkId()
-            BenchmarkResultInfo(
-              benchmarkResult = storedResult,
-              expanded = false,
-              id = storedResult.id,
-              basicInfoExpanded = false,
-              statsExpanded = true,
-            )
-          }
+  fun deleteBenchmarkResult(id: String) {
+    val before = _uiState.getAndUpdate { state ->
+      state.copy(
+        results = state.results.filterNot { it.id == id },
+        baselineResult = state.baselineResult?.takeUnless { it.id == id },
       )
     }
-  }
-
-  fun deleteBenchmarkResult(id: String) {
-    val newResults = _uiState.value.results.toMutableList()
-    val index = newResults.indexOfFirst { it.id == id }
-    if (index != -1) {
-      val deletedResult = newResults.removeAt(index)
-      _uiState.update { _uiState.value.copy(results = newResults) }
-      if (deletedResult.id == uiState.value.baselineResult?.id) {
-        _uiState.update { _uiState.value.copy(baselineResult = null) }
-      }
-
+    if (before.results.any { it.id == id }) {
       persistenceWriter.enqueue("delete benchmark $id") { deleteBenchmarkResult(id = id) }
     } else {
       Log.w(TAG, "Benchmark result with id $id not found.")
@@ -351,90 +350,64 @@ constructor(
   }
 
   fun setBaseline(id: String) {
-    if (id == uiState.value.baselineResult?.id) {
-      clearBaseline()
-    } else {
-      val result = _uiState.value.results.firstOrNull { it.id == id }
-      if (result == null) {
-        Log.w(TAG, "Benchmark result with id $id not found.")
-        return
-      }
-      _uiState.update { _uiState.value.copy(baselineResult = result) }
+    val before = _uiState.getAndUpdate { state ->
+      val result = state.results.firstOrNull { it.id == id } ?: return@getAndUpdate state
+      state.copy(baselineResult = result.takeUnless { state.baselineResult?.id == id })
     }
+    if (before.results.none { it.id == id }) Log.w(TAG, "Benchmark result with id $id not found.")
   }
 
   fun clearBaseline() {
-    _uiState.update { _uiState.value.copy(baselineResult = null) }
+    _uiState.update { state -> state.copy(baselineResult = null) }
   }
 
-  fun setExpanded(id: String, expanded: Boolean) {
-    val newResults = _uiState.value.results.toMutableList()
-    val index = newResults.indexOfFirst { it.id == id }
-    if (index != -1) {
-      newResults[index] =
-        newResults[index].copy(
-          expanded = expanded,
-          basicInfoExpanded = expanded,
-          statsExpanded = expanded,
-        )
-      _uiState.update { _uiState.value.copy(results = newResults) }
-    } else {
-      Log.w(TAG, "Benchmark result with id $id not found.")
+  private fun updateResult(id: String, change: (BenchmarkResultInfo) -> BenchmarkResultInfo) {
+    val before = _uiState.getAndUpdate { state ->
+      val current = state.results.firstOrNull { it.id == id } ?: return@getAndUpdate state
+      val updated = change(current)
+      state.copy(
+        results = state.results.map { if (it.id == id) updated else it },
+        baselineResult = if (state.baselineResult?.id == id) updated else state.baselineResult,
+      )
     }
+    if (before.results.none { it.id == id }) Log.w(TAG, "Benchmark result with id $id not found.")
   }
 
-  fun setBasicInfoExpanded(id: String, expanded: Boolean) {
-    val newResults = _uiState.value.results.toMutableList()
-    val index = newResults.indexOfFirst { it.id == id }
-    if (index != -1) {
-      newResults[index] = newResults[index].copy(basicInfoExpanded = expanded)
-      _uiState.update { _uiState.value.copy(results = newResults) }
-    } else {
-      Log.w(TAG, "Benchmark result with id $id not found.")
-    }
+  fun setExpanded(id: String, expanded: Boolean) = updateResult(id) {
+    it.copy(expanded = expanded, basicInfoExpanded = expanded, statsExpanded = expanded)
   }
 
-  fun setStatsExpanded(id: String, expanded: Boolean) {
-    val newResults = _uiState.value.results.toMutableList()
-    val index = newResults.indexOfFirst { it.id == id }
-    if (index != -1) {
-      newResults[index] = newResults[index].copy(statsExpanded = expanded)
-      _uiState.update { _uiState.value.copy(results = newResults) }
-    } else {
-      Log.w(TAG, "Benchmark result with id $id not found.")
-    }
+  fun setBasicInfoExpanded(id: String, expanded: Boolean) = updateResult(id) {
+    it.copy(basicInfoExpanded = expanded)
+  }
+
+  fun setStatsExpanded(id: String, expanded: Boolean) = updateResult(id) {
+    it.copy(statsExpanded = expanded)
   }
 
   fun expandAll() {
-    val newResults = _uiState.value.results.toMutableList()
-    for (i in newResults.indices) {
-      newResults[i] =
-        newResults[i].copy(expanded = true, statsExpanded = true, basicInfoExpanded = true)
+    _uiState.update { state ->
+      state.copy(
+        results = state.results.map {
+          it.copy(expanded = true, statsExpanded = true, basicInfoExpanded = true)
+        }
+      )
     }
-    _uiState.update { _uiState.value.copy(results = newResults) }
   }
 
   fun collapseAll() {
-    val newResults = _uiState.value.results.toMutableList()
-    for (i in newResults.indices) {
-      newResults[i] =
-        newResults[i].copy(expanded = false, statsExpanded = false, basicInfoExpanded = false)
+    _uiState.update { state ->
+      state.copy(
+        results = state.results.map {
+          it.copy(expanded = false, statsExpanded = false, basicInfoExpanded = false)
+        }
+      )
     }
-    _uiState.update { _uiState.value.copy(results = newResults) }
   }
 
-  fun setAggregation(id: String, aggregation: Aggregation) {
-    val newResults = _uiState.value.results.toMutableList()
-    val index = newResults.indexOfFirst { it.id == id }
-    if (index >= 0) {
-      newResults[index] = newResults[index].copy(aggregation = aggregation)
-      if (uiState.value.baselineResult?.id == newResults[index].id) {
-        _uiState.update { _uiState.value.copy(baselineResult = newResults[index]) }
-      }
-    }
-    _uiState.update { _uiState.value.copy(results = newResults) }
+  fun setAggregation(id: String, aggregation: Aggregation) = updateResult(id) {
+    it.copy(aggregation = aggregation)
   }
-
 }
 
 internal fun calculateValueSeries(values: List<Double>): ValueSeries {

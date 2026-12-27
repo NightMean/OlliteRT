@@ -122,7 +122,11 @@ fun BenchmarkValueSeriesViewer(title: String, valueSeries: ValueSeries, onDismis
                             event.type == PointerEventType.Move
                         ) {
                           val tappedY = position.y
-                          val value = effectiveMin + (1f - (tappedY / size.height)) * scaledYRange
+                          val value = if (scaledYRange > 0.0 && size.height > 0) {
+                            effectiveMin + (1f - (tappedY / size.height)) * scaledYRange
+                          } else {
+                            min
+                          }
                           tappedValue = value
                           // Consume the event to prevent it from being propagated to parent
                           event.changes.forEach { it.consume() }
@@ -142,8 +146,14 @@ fun BenchmarkValueSeriesViewer(title: String, valueSeries: ValueSeries, onDismis
             val points =
               values.mapIndexed { index, value ->
                 val x = index * xStep + horizontalPaddingPx
-                val y = height - ((value - effectiveMin) / scaledYRange) * height
-                Offset(x, y.toFloat())
+                // When all values are equal, scaledYRange is 0; center vertically to avoid 0/0 NaN.
+                val normalizedY = if (scaledYRange > 0.0) {
+                  ((value - effectiveMin) / scaledYRange).toFloat()
+                } else {
+                  0.5f
+                }
+                val y = height - normalizedY * height
+                Offset(x, y)
               }
 
             // Draw lines connecting the points
@@ -173,9 +183,14 @@ fun BenchmarkValueSeriesViewer(title: String, valueSeries: ValueSeries, onDismis
 
             // Draw dashed line for tapped value
             if (tappedValue != null) {
-              val y = size.height - (((tappedValue ?: effectiveMin) - effectiveMin) / scaledYRange) * size.height
-              val start = Offset(0f, y.toFloat())
-              val end = Offset(size.width, y.toFloat())
+              val normalizedY = if (scaledYRange > 0.0) {
+                (((tappedValue ?: effectiveMin) - effectiveMin) / scaledYRange).toFloat()
+              } else {
+                0.5f
+              }
+              val y = size.height - normalizedY * size.height
+              val start = Offset(0f, y)
+              val end = Offset(size.width, y)
               val dashIntervals = floatArrayOf(10f, 10f) // 10px on, 10px off
               drawLine(
                 color = tappedLineColor,

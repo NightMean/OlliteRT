@@ -1084,6 +1084,8 @@
 
   <!-- BenchmarkViewModel: error messages -->
   <string name="benchmark_error_engine_init">The model engine could not be initialized. This usually means the selected accelerator (GPU/%1$s) is not supported on this device.\n\nTry switching to CPU in the benchmark settings.</string>
+  <string name="benchmark_busy">A benchmark is already running. Wait for it to finish and try again.</string>
+  <string name="benchmark_error_cache">Cannot create temporary benchmark files. Check free storage and try again.</string>
   <string name="benchmark_error_oom">The device ran out of memory while loading the model. Try closing other apps or using a smaller model.</string>
 
   <!-- BenchmarkViewModel: aggregation labels -->
