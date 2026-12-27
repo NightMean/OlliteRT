@@ -9,7 +9,7 @@ OlliteRT bundles Google's [LiteRT LM](https://github.com/google-ai-edge/LiteRT-L
 |:---------|:--------------|
 | 0.9.0 – 0.9.5 | 0.10.0 |
 | 0.9.6 | 0.11.0 |
-| 0.9.7 | 0.16.1 |
+| 0.9.7 | 0.20.1 |
 
 ## Google Tensor NPU Runtime
 
@@ -21,4 +21,4 @@ The app includes Google's NPU runtime for Tensor chips (Pixel). To use it, impor
 - A model that was not compiled for the NPU can run slowly on the CPU, even when the NPU is selected.
 - Image and audio parts run on the NPU when they were compiled for it. Otherwise, they run on the GPU or CPU.
 
-When you update LiteRT LM, update `litertNpuRuntime` in `Android/src/gradle/libs.versions.toml` in the same change. Use the `com.google.ai.edge.litert` version listed in the POM of the new `litertlm-android` release. If the versions do not match, model loading can fail with `Failed to allocate tensors`.
+When you update LiteRT LM, update `litertNpuRuntime` in `Android/src/gradle/libs.versions.toml` in the same change (currently `2.4.1` for LiteRT LM `0.20.1`). Use the `com.google.ai.edge.litert` version listed in the POM of the new `litertlm-android` release. If the versions do not match, model loading can fail with `Failed to allocate tensors`.

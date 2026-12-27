@@ -1,6 +1,6 @@
 # Prometheus Metrics
 
-OlliteRT exposes a `GET /metrics` endpoint in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Always enabled, no authentication required.
+OlliteRT exposes a `GET /metrics` endpoint with 30 metrics (10 counters and 20 gauges) in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Always enabled, no authentication required.
 
 ## Table of Contents
 
@@ -50,7 +50,7 @@ Cumulative values that increase monotonically. Reset when the server stops.
 | `ollitert_request_image_total` | Image multimodal requests |
 | `ollitert_request_audio_total` | Audio multimodal requests |
 
-### Gauges (19)
+### Gauges (20)
 
 Point-in-time values that can go up or down.
 

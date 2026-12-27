@@ -56,16 +56,25 @@ This document describes OlliteRT's internal architecture for contributors and an
 
 ```
 com.ollitert.llm.server/
-├── common/          # Logic shared by ≥2 layers (error suggestions, SemVer,
-│                    #   server lifecycle state machine, metrics)
-├── data/            # Persistence layer
-│   ├── repository/  # Repository-facing interfaces + Default implementations
-│   └── db/          # Room database, DAOs, log persistence
-├── di/              # Hilt dependency injection modules + dispatcher qualifiers
-├── runtime/         # LiteRT SDK bridge (ServerLlmModelHelper, GPU probe)
-├── service/         # Foreground service, HTTP server, request handling, inference
-│   └── formats/ http/ inference/ routes/
-├── ui/              # Feature-first presentation layer
+├── common/             # Logic shared by ≥2 layers (error suggestions, SemVer,
+│                       #   server lifecycle state machine, ServerMetrics)
+├── data/               # Persistence and catalog layer
+│   ├── allowlist/      # Allowlist schema/JSON, loader/contracts, ModelFactory,
+│   │                   #   RepositoryManager, HF/ModelScope catalogs, list import
+│   ├── db/             # Room database, DAOs, log persistence
+│   ├── model/          # Domain models (Model, ModelBadge, Repository, Types, LogModels)
+│   ├── prefs/          # SharedPreferences (ServerPrefs), inference Config, Consts, serializers
+│   ├── repository/     # Repository-facing interfaces + Default implementations, RequestLogStore
+│   └── storage/        # Local model file management, DownloadConstants, storage utils
+├── di/                 # Hilt dependency injection modules + dispatcher qualifiers
+├── floatingmonitor/    # Optional movable overlay monitor (controller, permission, state, view)
+├── runtime/            # LiteRT SDK bridge (ServerLlmModelHelper, LiteRtEngineFactory, GPU probe)
+├── service/            # Foreground service, HTTP server, request handling, inference
+│   ├── formats/        # Streaming & protocol format encoders
+│   ├── http/           # Ktor CIO server, middleware, endpoint handlers, payload builders, metrics
+│   ├── inference/      # Inference runner/gateway, prompt building/compaction, tool calling, lifecycle
+│   └── routes/         # Ktor routing DSL definitions (management, models, chat, audio, control)
+├── ui/                 # Feature-first presentation layer
 │   ├── benchmark/      # Model benchmarking screen
 │   ├── gettingstarted/ # One-time onboarding screen
 │   ├── modelmanager/   # Models screen + download management (+ components/)
@@ -76,7 +85,7 @@ com.ollitert.llm.server/
 │   ├── settings/       # Settings cards, coordinators, definitions, validators
 │   ├── theme/          # Colors, typography, design tokens
 │   └── common/         # Shared UI components (dialogs, search bar, tooltips)
-└── worker/          # Background work (downloads, update checks, allowlist refresh)
+└── worker/             # Background work (downloads, update checks, allowlist refresh)
 ```
 
 ## Dependency Rules
@@ -111,42 +120,47 @@ The heart of the app. Runs as an Android foreground service with a persistent no
 | File | Responsibility |
 |:-----|:---------------|
 | `ServerService.kt` | Service lifecycle — start, stop, model loading, intent handling |
-| `KtorServer.kt` | Ktor CIO HTTP server — routing, CORS plugin, bearer auth, response dispatch |
+| `http/KtorServer.kt` | Ktor CIO HTTP server — routing setup, CORS plugin, client IP policy, bearer auth, response dispatch |
+| `http/KtorMiddleware.kt` | Request logging, auth checks, anonymous origin/Host validation, body admission, CORS setup |
 | `routes/ServerControlRoutes.kt` | Protected Ktor routes for server lifecycle and configuration control |
 | `http/ServerControlHandler.kt` | Validates and applies `/v1/server/*` lifecycle and configuration requests |
-| `KtorRequestAdapter.kt` | Adapts Ktor `ApplicationCall` to the internal request model |
-| `KtorSseWriter.kt` | SSE streaming writer — wraps Ktor's `Writer` from `respondTextWriter` |
-| `SseWriter.kt` | SSE writer interface — abstracts streaming output for testability |
-| `HttpResponse.kt` | Sealed class for response types (JSON, Binary, PlainText, SSE) |
-| `RouteResolver.kt` | URL → handler mapping for all endpoints |
-| `EndpointHandlers.kt` | Inference API endpoints (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`) |
-| `InferenceRequest.kt` | Internal request data class — wraps prompt, images, audio, config for inference |
-| `InferenceRunner.kt` | Inference execution — streaming, non-streaming, tool call detection |
-| `InferenceGateway.kt` | Per-request terminal ownership, serialized native dispatch, cancellation, timeout, and recovery |
-| `RequestCancellationBridge.kt` | Race-safe handoff from UI cancellation to the exact inference request |
-| `ConversationCachePublication.kt` | Success-only publication of reusable conversation history |
-| `PayloadBuilders.kt` | JSON response construction (health, models, server info, configuration) |
-| `ResponseRenderer.kt` | Renders LLM responses to JSON with capabilities metadata |
-| `FinishReason.kt` | Infers finish reason (`stop`, `length`, `tool_calls`) from token counts |
-| `ApiModels.kt` | Kotlin data classes for OpenAI API request/response format |
-| `AudioTranscriptionHandler.kt` | Audio transcription endpoint (`/v1/audio/transcriptions`) |
-| `TranscriptionFormatter.kt` | Formats transcription output (json, text, verbose_json) |
-| `AudioPreprocessor.kt` | Audio format detection and stereo-to-mono downmix |
-| `SchemaInjectionBridge.kt` | SDK tool schema injection — converts OpenAI tool specs to LiteRT `ToolProvider`, builds native `Message` history, converts native `ToolCall` objects back to API format |
-| `ToolCallParser.kt` | Fallback text-based [tool call](TROUBLESHOOTING.md#tool-calling-experimental) detection — 5 single-call patterns (`tool_call` wrapper, `<tool_call>` XML, native Gemma `<\|tool_call>`, `function` wrapper, bare `name`+`arguments` JSON) and 3 multi-call patterns (multiple XML blocks, multiple Gemma blocks, JSON array) |
-| `PromptBuilder.kt` | Prompt building, tool schema injection (prompt-based fallback), image/audio extraction, tool_choice resolution |
-| `PromptCompactor.kt` | Context window overflow handling |
-| `PrometheusRenderer.kt` | Prometheus `/metrics` exposition format |
-| `ModelLifecycle.kt` | Model load/unload/reload, request admission, keep-alive idle timeout |
-| `ModelFactory.kt` | Builds `Model` instances from allowlist and imported sources |
-| `AllowlistLoader.kt` | Loads and caches the allowed model list |
+| `http/KtorRequestAdapter.kt` | Adapts Ktor `ApplicationCall` to the internal request model |
+| `http/KtorSseWriter.kt` | SSE streaming writer — wraps Ktor's `Writer` from `respondTextWriter` |
+| `http/SseWriter.kt` | SSE writer interface — abstracts streaming output for testability |
+| `http/HttpResponse.kt` | Sealed class for response types (JSON, Binary, PlainText, SSE) |
+| `http/RouteResolver.kt` | Pre-routing path classification helpers (Anthropic API path detection and descriptive messages for unsupported OpenAI endpoints); route registration lives in `service/routes/` |
+| `http/EndpointHandlers.kt` | Facade coordinating OpenAI inference handlers (`ChatCompletionsHandler.kt`, `CompletionsHandler.kt`, `ResponsesHandler.kt`, `GenerateHandler.kt`); Anthropic endpoints live in `http/AnthropicEndpointHandlers.kt` |
+| `inference/InferenceRunner.kt` | Inference execution — streaming, non-streaming, tool call detection |
+| `inference/InferenceGateway.kt` | Per-request terminal ownership, serialized native dispatch, cancellation, timeout, and recovery |
+| `inference/RequestCancellationBridge.kt` | Race-safe handoff from UI cancellation to the exact inference request |
+| `inference/ConversationCachePublication.kt` | Success-only publication of reusable conversation history |
+| `http/PayloadBuilders.kt` | JSON response construction (health, models, server info, configuration) |
+| `http/ResponseRenderer.kt` | Renders LLM responses to JSON with capabilities metadata |
+| `http/FinishReason.kt` | Infers finish reason (`stop`, `length`, `tool_calls`) from token counts |
+| `http/ApiModels.kt` | Kotlin data classes for OpenAI API request/response format |
+| `inference/AudioTranscriptionHandler.kt` | Audio transcription endpoint (`/v1/audio/transcriptions`) |
+| `inference/TranscriptionFormatter.kt` | Formats transcription output (json, text, verbose_json) |
+| `inference/AudioPreprocessor.kt` | Audio format detection and stereo-to-mono downmix |
+| `inference/SchemaInjectionBridge.kt` | SDK tool schema injection — converts OpenAI tool specs to LiteRT `ToolProvider`, builds native `Message` history, converts native `ToolCall` objects back to API format |
+| `inference/ToolCallParser.kt` | Fallback text-based [tool call](TROUBLESHOOTING.md#tool-calling-experimental) detection — 5 single-call patterns (`tool_call` wrapper, `<tool_call>` XML, native Gemma `<\|tool_call>`, `function` wrapper, bare `name`+`arguments` JSON) and 3 multi-call patterns (multiple XML blocks, multiple Gemma blocks, JSON array) |
+| `inference/PromptBuilder.kt` | Prompt building, tool schema injection (prompt-based fallback), image/audio extraction, tool_choice resolution |
+| `inference/PromptCompactor.kt` | Context window overflow handling |
+| `http/PrometheusRenderer.kt` | Prometheus `/metrics` exposition format |
+| `inference/ModelLifecycle.kt` | Model load/unload/reload, request admission, keep-alive idle timeout |
 | `NotificationHelper.kt` | Foreground notification building |
-| `BridgeUtils.kt` | Utility functions for ID generation, model normalization, authorization, SSE escaping, and base64 compaction |
-| `TokenEstimation.kt` | Estimates token count from character length |
-| `ServerMetrics.kt` | Singleton metrics accumulator (counters, gauges, timing) |
-| `RequestLogStore.kt` | In-memory log store for the Logs screen |
+| `inference/BridgeUtils.kt` | Utility functions for ID generation, model normalization, authorization, SSE escaping, and base64 compaction |
+| `inference/TokenEstimation.kt` | Estimates token count from character length |
 | `BootReceiver.kt` | Auto-starts the server on device boot if configured |
 | `CopyUrlReceiver.kt` | Copies server endpoint URL to clipboard from notification |
+
+### Common & Floating Monitor (`common/`, `floatingmonitor/`)
+
+| File | Responsibility |
+|:-----|:---------------|
+| `common/ServerMetrics.kt` | Singleton metrics accumulator (counters, gauges, timing, active model/accelerator state) |
+| `common/ServerLifecycleStateMachine.kt` | Shared server lifecycle state transitions |
+| `common/ErrorSuggestions.kt` | User-facing error suggestions shared by service and UI |
+| `floatingmonitor/FloatingMonitorController.kt` | Manages the optional movable overlay window showing live server metrics |
 
 ### Runtime Layer (`runtime/`)
 
@@ -158,23 +172,28 @@ The heart of the app. Runs as an Android foreground service with a persistent no
 
 | File | Responsibility |
 |:-----|:---------------|
-| `Model.kt` | Model data class with config, capabilities, state |
-| `Config.kt` | Per-model inference config keys, types, and defaults |
-| `Consts.kt` | Shared constants (WorkManager keys, UI dimensions, storage thresholds) |
-| `Types.kt` | Enums for hardware accelerators (CPU, GPU, NPU) |
-| `Repository.kt` | Repository data class with proto serialization — represents a model source |
-| `RepositoryManager.kt` | Coordinates multiple model sources — per-source allowlist loading, deduplication, CRUD |
-| `ModelAllowlist.kt` | Data classes for model allowlist definitions — see [JSON schema](MODEL_ALLOWLIST_SCHEMA.md) |
-| `ModelAllowlistJson.kt` | JSON parser for model allowlist |
-| `ModelBadge.kt` | Badge sealed class (`BestOverall`, `New`, `Fastest`, `Other`) |
-| `ModelStorageUtils.kt` | Temp file cleanup and storage requirement checks |
-| `RepositoryNameFallback.kt` | Derives human-readable names for model sources when metadata is unavailable |
-| `BoundedHttpFetcher.kt` | Size-limited HTTP fetcher for model source JSON (10 MB cap) |
-| `ServerPrefs.kt` | SharedPreferences accessor for server config and user-provided tokens |
-| `ProtoDataStoreRepository.kt` | Interface for persisting structured user data (imported models, benchmarks, model sources, onboarding) to Proto DataStore |
-| `DownloadRepository.kt` | Manages model downloads with progress tracking |
-| `SettingsSerializer.kt` | Proto DataStore serializer for user settings |
-| `BenchmarkResultsSerializer.kt` | Proto DataStore serializer for benchmark results |
+| `model/Model.kt` | Model data class with config, capabilities, state |
+| `model/Types.kt` | Enums for hardware accelerators (CPU, GPU, NPU, TPU) |
+| `model/Repository.kt` | Repository data class with proto serialization — represents a model source |
+| `model/ModelBadge.kt` | Badge sealed class (`BestOverall`, `New`, `Fastest`, `Other`) |
+| `prefs/Config.kt` | Per-model inference config keys, types, and defaults |
+| `prefs/Consts.kt` | UI timer/debounce constants, log persistence/trimming caps, and byte conversion helpers |
+| `prefs/ServerPrefs.kt` | SharedPreferences accessor for server config and user-provided tokens |
+| `prefs/SettingsSerializer.kt` | Proto DataStore serializer for user settings |
+| `prefs/BenchmarkResultsSerializer.kt` | Proto DataStore serializer for benchmark results |
+| `allowlist/RepositoryManager.kt` | Coordinates multiple model sources — per-source allowlist loading, deduplication, CRUD |
+| `allowlist/ModelAllowlist.kt` | Data classes for model allowlist definitions — see [JSON schema](MODEL_ALLOWLIST_SCHEMA.md) |
+| `allowlist/ModelAllowlistJson.kt` | JSON parser for model allowlist |
+| `allowlist/ModelAllowlistContracts.kt` | `AllowlistLoader` interface contract for asset and disk cache access |
+| `allowlist/ModelAllowlistLoader.kt` | Loads and caches the allowed model list from assets and disk |
+| `allowlist/ModelFactory.kt` | Builds `Model` instances from allowlist and imported sources |
+| `allowlist/RepositoryNameFallback.kt` | Derives human-readable names for model sources when metadata is unavailable |
+| `allowlist/BoundedHttpFetcher.kt` | Size-limited HTTP fetcher for model source JSON (10 MB cap) |
+| `storage/DownloadConstants.kt` | WorkManager input/output keys, temporary/staging file suffixes, and download progress intervals |
+| `storage/ModelStorageUtils.kt` | Temp file cleanup and storage requirement checks |
+| `repository/ProtoDataStoreRepository.kt` | Interface for persisting structured user data (imported models, benchmarks, model sources, onboarding) to Proto DataStore |
+| `repository/DownloadRepository.kt` | Manages model downloads with progress tracking |
+| `repository/RequestLogStore.kt` | In-memory log store for the Logs screen |
 | `db/OlliteDatabase.kt` | Room database definition |
 | `db/RequestLogDao.kt` | Room DAO for querying and persisting request logs |
 | `db/RequestLogEntity.kt` | Room entity with indexed columns and JSON extras |

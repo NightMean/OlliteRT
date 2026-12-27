@@ -26,32 +26,42 @@ OlliteRT supports optional bearer token authentication to prevent unauthorized a
 
 ### How It Works
 
-When enabled, all API requests must include the token in the `Authorization` header:
+When enabled, all protected API requests must include the token in either the `Authorization` header:
 
 ```
 Authorization: Bearer your-token-here
 ```
 
-Requests without a valid token receive a `401 Unauthorized` response. See [Troubleshooting → 401 Unauthorized](TROUBLESHOOTING.md#401-unauthorized-error) if you're having auth issues.
+or the `x-api-key` header (used by Anthropic SDKs such as Claude Code, carrying the raw token with no `Bearer` prefix):
+
+```
+x-api-key: your-token-here
+```
+
+Both headers are compared in constant time. Requests without a valid token receive a `401 Unauthorized` response. See [Troubleshooting → 401 Unauthorized](TROUBLESHOOTING.md#401-unauthorized-error) if you're having auth issues.
 
 > [!NOTE]
-> When bearer auth is **disabled** (the default), all endpoints are open — no API key or header is needed. OlliteRT ignores the `Authorization` header entirely. Some clients require an API key field even when auth is disabled — enter any non-empty value (e.g. `unused`).
+> When bearer auth is **disabled** (the default), all endpoints are open — no API key or header is needed. OlliteRT ignores both `Authorization` and `x-api-key` headers entirely. Some clients require an API key field even when auth is disabled — enter any non-empty value (e.g. `unused`).
 
 **Endpoints exempt from auth (even when enabled):**
-- `GET /` and `GET /v1` — server info (version, status, endpoints)
-- `GET /health` — health check (returns only status, no sensitive data)
+- `GET /`, `GET /v1`, and `GET /api/version` — server info (version, status, endpoints)
+- `GET /health` and `GET /v1/health` — health check (including `?metrics=true`; returns status and metrics, no sensitive data)
 - `GET /metrics` — Prometheus metrics
 - `GET /ping` — simple liveness check
+- `GET /favicon.ico` — server favicon
+- `HEAD /`, `/v1`, `/ping`, `/health`, `/v1/health` — liveness probes (headers only)
 
 **Endpoints requiring auth (when enabled):**
-- All `/v1/*` inference endpoints (chat completions, completions, responses, audio transcriptions, models)
-- All `/v1/server/*` control endpoints (stop, reload, thinking, config)
+- `POST /generate` — simple text generation
+- All `/v1/*` inference and model endpoints (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages`, `/v1/messages/count_tokens`, `/v1/audio/transcriptions`, `/v1/models`, `/v1/models/{id}`)
+- `GET /debug/models` — model list alias for debugging
+- All `/v1/server/*` control endpoints (`POST /v1/server/stop`, `POST /v1/server/reload`, `POST /v1/server/thinking`, `GET` and `POST /v1/server/config`)
 
 ---
 
 ### Credential Storage
 
-OlliteRT stores the server bearer token and the provider tokens in SharedPreferences. Download workers read current provider tokens from Settings when needed. ModelScope downloads use the token for the matching International or China site. New Hugging Face download requests store the access mode in WorkManager. Older requests may retain an unused token copy until WorkManager replaces or prunes them. Android's app sandbox provides isolation for these values.
+OlliteRT stores the server bearer token and the provider tokens in SharedPreferences. Download workers read current provider tokens from Settings when needed. ModelScope downloads use the token for the matching International or China site. New Hugging Face download requests store the access mode in WorkManager. Older requests may retain an unused token copy until WorkManager replaces or prunes them. Android's app sandbox provides isolation for these values, and `allowBackup="false"` together with `data_extraction_rules.xml` excludes app data from both cloud backups and Android 12+ Device-to-Device transfers.
 
 > [!IMPORTANT]
 > The diagnostic settings snapshot in Logcat redacts the server bearer token and all provider tokens.
@@ -77,13 +87,13 @@ Changing the listener or port requires a server restart. The Status screen alway
 
 ### Recommendations
 
-With bearer authentication disabled, inference and audio requests from a browser
-must originate from this server or a specifically configured CORS origin. The
-wildcard CORS setting does not authorize anonymous browser writes. This is not
+With bearer authentication disabled, browser-origin requests to inference, audio,
+and `/v1/server/*` control endpoints must originate from this server (with `Host`
+header validation against DNS rebinding) or a specifically configured CORS origin.
+The wildcard `*` CORS setting does not authorize anonymous browser writes or
+control requests; untrusted origins receive `403 Forbidden`. This is not
 authentication: native clients can omit or forge browser headers, so enable a
-bearer token to restrict LAN access. Server-control endpoints have a separate
-policy and still require bearer authentication for protection against untrusted
-browser origins.
+bearer token to restrict LAN access.
 
 | Risk | Mitigation |
 |:-----|:-----------|
@@ -115,7 +125,7 @@ If you need encrypted communication, place OlliteRT behind a reverse proxy (e.g.
 
 ## Server Control Endpoints
 
-The `/v1/server/*` endpoints allow remote control of the server:
+The `/v1/server/*` endpoints allow remote control of the server. They are **disabled by default** (returning `404 Not Found`) unless **REST API Integration** is enabled under **Settings → Home Assistant**.
 
 | Endpoint | Action | Risk |
 |:---------|:-------|:-----|
@@ -124,8 +134,10 @@ The `/v1/server/*` endpoints allow remote control of the server:
 | `/v1/server/thinking` | Toggles thinking mode | Changes model behavior |
 | `/v1/server/config` (`GET`, `POST`) | Reads or updates model and server settings | Exposes or changes inference, sampler, and lifecycle configuration |
 
+All `/v1/server/*` `POST` requests require `Content-Type: application/json` (even for bodyless actions such as `stop` and `reload`; other or missing content types return `415 Unsupported Media Type`). When bearer authentication is disabled, `/v1/server/*` also enforces anonymous browser origin protection (including DNS-rebinding `Host` validation) and rejects untrusted browser origins with `403 Forbidden`.
+
 > [!IMPORTANT]
-> Without bearer token authentication enabled, anyone on your network can access these endpoints — including stopping your server or changing its settings. Enable auth in Settings to restrict access.
+> Without bearer token authentication enabled, any native client on your network can still access these endpoints when REST API Integration is turned on — including stopping your server or changing its settings. Enable bearer auth in Settings to restrict access.
 
 ## Model Sources
 

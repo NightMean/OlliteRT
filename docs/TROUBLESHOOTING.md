@@ -105,7 +105,7 @@ See [Importing Your Own Models](MODELS.md#importing-your-own-models) for the ful
 
 ### Long conversations fail / context window exceeded
 
-When a conversation exceeds the model's context window, the request may fail with an error. By default, OlliteRT does not automatically handle this. Enable prompt compaction in Settings → Context Management to automatically truncate older messages when the context is full. See the [FAQ](FAQ.md#what-is-prompt-compaction) for details on the three available strategies.
+When a conversation exceeds the model's context window, the request may fail with an error. By default, OlliteRT does not automatically handle this. Enable prompt compaction in Settings → Context Management to automatically truncate older messages when the context is full. See the [FAQ](FAQ.md#what-is-prompt-compaction) for details on the two available strategies.
 
 ## Multimodal
 
@@ -123,7 +123,7 @@ When a conversation exceeds the model's context window, the request may fail wit
 - **Mono audio only** — the LiteRT runtime only processes mono audio. Stereo WAV files (16-bit PCM) are automatically downmixed to mono. Non-WAV stereo files (MP3, OGG, FLAC) are passed through unchanged — ensure they are mono before sending
 - **File size limit** — audio files must be under 50 MB for the `/v1/audio/transcriptions` endpoint (multipart form data). For inline audio in chat completions, use base64-encoded `input_audio` content parts
 - **Two ways to send audio** — inline via `input_audio` content parts in `/v1/chat/completions` (for conversational audio — text is optional, audio-only requests are valid), or via the dedicated `/v1/audio/transcriptions` endpoint (for transcription). See the [API Reference](api/API.md#multimodal-content) for format details
-- **Model responds instead of transcribing** — multimodal models may reply conversationally to audio instead of transcribing it. This is expected behavior — the model treats audio as conversational input. Enable **Force Transcription** in Settings → Home Assistant to instruct the model to output only the transcribed text. This is primarily needed for voice assistants (e.g. Home Assistant STT) that expect plain transcription. Note: the setting applies to all clients using the `/v1/audio/transcriptions` endpoint, which may affect non-voice-assistant workflows
+- **Model responds instead of transcribing** — multimodal models may reply conversationally to audio instead of transcribing it. This is expected behavior — the model treats audio as conversational input. Enable **Force Transcription** in Settings → Model Behaviour to instruct the model to output only the transcribed text. This is primarily needed for voice assistants (e.g. Home Assistant STT) that expect plain transcription. Note: the setting applies to all clients using the `/v1/audio/transcriptions` endpoint, which may affect non-voice-assistant workflows
 - **Log card doesn't show "my voice" / request body** — audio requests send binary audio data, not text. Unlike chat requests where the prompt is readable text, the input for audio endpoints is raw audio bytes that can't be displayed. The log card shows request metadata (file size, format, parameters) instead. The "Response" or "Transcription" section shows the model's text output — this is the only text produced during the request
 
 ## Thinking Mode
@@ -241,7 +241,7 @@ When tools are present in a request and **Tool Schema Injection is disabled**, r
 
 ### Transcription returns a conversational reply instead of transcribed text
 
-Multimodal models treat audio as conversational input by default — they respond to what they hear rather than transcribing it. To get plain transcription output, enable **Force Transcription** in OlliteRT Settings → Home Assistant. This instructs the model to output only the transcribed text instead of replying conversationally.
+Multimodal models treat audio as conversational input by default — they respond to what they hear rather than transcribing it. To get plain transcription output, enable **Force Transcription** in OlliteRT Settings → Model Behaviour. This instructs the model to output only the transcribed text instead of replying conversationally.
 
 > [!NOTE]
 > Force Transcription applies to all clients using the `/v1/audio/transcriptions` endpoint, which may affect non-voice-assistant workflows (e.g. Open WebUI audio input).

@@ -259,7 +259,7 @@ Use the built-in REST API to monitor and control the server. See [HOME_ASSISTANT
 
 **To create your own model source:** Host a JSON file following the [Model Allowlist Schema](MODEL_ALLOWLIST_SCHEMA.md) — for example, in a GitHub repository. The JSON defines model names, download URLs, capabilities, and metadata. Once hosted, add the raw URL as a model source in OlliteRT.
 
-See the [Model Guide → Model Sources](MODELS.md#model-sources) for more details. You can also do a one-time import from a local JSON file or URL without adding it as a tracked source — see [Importing Your Own Models](MODELS.md#importing-your-own-models).
+See the [Model Guide → Model Sources](MODELS.md#model-sources) for more details. You can also import a local JSON file or URL directly from the **+** button on the Models screen — URL imports are saved as enabled tracked model sources that auto-refresh, and file imports are saved as local sources manageable under **Settings → Model Sources** (see [Importing Your Own Models](MODELS.md#importing-your-own-models)).
 
 ---
 
@@ -317,14 +317,18 @@ To update, tap the model card and download the new version — it replaces the e
 
 ### Why am I not seeing new app updates?
 
-OlliteRT has three release channels: **stable**, **beta**, and **dev**. Each build only checks for updates within its own channel:
+OlliteRT has three release channels: **stable**, **beta**, and **dev**. Each build checks for updates within its own channel scope by default:
 
-| Install channel | Sees updates from |
-|-----------------|-------------------|
-| **stable** | Stable releases only |
-| **beta** | Beta and stable releases |
-| **dev** | Dev, beta, and stable releases |
+| Install channel | Default update scope | Notify About Other Channels default |
+|:----------------|:---------------------|:------------------------------------|
+| **stable** | Stable releases only | Off (opt-in toggle) |
+| **beta** | Beta and stable releases | On (can be toggled off) |
+| **dev** | Dev, beta, and stable releases | Always on (dev already sees all releases) |
 
-If you're on the beta channel, you won't be notified about a new stable-only release because stable is already included in beta's update scope. However, if you're on stable, you won't see beta or dev pre-releases.
+Under **Settings → App Updates**, **Notify About Other Channels** lets you receive notifications when releases become available on other channels (stable, beta, or dev):
 
-**To switch channels**, install the desired flavor from GitHub Releases. All three flavors can be installed side-by-side (they have different package IDs), so you can try a beta build without losing your stable install. Your current channel is shown in Settings → Check for Updates.
+- On **stable**, this toggle is **off by default** — turn it on if you want to be notified about beta or dev pre-releases.
+- On **beta**, this toggle is **on by default** — turn it off if you only want beta and stable notifications.
+- On **dev**, builds already receive notifications for all release channels, so the toggle stays on.
+
+**To switch channels**, install the desired flavor from GitHub Releases. All three flavors can be installed side-by-side (they have different package IDs), so you can try a beta build without losing your stable install. Your current channel is shown under **Settings → App Updates → Check for Updates**.

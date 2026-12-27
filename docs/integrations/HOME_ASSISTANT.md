@@ -28,14 +28,14 @@ OlliteRT's `GET /health?metrics=true` endpoint returns a JSON payload with serve
 
 | Field | Path | Description |
 |:------|:-----|:------------|
-| Status | `status` | `ok`, `idle` (keep-alive unloaded), `loading`, `stopped` |
+| Status | `status` | `ok`, `idle` (keep-alive unloaded), `loading`, `stopped`, `error` |
 | Model | `model` | Currently loaded (or idle-unloaded) model name |
 | Uptime | `uptime_seconds` | Seconds since server entered RUNNING state |
 | Update Available | `update_available` | `true` if a newer OlliteRT version exists (app update, not model update) |
 | Version | `version` | OlliteRT version string (e.g. `"1.2.0"`) |
 | Thinking | `thinking_enabled` | Whether chain-of-thought mode is active |
 | Speculative Decoding | `speculative_decoding_enabled` | Whether MTP is active |
-| Accelerator | `accelerator` | `gpu`, `cpu`, or `gpu,cpu` |
+| Accelerator | `accelerator` | `GPU`, `CPU`, `NPU`, `TPU`, or `unknown` |
 | Idle Unloaded | `is_idle_unloaded` | `true` if model was unloaded by keep-alive |
 | Requests | `metrics.requests_total` | Total requests processed |
 | Errors | `metrics.errors_total` | Total request errors |
@@ -59,13 +59,12 @@ OlliteRT's `GET /health?metrics=true` endpoint returns a JSON payload with serve
 
 ### Example `configuration.yaml`
 
+`GET /health` does not require authentication, even when bearer token auth is enabled.
+
 ```yaml
 rest:
   - resource: "http://PHONE_IP:8000/health?metrics=true"
     scan_interval: 30
-    # Uncomment if bearer auth is enabled:
-    # headers:
-    #   Authorization: "Bearer your-token"
     sensor:
       - name: "OlliteRT Status"
         value_template: "{{ value_json.status }}"
@@ -127,8 +126,10 @@ Use `GET` to read the current configuration. For compatibility, `POST` with an e
 | `top_k` | integer | Top-k sampling. You cannot set it for NPU models |
 | `top_p` | number | Nucleus sampling threshold. You cannot set it for NPU models |
 | `default_seed` | integer or `null` | Global non-negative seed override; `null` clears it. Overrides request-level seeds and applies without a model restart |
-| `accelerator` | string | Active model accelerator (`cpu`, `gpu`, or `npu`); read-only |
+| `accelerator` | string | Active model accelerator (`CPU`, `GPU`, `NPU`, or `TPU`); read-only |
 | `thinking_enabled` | boolean | Enable chain-of-thought mode |
+| `thinking_budget` | integer | Token budget for thinking (`128` - `32000`); `0` clears the override |
+| `speculative_decoding_enabled` | boolean | Whether speculative decoding (MTP) is active; read-only |
 | `auto_truncate_history` | boolean | Auto-drop older messages when context is full |
 | `auto_trim_prompts` | boolean | Hard-cut prompts as last resort when context overflows |
 | `warmup_enabled` | boolean | Run warmup inference on model load |

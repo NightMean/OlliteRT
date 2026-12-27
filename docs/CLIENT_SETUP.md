@@ -160,7 +160,7 @@ These steps apply to all integrations above.
 | **API Key** | Your bearer token (if auth is enabled — enter any value if required but auth is disabled) |
 | **Model** | Auto-discovered from OlliteRT — select the model from the dropdown |
 
-**Step 3 — Enable Force Transcription** in OlliteRT Settings → Home Assistant. This instructs the model to transcribe audio rather than respond to it conversationally.
+**Step 3 — Enable Force Transcription** in OlliteRT Settings → Model Behaviour. This instructs the model to transcribe audio rather than respond to it conversationally.
 
 **Step 4 — Set the STT provider** in your Assist pipeline (Settings → Voice assistants → edit your assistant):
 
@@ -252,10 +252,10 @@ claude
 **Pick the right model** in OlliteRT first — Claude Code sends a long system prompt and many tools (Bash, Edit, Read, etc.), so a Gemma-4-E2B-it or larger is the practical floor.
 
 > [!WARNING]
-> **Tool calls can fail with HTTP 500 on Gemma 4.** When the model emits a tool call whose argument is a string with quoted content (most Bash / Edit calls), LiteRT-LM 0.11.0 / 0.12.0's native function-call parser raises `INVALID_ARGUMENT` and the request errors out. Tracking upstream: <https://github.com/google-ai-edge/LiteRT-LM/issues/2418>. Workaround: turn off **Settings → Schema Injection** in OlliteRT so tool calls flow through the text-mode parser instead.
+> **Tool calls can fail with HTTP 500 on Gemma 4.** When the model emits a tool call whose argument is a string with quoted content (most Bash / Edit calls), LiteRT-LM's native function-call parser can raise `INVALID_ARGUMENT` and the request errors out. Tracking upstream: <https://github.com/google-ai-edge/LiteRT-LM/issues/2418>. Workaround: turn off **Settings → Model Behaviour → Tool Schema Injection (Experimental)** in OlliteRT so tool calls flow through the text-mode parser instead.
 
 > [!TIP]
-> If a request appears to hang for 30–60 s before producing output, that is on-device prefill — not a network issue. OlliteRT emits Anthropic `ping` events every 10 s during prefill so Claude Code's SSE timeout doesn't trigger; you can confirm the stream is alive in **Settings → Logs**.
+> If a request appears to hang for 30–60 s before producing output, that is on-device prefill — not a network issue. OlliteRT emits Anthropic `ping` events every 10 s during prefill so Claude Code's SSE timeout doesn't trigger; you can confirm the stream is alive in the top-level **Logs** tab.
 
 ## Anthropic SDKs
 

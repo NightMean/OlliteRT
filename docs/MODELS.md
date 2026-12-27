@@ -28,7 +28,7 @@
 | **Qwen 2.5 1.5B** | 1.5 GB | 4K | Text | 6 GB | Good text quality for its size, longer context than Gemma 3 1B |
 | **DeepSeek-R1 1.5B** | 1.7 GB | 4K | Text | 6 GB | Reasoning-focused, includes chain-of-thought |
 
-The models in this table are downloaded from [Hugging Face](https://huggingface.co/litert-community). OlliteRT runs `.litertlm` files on the device with Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) runtime.
+The models in this table are downloaded from Hugging Face ([litert-community](https://huggingface.co/litert-community) and [google](https://huggingface.co/google) for Gemma 3n). OlliteRT runs `.litertlm` files on the device with Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) runtime.
 
 ## Which Model Should I Pick?
 
@@ -78,7 +78,7 @@ The context window determines how much conversation history the model can "see" 
 > [!NOTE]
 > The word counts in the table above are approximate, based on ~0.75 words per token. Actual numbers vary depending on language, content type, and vocabulary — code and non-English text typically use more tokens per word.
 
-When a conversation exceeds the context window, OlliteRT can automatically compact older messages to fit. Three compaction strategies are available in Settings → Context Management (all disabled by default). See the [FAQ](FAQ.md#what-is-prompt-compaction) for details, or [Troubleshooting](TROUBLESHOOTING.md#long-conversations-fail--context-window-exceeded) if conversations are failing.
+When a conversation exceeds the context window, OlliteRT can automatically compact older messages to fit. Two compaction strategies (**Truncate Conversation History** and **Trim Prompt**) are available in Settings → Context Management (both disabled by default). See the [FAQ](FAQ.md#what-is-prompt-compaction) for details, or [Troubleshooting](TROUBLESHOOTING.md#long-conversations-fail--context-window-exceeded) if conversations are failing.
 
 ## Model Variants
 
@@ -128,22 +128,22 @@ Tap the **+** button on the Models screen to explore Hugging Face or ModelScope,
 - Select a `.litertlm` model file from your device storage
 
 **From a model list file (`.json`):**
-- Select a JSON file from your device that follows the [Model Allowlist Schema](MODEL_ALLOWLIST_SCHEMA.md) — all models in the list are added to your Models screen in one go
+- Select a JSON file from your device that follows the [Model Allowlist Schema](MODEL_ALLOWLIST_SCHEMA.md) — saves it as an enabled local model source and adds its models to your Models screen
 
 **From a model list URL (`.json`):**
-- Enter a URL pointing to a JSON model list (e.g. a raw GitHub link) — fetches the list and adds all models
+- Enter a URL pointing to a JSON model list (e.g. a raw GitHub link) — fetches the list, saves it as an enabled tracked model source, and adds its models to your Models screen
 
 > [!TIP]
-> The JSON file and URL imports are one-time operations — models are added but the source is not tracked. For ongoing access to a third-party model source with automatic refresh and update detection, [add it as a model source](#model-sources) instead.
+> JSON URL imports are saved as enabled tracked model sources that participate in automatic refresh (~24 hours) and update detection. JSON file imports are saved as local model sources (no remote URL to auto-refresh). You can enable, disable, or remove either type at any time under **Settings → Model Sources**.
 
 ### Import Dialog
 
 When importing a `.litertlm` file, the import dialog lets you configure the model before adding it:
 
 - **Name** — editable model name (file extension is preserved automatically). If the name conflicts with an existing imported model, you're prompted to replace it. Names that conflict with built-in models are rejected
-- **Capabilities** — toggle vision, audio, thinking, and tools support. These tell OlliteRT what to advertise — the model itself must actually support the capability
-- **Max tokens** — configure the maximum output length
-- **Context window** — set the model's context window size
+- **Default max tokens** — sets the model's context window size (prompt and output combined). For NPU files, this is locked to the compiled context size when detected from the file
+- **Sampling & accelerators** — configure default Top-K, Top-P, temperature, and compatible accelerators (sampling controls are disabled for NPU-only models)
+- **Capabilities** — toggle vision, audio, thinking, tools, and speculative decoding (MTP) support. These tell OlliteRT what to advertise — the model itself must actually support the capability
 
 You can also edit all of these settings after import via the model's inference settings (tap the gear icon on the model card). If the app stops during a file rename, it restores the old name or completes the rename when imported models are next loaded. The model's favorite and settings are preserved.
 

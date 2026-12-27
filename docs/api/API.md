@@ -8,6 +8,7 @@ OlliteRT exposes an OpenAI-compatible HTTP API. The listener address, client IP 
 - [Authentication](#authentication)
 - [Chat Completions](#chat-completions--post-v1chatcompletions)
 - [Text Completions](#text-completions--post-v1completions)
+- [Simple Generation](#simple-generation--post-generate)
 - [Responses API](#responses-api--post-v1responses)
 - [Anthropic Messages](#anthropic-messages--post-v1messages)
 - [Anthropic Token Counter](#anthropic-token-counter--post-v1messagescount_tokens)
@@ -17,7 +18,7 @@ OlliteRT exposes an OpenAI-compatible HTTP API. The listener address, client IP 
 - [Health](#health--get-health)
 - [Server Configuration](#server-configuration--get--post-v1serverconfig)
 - [Error Responses](#error-responses)
-- [Server Info](#server-info--get--or-get-v1)
+- [Server Info](#server-info--get--get-v1-or-get-apiversion)
 - [Prometheus Metrics](#prometheus-metrics--get-metrics)
 
 ---
@@ -29,17 +30,23 @@ OlliteRT exposes an OpenAI-compatible HTTP API. The listener address, client IP 
 | `POST` | `/v1/chat/completions` | OpenAI Chat Completions API (streaming + non-streaming) |
 | `POST` | `/v1/completions` | OpenAI Text Completions API |
 | `POST` | `/v1/responses` | OpenAI Responses API |
+| `POST` | `/generate` | Simple text generation (`{"prompt": "..."}`) |
 | `POST` | `/v1/messages` | Anthropic Messages API (streaming + non-streaming) |
 | `POST` | `/v1/messages/count_tokens` | Anthropic input-token estimator |
 | `POST` | `/v1/audio/transcriptions` | Audio transcription |
 | `GET`  | `/v1/models` | List available models |
 | `GET`  | `/v1/models/{id}` | Get detail for a specific model |
-| `GET`  | `/` or `/v1` | Server info (version, status, endpoints) |
-| `GET`  | `/health` | Health check (add `?metrics=true` for detailed JSON stats) |
+| `GET`  | `/debug/models` | Model list alias for debugging |
+| `GET`  | `/`, `/v1`, or `/api/version` | Server info (version, status, endpoints) |
+| `GET`  | `/health` or `/v1/health` | Health check (add `?metrics=true` for detailed JSON stats) |
 | `GET`  | `/metrics` | Prometheus metrics (exposition format) |
 | `GET`  | `/ping` | Simple liveness check — returns `{"status":"ok"}` |
-| `GET`  | `/v1/server/config` | Read model and server configuration |
-| `POST` | `/v1/server/config` | Update model and server configuration |
+| `HEAD` | `/`, `/v1`, `/ping`, `/health`, `/v1/health` | Liveness probes (headers only) |
+| `POST` | `/v1/server/stop` | Stop the server (requires REST API Integration) |
+| `POST` | `/v1/server/reload` | Reload the current model (requires REST API Integration) |
+| `POST` | `/v1/server/thinking` | Toggle thinking mode (requires REST API Integration) |
+| `GET`  | `/v1/server/config` | Read model and server configuration (requires REST API Integration) |
+| `POST` | `/v1/server/config` | Update model and server configuration (requires REST API Integration) |
 
 At most two inference requests, including token-count and audio requests, may be in
 flight at once. Additional requests receive HTTP 503 with `Retry-After` and can
@@ -76,7 +83,7 @@ In every example below the literal string `your-token` is purely a placeholder �
 See the [Security Guide](../SECURITY.md) for details on network exposure and credential storage.
 
 > [!TIP]
-> All inference endpoints accept the same core parameters (`temperature`, `top_p`, `top_k`, `max_tokens`, `stream`). The parameter tables below document each endpoint's full set. NPU models ignore `temperature`, `top_p`, and `top_k`.
+> Each inference endpoint accepts its own parameter set — see the tables below (for example, `/v1/completions` does not accept `top_k`, `/v1/responses` uses `max_output_tokens`, and `/generate` accepts only `prompt`). NPU models ignore `temperature`, `top_p`, `top_k`, and `seed`. Passing `max_tokens <= 0` (or `max_completion_tokens <= 0` / `max_output_tokens <= 0`), or sending images or audio to a model that does not support vision or audio, returns HTTP `400`.
 
 ## Chat Completions — `POST /v1/chat/completions`
 
@@ -84,19 +91,23 @@ See the [Security Guide](../SECURITY.md) for details on network exposure and cre
 
 | Parameter | Type | Required | Description |
 |:----------|:-----|:--------:|:------------|
-| `model` | string | Yes | Model name (e.g. `Gemma-4-E2B-it`) |
+| `model` | string | No | Model name (e.g. `Gemma-4-E2B-it`). Optional — defaults to the active model if omitted |
 | `messages` | array | Yes | Array of message objects (`role` + `content`) |
 | `stream` | boolean | No | Enable SSE streaming (default: `false`) |
 | `stream_options` | object | No | Streaming options. `{"include_usage": true}` requests a usage chunk before `[DONE]`. By default, OlliteRT always sends it |
 | `temperature` | number | No | Sampling temperature (0.0 - 2.0) |
 | `top_p` | number | No | Nucleus sampling threshold |
 | `top_k` | integer | No | Top-k sampling |
-| `max_tokens` | integer | No | Maximum tokens to generate |
-| `max_completion_tokens` | integer | No | Alias for `max_tokens` |
+| `seed` | integer | No | Deterministic sampling seed (32-bit; overridden when a server-wide default seed is configured, and ignored on NPU models) |
+| `frequency_penalty` | number | No | Native repetition penalty (`-2.0` to `2.0`; ignored when **Ignore Client Sampler Parameters** is enabled) |
+| `presence_penalty` | number | No | Native repetition penalty (`-2.0` to `2.0`; ignored when **Ignore Client Sampler Parameters** is enabled) |
+| `max_tokens` | integer | No | Maximum tokens to generate (must be `> 0`; values `<= 0` return HTTP `400`) |
+| `max_completion_tokens` | integer | No | Alias for `max_tokens` (must be `> 0`; values `<= 0` return HTTP `400`) |
 | `stop` | string or array | No | Stop sequence(s) |
+| `n` | integer | No | Number of completions to generate; must be `1` if provided (other values return HTTP `400`) |
 | `tools` | array | No | Tool/function definitions for [tool calling](../TROUBLESHOOTING.md#tool-calling-experimental) |
 | `tool_choice` | string or object | No | Tool selection strategy (`auto`, `none`, `required`, or specific tool) |
-| `response_format` | object | No | Response format (`{"type": "json_object"}` for JSON mode) |
+| `response_format` | object | No | Response format: `{"type": "json_object"}` for JSON mode, or `{"type": "json_schema", "json_schema": {"name": "...", "schema": {...}}}` for native JSON-schema constrained decoding |
 
 ### Message Object
 
@@ -132,7 +143,7 @@ For vision and audio input, use content parts:
 }
 ```
 
-Supported audio formats: `wav`, `mp3`, `ogg`, `flac`. Audio must be mono — stereo is automatically downmixed.
+Supported audio formats: `wav`, `mp3`, `ogg`, `flac`. Audio must be mono — stereo is automatically downmixed. Sending images or audio to a model that does not support vision or audio returns HTTP `400`.
 
 > [!TIP]
 > For dedicated audio transcription, use the [`/v1/audio/transcriptions`](#audio-transcriptions--post-v1audiotranscriptions) endpoint instead.
@@ -158,11 +169,23 @@ Supported audio formats: `wav`, `mp3`, `ogg`, `flac`. Audio must be mono — ste
     "prompt_tokens": 10,
     "completion_tokens": 8,
     "total_tokens": 18
+  },
+  "timings": {
+    "prompt_n": 10,
+    "prompt_ms": 420.0,
+    "prompt_per_token_ms": 42.0,
+    "prompt_per_second": 23.81,
+    "predicted_n": 8,
+    "predicted_ms": 510.0,
+    "predicted_per_token_ms": 63.75,
+    "predicted_per_second": 15.69
   }
 }
 ```
 
 `finish_reason` values: `"stop"` (natural end or stop sequence), `"length"` (output truncated by `max_tokens`), `"tool_calls"` (model invoked a tool).
+
+The optional non-standard `timings` object reports per-request prefill and decode performance (matching the llama.cpp / Open WebUI convention) and is omitted when timing data is unavailable. Non-streaming `/v1/completions` and `/generate` responses also include `timings` when available.
 
 > **Note:** The `system_fingerprint` field is always `null`. The LiteRT runtime does not expose a tokenizer or model configuration hash, so there is no meaningful fingerprint to generate. Clients that check this field should treat `null` as "unknown configuration."
 
@@ -196,13 +219,33 @@ To get this chunk only when the request has `stream_options: {"include_usage": t
 
 ## Text Completions — `POST /v1/completions`
 
+Does not accept `top_k`. Non-streaming responses include the optional `timings` object when timing data is available.
+
 | Parameter | Type | Required | Description |
 |:----------|:-----|:--------:|:------------|
-| `model` | string | Yes | Model name |
+| `model` | string | No | Model name (optional — defaults to the active model if omitted) |
 | `prompt` | string | Yes | Text prompt |
-| `stream` | boolean | No | Enable SSE streaming |
-| `temperature` | number | No | Sampling temperature |
-| `max_tokens` | integer | No | Maximum tokens to generate |
+| `stream` | boolean | No | Enable SSE streaming (default: `false`) |
+| `stream_options` | object | No | Streaming options (`{"include_usage": true}` requests a usage chunk before `[DONE]`) |
+| `temperature` | number | No | Sampling temperature (0.0 - 2.0) |
+| `top_p` | number | No | Nucleus sampling threshold |
+| `max_tokens` | integer | No | Maximum tokens to generate (must be `> 0`; values `<= 0` return HTTP `400`) |
+| `stop` | string or array | No | Stop sequence(s) |
+| `seed` | integer | No | Deterministic sampling seed |
+| `frequency_penalty` | number | No | Native repetition penalty (`-2.0` to `2.0`) |
+| `presence_penalty` | number | No | Native repetition penalty (`-2.0` to `2.0`) |
+| `n` | integer | No | Number of completions; must be `1` if provided (other values return HTTP `400`) |
+| `best_of` | integer | No | Must be `1` if provided (values `> 1` return HTTP `400`) |
+
+## Simple Generation — `POST /generate`
+
+Minimal non-streaming text generation endpoint against the currently loaded model. Accepts only `prompt` — no sampler overrides or streaming parameters:
+
+| Parameter | Type | Required | Description |
+|:----------|:-----|:--------:|:------------|
+| `prompt` | string | Yes | Raw text prompt |
+
+Returns `{"text": "...", "usage": {"prompt_tokens": ..., "completion_tokens": ..., "total_tokens": ...}, "timings": {...}}`.
 
 ## Responses API — `POST /v1/responses`
 
@@ -210,8 +253,8 @@ Alternative API format. Each request must contain the complete conversation, bec
 
 | Parameter | Type | Required | Description |
 |:----------|:-----|:--------:|:------------|
-| `model` | string | Yes | Model name |
-| `input` | string or array | Yes | Input text, or an array of messages, `function_call`, and `function_call_output` items. Message content can contain `input_text` and `input_image` parts. `messages` is accepted as another name |
+| `model` | string | No | Model name (optional — defaults to the active model if omitted) |
+| `input` | string or array | Yes | Input text, or an array of messages, `function_call`, and `function_call_output` items. Message content can contain `input_text` and `input_image` parts (images require a vision-capable model; otherwise HTTP `400`). `messages` is accepted as another name |
 | `instructions` | string | No | System instruction |
 | `stream` | boolean | No | Enable SSE streaming |
 | `tools` | array | No | Tool definitions |
@@ -219,7 +262,8 @@ Alternative API format. Each request must contain the complete conversation, bec
 | `temperature` | number | No | Sampling temperature |
 | `top_p` | number | No | Nucleus sampling threshold |
 | `top_k` | integer | No | Top-k sampling |
-| `max_output_tokens` | integer | No | Maximum tokens to generate |
+| `seed` | integer | No | Deterministic sampling seed |
+| `max_output_tokens` | integer | No | Maximum tokens to generate (must be `> 0`; values `<= 0` return HTTP `400`) |
 
 ### Streaming Response
 
@@ -281,7 +325,7 @@ Anthropic-compatible Messages API. Lets Claude Code and the official Anthropic S
 |:----------|:-----|:--------:|:------------|
 | `model` | string | Yes | Model name (e.g. `Gemma-4-E2B-it`) |
 | `messages` | array | Yes | Array of message objects (`role` + `content`) |
-| `max_tokens` | integer | Yes | Maximum tokens to generate |
+| `max_tokens` | integer | Yes | Maximum tokens to generate (must be `> 0`; values `<= 0` return HTTP `400`) |
 | `system` | string or array | No | System prompt — string for the simple form, or an array of `{type:"text", text:"..."}` blocks |
 | `stream` | boolean | No | Enable SSE streaming (default: `false`) |
 | `temperature` | number | No | Sampling temperature |
@@ -290,9 +334,9 @@ Anthropic-compatible Messages API. Lets Claude Code and the official Anthropic S
 | `stop_sequences` | array | No | Stop strings |
 | `tools` | array | No | Tool definitions in Anthropic shape (`{name, description, input_schema}`) |
 | `tool_choice` | object | No | `{type:"auto"}`, `{type:"any"}`, `{type:"none"}`, or `{type:"tool", name:"..."}` |
-| `thinking` | object | No | `{type:"enabled"}` / `{type:"disabled"}` — per-request override of the model's persisted thinking setting (only applied when the model supports thinking) |
+| `thinking` | object | No | `{type:"enabled", budget_tokens?: integer}` / `{type:"disabled"}` — per-request override of the model's persisted thinking setting and optional reasoning token budget (only applied when the model supports thinking) |
 
-The following Anthropic features are accepted on the wire but silently dropped because LiteRT-LM has no equivalent: `metadata`, `service_tier`, `cache_control`, `parallel_tool_calls`, echoed `thinking` blocks. URL-sourced images, document blocks, and `computer_*` / `text_editor_*` / `bash_*` tool types return HTTP 400.
+The following Anthropic features are accepted on the wire but silently dropped because LiteRT-LM has no equivalent: `metadata`, `service_tier`, `cache_control`, `parallel_tool_calls`, echoed `thinking` blocks. URL-sourced images, images sent to a model without vision capability, document blocks, and `computer_*` / `text_editor_*` / `bash_*` tool types return HTTP 400.
 
 ### Response (non-streaming)
 
@@ -307,9 +351,16 @@ The following Anthropic features are accepted on the wire but silently dropped b
   ],
   "stop_reason": "end_turn",
   "stop_sequence": null,
-  "usage": {"input_tokens": 12, "output_tokens": 4}
+  "usage": {
+    "input_tokens": 12,
+    "output_tokens": 4,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  }
 }
 ```
+
+`usage.cache_creation_input_tokens` and `usage.cache_read_input_tokens` are always `0` because prompt caching is not implemented.
 
 `stop_reason` is one of `end_turn`, `max_tokens`, `stop_sequence`, or `tool_use`. When `stop_sequence` fires, `stop_sequence` echoes the matched string. Tool calls produce `{type:"tool_use", id, name, input}` content blocks.
 
@@ -342,7 +393,7 @@ OlliteRT also emits `event: ping` events every 10 s while the model is still in 
 ### Known Issues
 
 > [!WARNING]
-> **Gemma 4 native tool calling is unreliable.** When a tool argument is a string containing quoted content (Bash command, Edit `old_string`, WebFetch URL, JSON-in-a-string), Gemma-4 emits its trained `<|"|>` quote delimiter for the inner quotes. LiteRT-LM 0.11.0 / 0.12.0's ANTLR function-call parser does not understand this token and raises `INVALID_ARGUMENT`, which surfaces as a 500 to the client. Affects every Anthropic tool-using client (notably Claude Code, which always sends Bash / Edit / Read tool definitions). Tracking upstream: <https://github.com/google-ai-edge/LiteRT-LM/issues/2418>. Workaround: turn off **Settings → Schema Injection** so tool calls go through the text-mode parser instead.
+> **Gemma 4 native tool calling is unreliable.** When a tool argument is a string containing quoted content (Bash command, Edit `old_string`, WebFetch URL, JSON-in-a-string), Gemma-4 emits its trained `<|"|>` quote delimiter for the inner quotes. LiteRT-LM's ANTLR function-call parser can fail on this token and raise `INVALID_ARGUMENT`, which surfaces as a 500 to the client. Affects every Anthropic tool-using client (notably Claude Code, which always sends Bash / Edit / Read tool definitions). Tracking upstream: <https://github.com/google-ai-edge/LiteRT-LM/issues/2418>. Workaround: turn off **Settings → Model Behaviour → Tool Schema Injection (Experimental)** so tool calls go through the text-mode parser instead.
 
 ### Example (curl, non-streaming)
 
@@ -398,7 +449,7 @@ Requires a model with audio capability (e.g. Gemma 4, Gemma 3n).
 
 | Field | Type | Required | Description |
 |:------|:-----|:--------:|:------------|
-| `file` | file | Yes | Audio file to transcribe (max 25 MB) |
+| `file` | file | Yes | Audio file to transcribe (max 50 MB) |
 | `model` | string | No | Model name (ignored — uses the currently loaded model) |
 | `language` | string | No | Language hint (e.g. `en`, `de`, `ja`) |
 | `prompt` | string | No | Context hint to guide transcription |
@@ -521,7 +572,7 @@ Appends server info and a `metrics` object to the base response:
 | `version` | string | OlliteRT version string |
 | `thinking_enabled` | boolean | Whether chain-of-thought mode is active |
 | `speculative_decoding_enabled` | boolean | Whether speculative decoding (MTP) is active |
-| `accelerator` | string | `gpu`, `cpu`, or `gpu,cpu` |
+| `accelerator` | string | `"GPU"`, `"CPU"`, `"NPU"`, `"TPU"`, or `"unknown"` |
 | `is_idle_unloaded` | boolean | `true` if model was unloaded by keep-alive timeout |
 | `metrics.requests_total` | integer | Total requests processed |
 | `metrics.errors_total` | integer | Total request errors |
@@ -564,7 +615,7 @@ following fields in a non-empty `POST` body to update them:
 | `top_k` | integer | Read/write | Top-k sampling. Not used on the NPU: a new value returns `400` |
 | `top_p` | number | Read/write | Nucleus sampling threshold. Not used on the NPU: a new value returns `400` |
 | `default_seed` | integer or `null` | Read/write | Server-wide non-negative seed override; `null` restores random seeding |
-| `accelerator` | string | Read-only | Active model accelerator (`cpu`, `gpu`, or `npu`) |
+| `accelerator` | string | Read-only | Active model accelerator (`"CPU"`, `"GPU"`, `"NPU"`, or `"TPU"`) |
 | `thinking_enabled` | boolean | Read/write | Chain-of-thought mode when the model supports it |
 | `thinking_budget` | integer | Read/write | Token budget for thinking; `0` clears the override |
 | `speculative_decoding_enabled` | boolean | Read-only | Whether speculative decoding is enabled |
@@ -584,14 +635,14 @@ are validated as a unit; an invalid request changes no configuration fields.
 {
   "model": "Gemma-4-E2B-it",
   "model_loaded": true,
-  "accelerator": "cpu",
+  "accelerator": "CPU",
   "temperature": 1.0,
   "default_seed": null,
   "keep_alive_minutes": 5
 }
 ```
 
-## Server Info — `GET /` or `GET /v1`
+## Server Info — `GET /`, `GET /v1`, or `GET /api/version`
 
 Returns server identity, version, status, update availability, and the full list of supported endpoints. Does not require authentication.
 
@@ -634,7 +685,9 @@ Returns server identity, version, status, update availability, and the full list
 ## Error Responses
 
 > [!NOTE]
-> All errors follow the standard OpenAI error format, so existing client libraries handle them correctly.
+> OpenAI and management endpoints return the standard OpenAI error format below. Anthropic endpoints (`/v1/messages`, `/v1/messages/count_tokens`, and `/v1/models/{id}` when called with an `anthropic-version` header) return the Anthropic error envelope (`{"type": "error", "error": {"type": "...", "message": "..."}}`).
+
+**OpenAI error format:**
 
 ```json
 {
@@ -647,16 +700,30 @@ Returns server identity, version, status, update availability, and the full list
 }
 ```
 
+**Anthropic error format (`/v1/messages*` and Anthropic-header `/v1/models/{id}`):**
+
+```json
+{
+  "type": "error",
+  "error": {
+    "type": "invalid_request_error",
+    "message": "max_tokens: required"
+  }
+}
+```
+
 | Status | When |
 |:-------|:-----|
-| `400` | Malformed request, missing required fields, an image or audio part that cannot be read (image links are not supported), or a prompt that is longer than the context of the model |
-| `401` | Missing or invalid bearer token |
-| `403` | Client IP access policy rejected the direct network peer |
-| `404` | Not Found — model or endpoint doesn't exist |
+| `400` | Malformed request, missing required fields, invalid parameter values (such as `max_tokens <= 0` or `n != 1`), media sent to a model without vision/audio capability, an image or audio part that cannot be read (image links are not supported), or a prompt that is longer than the context of the model |
+| `401` | Missing or invalid bearer token or `x-api-key` |
+| `403` | Client IP access policy rejected the direct network peer, or an anonymous browser request came from an untrusted origin / invalid Host |
+| `404` | Not Found — model or endpoint doesn't exist (or server control endpoint called while REST API Integration is disabled) |
 | `405` | Method Not Allowed — wrong HTTP method for endpoint |
-| `413` | Payload Too Large — request body exceeds size limit |
+| `408` | Request Timeout — request body read timed out after 2 minutes |
+| `413` | Payload Too Large — request body exceeds size/part limit or chunked transfer-encoding used on a JSON POST |
+| `415` | Unsupported Media Type — missing or non-`application/json` `Content-Type` header on a JSON POST endpoint (including `/v1/server/*`) |
 | `500` | Internal server error |
-| `503` | Model not loaded or server not ready |
+| `503` | Model not loaded, server not ready, or too many in-flight requests |
 
 A `500` after a timeout, a stop in the app, or a server stop, reload or model switch has the header `x-should-retry: false`, so that client libraries do not start the same generation again.
 
@@ -664,6 +731,6 @@ See [Troubleshooting → Connection Issues](../TROUBLESHOOTING.md#connection-iss
 
 ## Prometheus Metrics — `GET /metrics`
 
-Returns server metrics in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Includes 10 counters and 19 gauges covering throughput, latency, token counts, memory, and more.
+Returns server metrics in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Includes 30 metrics (10 counters and 20 gauges) covering throughput, latency, token counts, memory, and more.
 
 For the full list of metrics and Grafana setup, see the [Prometheus Integration Guide](../integrations/PROMETHEUS.md).

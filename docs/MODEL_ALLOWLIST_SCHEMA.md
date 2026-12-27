@@ -65,6 +65,7 @@ Each entry in the `models` array.
 | Field | Type | Default | Description |
 |:------|:-----|:--------|:------------|
 | `commitHash` | `string` | `""` | HuggingFace commit hash for download URL construction |
+| `displayName` | `string` | `null` | Optional human-friendly display name shown in the UI (defaults to `name` when omitted) |
 | `llmSupportImage` | `boolean` | `null` | Model supports vision/image input |
 | `llmSupportAudio` | `boolean` | `null` | Model supports audio input |
 | `llmSupportThinking` | `boolean` | `null` | Model supports extended thinking mode |
@@ -80,7 +81,7 @@ Each entry in the `models` array.
 | `minAppVersion` | `string` | `null` | Minimum app version required (semver, e.g. `"1.0.0"`) |
 | `maxAppVersion` | `string` | `null` | Maximum app version supported (semver) |
 | `updatableModelFiles` | `ModelFile[]` | `null` | Previous model file versions. When the app finds a downloaded file matching one of these (by `commitHash`) but not the current `commitHash`, the model is marked as updatable |
-| `updateInfo` | `string` | `null` | Changelog text shown in the update dialog and exposed via `update_info` REST API field |
+| `updateInfo` | `string` | `null` | Changelog text shown in the UI update dialog |
 | `parentModelName` | `string` | `null` | `name` of the entry in the same list that this one is a variant of (see [Variants](#variants)) |
 
 ### Variants
@@ -114,10 +115,10 @@ The `badge` field drives a data-driven chip displayed on model cards (icon + lab
 | `topK` | `int` | `64` | Top-K sampling parameter |
 | `topP` | `float` | `0.95` | Top-P (nucleus) sampling parameter |
 | `temperature` | `float` | `1.0` | Sampling temperature |
-| `accelerators` | `string` | `"gpu"` | Comma-separated list of accelerators: `cpu`, `gpu`, `npu` |
-| `visionAccelerator` | `string` | `"gpu"` | Accelerator for vision encoder: `cpu`, `gpu`, `npu` |
+| `accelerators` | `string` | `"gpu"` | Comma-separated list of accelerators: `cpu`, `gpu`, `npu`, `tpu` |
+| `visionAccelerator` | `string` | `"gpu"` | Accelerator for vision encoder: `cpu`, `gpu`, `npu`, `tpu` |
 | `maxContextLength` | `int` | `null` | Maximum context window size in tokens. For an `npu` entry, the size that the file was compiled for |
-| `maxTokens` | `int` | `1024` | Maximum output tokens per response |
+| `maxTokens` | `int` | `1024` | Default context window size in tokens (prompt and output combined) |
 
 ---
 
@@ -205,10 +206,10 @@ Represents a previous model file version. Used in `updatableModelFiles` to detec
 
 | File | Role |
 |:-----|:-----|
-| `data/ModelAllowlist.kt` | `AllowedModel` and `ModelAllowlist` data classes |
-| `data/ModelAllowlistJson.kt` | JSON decoder with `kotlinx.serialization` |
-| `data/ModelBadge.kt` | `ModelBadge` sealed class and `fromKey()` factory |
-| `data/Model.kt` | Domain `Model` class (output of `AllowedModel.toModel()`) |
-| `ui/common/modelitem/ModelBadgeChip.kt` | Badge chip composable |
-| `ui/modelmanager/ModelAllowlistLoader.kt` | Asset/disk/network loader for the allowlist |
+| `data/allowlist/ModelAllowlist.kt` | `AllowedModel` and `ModelAllowlist` data classes |
+| `data/allowlist/ModelAllowlistJson.kt` | JSON decoder with `kotlinx.serialization` |
+| `data/model/ModelBadge.kt` | `ModelBadge` sealed class and `fromKey()` factory |
+| `data/model/Model.kt` | Domain `Model` class (output of `AllowedModel.toModel()`) |
+| `ui/modelmanager/components/ModelBadgeChip.kt` | Badge chip composable |
+| `data/allowlist/ModelAllowlistLoader.kt` | Asset/disk/network loader for the allowlist |
 | `worker/AllowlistRefreshWorker.kt` | Periodic background worker that fetches allowlist updates and fires model update notifications |
