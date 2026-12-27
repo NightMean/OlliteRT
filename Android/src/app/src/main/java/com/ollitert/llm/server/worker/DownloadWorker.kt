@@ -23,8 +23,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.SystemClock
-import android.system.ErrnoException
-import android.system.OsConstants
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
@@ -35,6 +33,8 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.ollitert.llm.server.MainActivity
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.createDirectories
+import com.ollitert.llm.server.common.isCausedByFullStorage
 import com.ollitert.llm.server.data.storage.DOWNLOAD_FOREGROUND_UPDATE_INTERVAL_MS
 import com.ollitert.llm.server.data.storage.DOWNLOAD_PROGRESS_UPDATE_INTERVAL_MS
 import com.ollitert.llm.server.data.storage.DOWNLOAD_SPEED_ROLLING_BUFFER_SIZE
@@ -243,16 +243,9 @@ private class HttpErrorException(
 private const val FOREGROUND_NOTIFICATION_CHANNEL_ID = "model_download_channel_foreground"
 private var channelCreated = false
 
-/**
- * Android gives a failed file write the system error as its cause. Little free space alone does
- * not show this: a broken connection can occur on an almost full phone too.
- */
-internal fun isStorageFull(error: IOException): Boolean =
-  // A complete file that could not get its final name stays for the next try.
-  error !is DownloadFinalizationException &&
-    generateSequence<Throwable>(error) { it.cause }.any { cause ->
-      cause is ErrnoException && (cause.errno == OsConstants.ENOSPC || cause.errno == OsConstants.EDQUOT)
-    }
+// A complete file that could not get its final name stays for the next try.
+internal fun isStorageFull(error: Exception): Boolean =
+  error !is DownloadFinalizationException && error.isCausedByFullStorage()
 
 @HiltWorker
 class DownloadWorker @AssistedInject internal constructor(
@@ -390,7 +383,7 @@ class DownloadWorker @AssistedInject internal constructor(
           if (!outputDir.canonicalFile.path.startsWith(externalPrefix)) {
             throw UnsafeDownloadPathException("Download output directory escapes external files directory")
           }
-          if (!outputDir.isDirectory && !outputDir.mkdirs()) throw IOException("Could not create download directory")
+          createDirectories(outputDir)
 
           // Sequential download -- parallel would speed up multi-file models but complicates progress tracking
           var downloadedBytes = 0L
@@ -585,27 +578,8 @@ class DownloadWorker @AssistedInject internal constructor(
         } catch (e: IOException) {
           logDownloadFailure("Download I/O failed", e)
 
-          // When the storage is full, the partial .tmp files are actively harmful — they
-          // consume the space and can't be resumed meaningfully. Delete them to give the
-          // user their storage back. After all other errors, keep them so that the
-          // download can resume.
           val isDiskFull = isStorageFull(e)
-
-          if (isDiskFull) {
-            var freedBytes = 0L
-            for (tmpFile in createdTmpFiles) {
-              if (tmpFile.exists()) {
-                val size = tmpFile.length()
-                if (tmpFile.delete()) {
-                  freedBytes += size
-                  Log.i(TAG, "Disk full — deleted partial download: ${tmpFile.name} (${size} bytes)")
-                }
-              }
-            }
-            if (freedBytes > 0) {
-              Log.i(TAG, "Freed ${freedBytes} bytes of partial downloads due to low storage")
-            }
-          }
+          if (isDiskFull) deletePartialFiles(createdTmpFiles)
 
           val errorMessage = if (isDiskFull) {
             applicationContext.getString(R.string.download_error_disk_full)
@@ -642,15 +616,31 @@ class DownloadWorker @AssistedInject internal constructor(
           )
         } catch (e: Exception) {
           logDownloadFailure("Unexpected error during download", e)
+          // The progress goes to a database, which can be the first to find that the storage is full.
+          val isDiskFull = isStorageFull(e)
+          if (isDiskFull) deletePartialFiles(createdTmpFiles)
           DownloadOutcome.Failed(
             Data.Builder().putString(
               KEY_MODEL_DOWNLOAD_ERROR_MESSAGE,
-              applicationContext.getString(R.string.download_error_network)
+              applicationContext.getString(if (isDiskFull) R.string.download_error_disk_full else R.string.download_error_network)
             ).build()
           )
         }
       }
     }
+  }
+
+  /**
+   * On a full phone, partial files use the space that the user needs, and the download cannot
+   * continue. After all other errors they stay, so that the download can resume.
+   */
+  private fun deletePartialFiles(files: List<File>) {
+    var freedBytes = 0L
+    for (file in files) {
+      val size = file.length()
+      if (file.exists() && file.delete()) freedBytes += size
+    }
+    Log.i(TAG, "Storage full, deleted $freedBytes bytes of partial downloads")
   }
 
   private suspend fun extractDownloadedModel(archive: File, destination: File) {
