@@ -27,6 +27,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import java.io.IOException
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -330,6 +331,28 @@ class RepositoryManagerTest {
     assertEquals("HTTP 503", byId.getValue("http-fail").lastError)
     assertEquals("Connection timed out", byId.getValue("net-fail").lastError)
     assertTrue(byId.getValue("public-http").lastError.isNotEmpty())
+  }
+
+  @Test
+  fun refreshAllContinuesWhenTheResultOfASourceCannotBeStored() = runTest {
+    val stored = FakeProtoDataStoreRepository()
+    for (id in listOf("first", "second")) {
+      stored.addRepository(Repository(
+        id = id, url = "https://example.test/$id.json", enabled = true, isBuiltIn = false,
+        contentVersion = 1, lastRefreshMs = 0L, lastError = "",
+      ))
+    }
+    val fullStorage = object : ProtoDataStoreRepository by stored {
+      override suspend fun changeRepository(id: String, change: (Repository) -> Repository) =
+        throw IOException("No space left on device")
+    }
+
+    val result = RepositoryManager(fullStorage, mockk(relaxed = true))
+      .refreshAll(mockk(relaxed = true)) { url ->
+        if (url.contains("first")) FetchResult.HttpError(503) else FetchResult.Success("not JSON")
+      }
+
+    assertEquals(setOf("first", "second"), result.failedRepoIds)
   }
 
   @Test

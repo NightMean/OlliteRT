@@ -214,13 +214,13 @@ class RepositoryManager @Inject constructor(
           is FetchResult.HttpError -> {
             val errorMessage = "HTTP ${fetchResult.code}".take(MAX_REPO_ERROR_LENGTH)
             failedIds.add(repo.id)
-            protoDataStoreRepository.changeRepository(repo.id) { it.copy(lastError = errorMessage) }
+            updateSourceInfo(repo.id) { it.copy(lastError = errorMessage) }
             continue
           }
           is FetchResult.NetworkError -> {
             val errorMessage = fetchResult.message.ifBlank { UNKNOWN_ERROR_FALLBACK }.take(MAX_REPO_ERROR_LENGTH)
             failedIds.add(repo.id)
-            protoDataStoreRepository.changeRepository(repo.id) { it.copy(lastError = errorMessage) }
+            updateSourceInfo(repo.id) { it.copy(lastError = errorMessage) }
             continue
           }
           FetchResult.PublicHttpRefused -> {
@@ -228,7 +228,7 @@ class RepositoryManager @Inject constructor(
               .ifBlank { "http:// is allowed only in the own network" }
               .take(MAX_REPO_ERROR_LENGTH)
             failedIds.add(repo.id)
-            protoDataStoreRepository.changeRepository(repo.id) { it.copy(lastError = errorMessage) }
+            updateSourceInfo(repo.id) { it.copy(lastError = errorMessage) }
             continue
           }
         }
@@ -251,7 +251,7 @@ class RepositoryManager @Inject constructor(
         if (allowlist.contentVersion <= minVersion) {
           Log.d(TAG, "Repo '${repo.id}': fetched v${allowlist.contentVersion} <= min v$minVersion — skipping")
           if (repo.lastError.isNotEmpty()) {
-            protoDataStoreRepository.changeRepository(repo.id) { it.copy(lastRefreshMs = System.currentTimeMillis(), lastError = "") }
+            updateSourceInfo(repo.id) { it.copy(lastRefreshMs = System.currentTimeMillis(), lastError = "") }
           }
           continue
         }
@@ -263,7 +263,7 @@ class RepositoryManager @Inject constructor(
           failedIds.add(repo.id)
           continue
         }
-        protoDataStoreRepository.changeRepository(repo.id) {
+        updateSourceInfo(repo.id) {
           it.copy(
             contentVersion = allowlist.contentVersion,
             lastRefreshMs = System.currentTimeMillis(),
@@ -277,10 +277,24 @@ class RepositoryManager @Inject constructor(
       } catch (e: Exception) {
         Log.w(TAG, "Failed to refresh repo '${repo.id}'", e)
         failedIds.add(repo.id)
-        protoDataStoreRepository.changeRepository(repo.id) { it.copy(lastError = e.message?.take(MAX_REPO_ERROR_LENGTH) ?: UNKNOWN_ERROR_FALLBACK) }
+        updateSourceInfo(repo.id) { it.copy(lastError = e.message?.take(MAX_REPO_ERROR_LENGTH) ?: UNKNOWN_ERROR_FALLBACK) }
       }
     }
     RefreshResult(failedRepoIds = failedIds, refreshed = refreshed)
+  }
+
+  /**
+   * Stores the result of a refresh, which only the source screens show. With a full storage this
+   * fails, and that must not stop the refresh of the other sources or the load of the saved lists.
+   */
+  private suspend fun updateSourceInfo(repoId: String, change: (Repository) -> Repository) {
+    try {
+      protoDataStoreRepository.changeRepository(repoId, change)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.e(TAG, "Failed to store the refresh result of repo '$repoId'", e)
+    }
   }
 
   private fun fetchBoundedJsonResult(url: String): FetchResult =
