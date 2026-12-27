@@ -191,10 +191,13 @@ fun ModelFilterSection(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        MoreFiltersButton(
-          active = showMoreFilters || activeCapabilities.isNotEmpty(),
-          onClick = onToggleMoreFilters,
-        )
+        // The panel has only these filters, so without them it would be empty.
+        if (availableCapabilityFilters.isNotEmpty()) {
+          MoreFiltersButton(
+            active = showMoreFilters || activeCapabilities.isNotEmpty(),
+            onClick = onToggleMoreFilters,
+          )
+        }
         SortButton(
           activeSort = activeSort,
           sortAscending = sortAscending,
@@ -208,7 +211,7 @@ fun ModelFilterSection(
 
     // Expandable capability filters
     AnimatedVisibility(
-      visible = showMoreFilters,
+      visible = showMoreFilters && availableCapabilityFilters.isNotEmpty(),
       enter = expandVertically(),
       exit = shrinkVertically(),
     ) {
