@@ -450,10 +450,10 @@ private fun RepositoryRow(
       )
       if (repo.lastError.isNotEmpty()) {
         Text(
-          text = repo.lastError,
+          text = LocalContext.current.sourceErrorText(repo.lastError),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.error,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
       }

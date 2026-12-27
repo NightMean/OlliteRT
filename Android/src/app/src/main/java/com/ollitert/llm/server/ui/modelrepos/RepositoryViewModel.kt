@@ -28,6 +28,7 @@ import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 import com.ollitert.llm.server.data.allowlist.FetchResult
 import com.ollitert.llm.server.data.allowlist.downloadUrls
 import com.ollitert.llm.server.data.allowlist.fetchBoundedResult
+import com.ollitert.llm.server.data.allowlist.toLastError
 import com.ollitert.llm.server.data.allowlist.findPublicHttpUrls
 import com.ollitert.llm.server.data.allowlist.hasOnlyRefusedDownloads
 import com.ollitert.llm.server.data.allowlist.withUsableAccelerator
@@ -304,14 +305,10 @@ class RepositoryViewModel @Inject constructor(
 
     val body = when (val result = fetchBoundedResult(normalizedUrl, "OlliteRT-AddRepo")) {
       is FetchResult.Success -> result.body
-      is FetchResult.HttpError -> return AddRepoResult.Error(when (result.code) {
-        401, 403 -> context.getString(R.string.repo_error_access_denied)
-        404 -> context.getString(R.string.repo_error_not_found)
-        else -> context.getString(R.string.repo_error_http, result.code)
-      })
-      is FetchResult.NetworkError -> return AddRepoResult.Error(result.message)
-      FetchResult.PublicHttpRefused ->
-        return AddRepoResult.Error(context.getString(R.string.http_only_in_own_network), canRetry = false)
+      else -> return AddRepoResult.Error(
+        context.sourceErrorText(result.toLastError()),
+        canRetry = result !is FetchResult.PublicHttpRefused,
+      )
     }
 
     val allowlist: ModelAllowlist

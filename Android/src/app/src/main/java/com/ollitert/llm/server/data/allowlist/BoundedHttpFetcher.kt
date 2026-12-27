@@ -24,8 +24,11 @@ import java.io.IOException
 import java.io.Reader
 import java.net.HttpURLConnection
 import java.net.MalformedURLException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 
 private const val TAG = "OlliteRT.HttpFetcher"
 private const val HTTP_ERROR_PREFIX_CHARS = 4096
@@ -53,7 +56,7 @@ internal fun Reader.readBoundedText(maxChars: Int, allowTruncation: Boolean = fa
 sealed class FetchResult {
   data class Success(val body: String) : FetchResult()
   data class HttpError(val code: Int) : FetchResult()
-  data class NetworkError(val message: String) : FetchResult()
+  data class NetworkError(val error: SourceError) : FetchResult()
   /** An http:// address outside the user's own network. */
   data object PublicHttpRefused : FetchResult()
 }
@@ -80,7 +83,7 @@ fun fetchBoundedResult(
 ): FetchResult {
   if (redirectCount > MAX_REDIRECTS) {
     Log.w(TAG, "Too many redirects for ${loggableUrl(url)}")
-    return FetchResult.NetworkError("Too many redirects")
+    return FetchResult.NetworkError(SourceError.REDIRECT_REFUSED)
   }
   val connection = try {
     requireOwnNetworkForHttp(URL(url))
@@ -90,10 +93,10 @@ fun fetchBoundedResult(
     return FetchResult.PublicHttpRefused
   } catch (e: UnknownHostException) {
     Log.w(TAG, "Unknown host for ${loggableUrl(url)}")
-    return FetchResult.NetworkError(e.message ?: "Unknown host")
+    return FetchResult.NetworkError(SourceError.of(e))
   } catch (e: Exception) {
     Log.w(TAG, "Invalid URL (${e.javaClass.simpleName})")
-    return FetchResult.NetworkError("Invalid URL")
+    return FetchResult.NetworkError(SourceError.INVALID_URL)
   }
   try {
     connection.connectTimeout = HTTP_CONNECT_TIMEOUT_MS
@@ -105,21 +108,21 @@ fun fetchBoundedResult(
       val location = connection.getHeaderField("Location")
       if (location == null) {
         Log.w(TAG, "Redirect with no Location header")
-        return FetchResult.NetworkError("Redirect with no Location header")
+        return FetchResult.NetworkError(SourceError.REDIRECT_REFUSED)
       }
       // The target can be relative. Hugging Face answers so for small files, such as a model list.
       val current = URL(url)
       val target = try { URL(current, location) } catch (_: MalformedURLException) { null }
       if (current.protocol == "https" && target?.protocol == "http") {
         Log.w(TAG, "Rejecting HTTPS→HTTP redirect downgrade from ${loggableUrl(url)}")
-        return FetchResult.NetworkError("Redirect from HTTPS to HTTP is not allowed")
+        return FetchResult.NetworkError(SourceError.REDIRECT_REFUSED)
       }
       if (target?.protocol == "https" || target?.protocol == "http") {
         connection.disconnect()
         return fetchBoundedResult(target.toString(), userAgent, redirectCount + 1, openConnection)
       }
       Log.w(TAG, "Rejecting redirect to unsupported protocol from ${loggableUrl(url)}")
-      return FetchResult.NetworkError("Redirect to unsupported protocol")
+      return FetchResult.NetworkError(SourceError.REDIRECT_REFUSED)
     }
     if (code !in 200..299) {
       Log.w(TAG, "Fetch failed: HTTP $code for ${loggableUrl(url)}")
@@ -127,14 +130,20 @@ fun fetchBoundedResult(
     }
     val contentLength = connection.getHeaderField("Content-Length")?.toLongOrNull()
     if (contentLength != null && contentLength > MAX_ALLOWLIST_RESPONSE_BYTES) {
-      return FetchResult.NetworkError("Response too large (>${MAX_ALLOWLIST_RESPONSE_BYTES / 1024 / 1024}MB)")
+      Log.w(TAG, "Response with $contentLength bytes is too large for ${loggableUrl(url)}")
+      return FetchResult.NetworkError(SourceError.TOO_LARGE)
     }
     val body = connection.inputStream.bufferedReader().use { it.readBoundedText(MAX_ALLOWLIST_RESPONSE_BYTES.toInt()) }
-      ?: return FetchResult.NetworkError("Response too large")
+    if (body == null) {
+      Log.w(TAG, "Response is too large for ${loggableUrl(url)}")
+      return FetchResult.NetworkError(SourceError.TOO_LARGE)
+    }
     return FetchResult.Success(body)
   } catch (e: IOException) {
-    Log.w(TAG, "Network error fetching ${loggableUrl(url)} (${e.javaClass.simpleName})")
-    return FetchResult.NetworkError(e.message ?: "Network error")
+    // Other exceptions, such as the one for an invalid host, can hold the complete URL with a token.
+    val detail = if (e is SocketException || e is SocketTimeoutException || e is SSLException) ": ${e.message}" else ""
+    Log.w(TAG, "Network error fetching ${loggableUrl(url)} (${e.javaClass.simpleName}$detail)")
+    return FetchResult.NetworkError(SourceError.of(e))
   } finally {
     connection.disconnect()
   }

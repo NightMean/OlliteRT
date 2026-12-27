@@ -27,7 +27,13 @@ import io.mockk.verify
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.MalformedURLException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -141,8 +147,7 @@ class BoundedHttpFetcherTest {
       redirectCount = MAX_REDIRECTS + 1,
       openConnection = openConnection,
     )
-    assertTrue(result is FetchResult.NetworkError)
-    assertTrue((result as FetchResult.NetworkError).message.contains("Too many redirects"))
+    assertEquals(FetchResult.NetworkError(SourceError.REDIRECT_REFUSED), result)
   }
 
   @Test
@@ -150,8 +155,7 @@ class BoundedHttpFetcherTest {
     every { mockConnection.responseCode } returns 301
     every { mockConnection.getHeaderField("Location") } returns null
     val result = fetchBoundedResult("https://example.com/old", "TestAgent", openConnection = openConnection)
-    assertTrue(result is FetchResult.NetworkError)
-    assertTrue((result as FetchResult.NetworkError).message.contains("no Location"))
+    assertEquals(FetchResult.NetworkError(SourceError.REDIRECT_REFUSED), result)
   }
 
   @Test
@@ -159,8 +163,7 @@ class BoundedHttpFetcherTest {
     every { mockConnection.responseCode } returns 302
     every { mockConnection.getHeaderField("Location") } returns "http://example.com/insecure"
     val result = fetchBoundedResult("https://example.com/secure", "TestAgent", openConnection = openConnection)
-    assertTrue(result is FetchResult.NetworkError)
-    assertTrue((result as FetchResult.NetworkError).message.contains("HTTPS to HTTP"))
+    assertEquals(FetchResult.NetworkError(SourceError.REDIRECT_REFUSED), result)
   }
 
   @Test
@@ -168,8 +171,7 @@ class BoundedHttpFetcherTest {
     every { mockConnection.responseCode } returns 307
     every { mockConnection.getHeaderField("Location") } returns "ftp://example.com/file"
     val result = fetchBoundedResult("https://example.com/redirect", "TestAgent", openConnection = openConnection)
-    assertTrue(result is FetchResult.NetworkError)
-    assertTrue((result as FetchResult.NetworkError).message.contains("unsupported protocol"))
+    assertEquals(FetchResult.NetworkError(SourceError.REDIRECT_REFUSED), result)
   }
 
   @Test
@@ -218,8 +220,7 @@ class BoundedHttpFetcherTest {
     every { mockConnection.responseCode } returns 200
     every { mockConnection.getHeaderField("Content-Length") } returns "${MAX_ALLOWLIST_RESPONSE_BYTES + 1}"
     val result = fetchBoundedResult("https://example.com/huge", "TestAgent", openConnection = openConnection)
-    assertTrue(result is FetchResult.NetworkError)
-    assertTrue((result as FetchResult.NetworkError).message.contains("too large"))
+    assertEquals(FetchResult.NetworkError(SourceError.TOO_LARGE), result)
   }
 
   @Test
@@ -233,19 +234,35 @@ class BoundedHttpFetcherTest {
   // ── Network errors ─────────────────────────────────────────────────────
 
   @Test
-  fun `fetchBoundedResult - IOException returns NetworkError`() {
-    every { mockConnection.responseCode } throws IOException("Connection refused")
-    val result = fetchBoundedResult("https://example.com/down", "TestAgent", openConnection = openConnection)
-    assertTrue(result is FetchResult.NetworkError)
-    assertTrue((result as FetchResult.NetworkError).message.contains("Connection refused"))
+  fun `fetchBoundedResult - the log never holds a token of the URL`() {
+    val url = "https://user:password@example.com:99999/list.json?token=secret"
+    every { mockConnection.responseCode } throws MalformedURLException("Invalid URL: INVALID_PORT for $url")
+    fetchBoundedResult(url, "TestAgent", openConnection = openConnection)
+    verify(exactly = 0) { Log.w(any<String>(), match<String> { "secret" in it || "password" in it }) }
+  }
+
+  @Test
+  fun `fetchBoundedResult - each connection problem has its own error`() {
+    val errors = mapOf(
+      UnknownHostException("Unable to resolve host \"example.com\"") to SourceError.NO_CONNECTION,
+      SocketTimeoutException("timeout") to SourceError.TIMEOUT,
+      SSLHandshakeException("Trust anchor for certification path not found.") to SourceError.SECURE_CONNECTION_FAILED,
+      ConnectException("Connection refused") to SourceError.CONNECTION_FAILED,
+      SSLException("Read error: Software caused connection abort") to SourceError.CONNECTION_FAILED,
+      MalformedURLException("Invalid URL: INVALID_PORT") to SourceError.INVALID_URL,
+    )
+    for ((exception, error) in errors) {
+      every { mockConnection.responseCode } throws exception
+      val result = fetchBoundedResult("https://example.com/down", "TestAgent", openConnection = openConnection)
+      assertEquals(FetchResult.NetworkError(error), result)
+    }
   }
 
   @Test
   fun `fetchBoundedResult - openConnection exception returns NetworkError`() {
     val throwingFactory: (String) -> HttpURLConnection = { throw IllegalArgumentException("bad url") }
     val result = fetchBoundedResult("not-a-url", "TestAgent", openConnection = throwingFactory)
-    assertTrue(result is FetchResult.NetworkError)
-    assertTrue((result as FetchResult.NetworkError).message.contains("Invalid URL"))
+    assertEquals(FetchResult.NetworkError(SourceError.INVALID_URL), result)
   }
 
   // ── Connection configuration ───────────────────────────────────────────

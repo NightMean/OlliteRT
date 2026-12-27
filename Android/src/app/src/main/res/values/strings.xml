@@ -1195,6 +1195,13 @@
   <string name="repo_error_already_added">This repository is already added</string>
   <string name="repo_error_access_denied">Access denied — private repositories are not supported</string>
   <string name="repo_error_not_found">No file found at this URL</string>
+  <string name="repo_error_no_connection">No internet connection, or the server was not found</string>
+  <string name="repo_error_timeout">The server did not respond in time</string>
+  <string name="repo_error_connection_failed">The connection to the server failed</string>
+  <string name="repo_error_secure_connection_failed">Could not make a secure connection to the server</string>
+  <string name="repo_error_redirect_refused">The server sent a redirect that cannot be used</string>
+  <string name="repo_error_too_large">The model list is too large</string>
+  <string name="repo_error_unknown">Could not load the model list</string>
   <string name="repo_error_http">Server returned an error (HTTP %1$d)</string>
   <string name="repo_error_invalid_model_list">Could not load a valid model list from this URL</string>
   <string name="repo_error_empty_model_list">This URL does not contain a valid model list</string>

@@ -18,6 +18,7 @@ package com.ollitert.llm.server.ui.modelrepos
 
 import android.content.Context
 import android.util.Log
+import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.allowlist.AllowedModel
 import com.ollitert.llm.server.data.allowlist.DefaultConfig
 import com.ollitert.llm.server.data.allowlist.ModelAllowlist
@@ -66,6 +67,20 @@ class RepositoryViewModelHelpersTest {
   fun tearDown() {
     Dispatchers.resetMain()
     unmockkStatic(Log::class)
+  }
+
+  @Test
+  fun lastErrorNeverShowsTheExceptionTextOfEarlierVersions() {
+    val context: Context = mockk()
+    every { context.getString(any()) } answers { "text ${firstArg<Int>()}" }
+    every { context.getString(R.string.repo_error_http, 503) } returns "Server error 503"
+
+    assertEquals(
+      "text ${R.string.repo_error_unknown}",
+      context.sourceErrorText("Unable to resolve host \"example.test\": No address associated with hostname"),
+    )
+    assertEquals("text ${R.string.repo_error_no_connection}", context.sourceErrorText("no_connection"))
+    assertEquals("Server error 503", context.sourceErrorText("HTTP 503"))
   }
 
   // --- getDownloadedModelCountForRepo ---

@@ -34,5 +34,3 @@ const val MAX_REDIRECTS = 5
 const val MAX_MODELS_PER_REPO = 500
 const val REPO_LIMIT_WARNING_THRESHOLD = 16
 const val UNKNOWN_REPO_LABEL = "Unknown"
-const val MAX_REPO_ERROR_LENGTH = 200
-const val UNKNOWN_ERROR_FALLBACK = "Unknown error"

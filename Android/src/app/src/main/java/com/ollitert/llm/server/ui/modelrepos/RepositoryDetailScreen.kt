@@ -170,7 +170,7 @@ fun RepositoryDetailScreen(
           if (repo.lastError.isNotEmpty()) {
             DetailRow(
               label = stringResource(R.string.repo_detail_last_error),
-              value = repo.lastError,
+              value = LocalContext.current.sourceErrorText(repo.lastError),
               isError = true,
             )
           }

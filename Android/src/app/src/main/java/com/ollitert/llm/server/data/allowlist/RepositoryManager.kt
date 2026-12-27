@@ -22,7 +22,6 @@ import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 
 import android.content.Context
 import android.util.Log
-import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.SemVer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -209,29 +208,13 @@ class RepositoryManager @Inject constructor(
     for (repo in repos) {
       if (!repo.enabled || repo.url.isBlank()) continue
       try {
-        val rawJson = when (val fetchResult = fetchJson(repo.url)) {
-          is FetchResult.Success -> fetchResult.body
-          is FetchResult.HttpError -> {
-            val errorMessage = "HTTP ${fetchResult.code}".take(MAX_REPO_ERROR_LENGTH)
-            failedIds.add(repo.id)
-            updateSourceInfo(repo.id) { it.copy(lastError = errorMessage) }
-            continue
-          }
-          is FetchResult.NetworkError -> {
-            val errorMessage = fetchResult.message.ifBlank { UNKNOWN_ERROR_FALLBACK }.take(MAX_REPO_ERROR_LENGTH)
-            failedIds.add(repo.id)
-            updateSourceInfo(repo.id) { it.copy(lastError = errorMessage) }
-            continue
-          }
-          FetchResult.PublicHttpRefused -> {
-            val errorMessage = context.getString(R.string.http_only_in_own_network)
-              .ifBlank { "http:// is allowed only in the own network" }
-              .take(MAX_REPO_ERROR_LENGTH)
-            failedIds.add(repo.id)
-            updateSourceInfo(repo.id) { it.copy(lastError = errorMessage) }
-            continue
-          }
+        val fetchResult = fetchJson(repo.url)
+        if (fetchResult !is FetchResult.Success) {
+          failedIds.add(repo.id)
+          updateSourceInfo(repo.id) { it.copy(lastError = fetchResult.toLastError()) }
+          continue
         }
+        val rawJson = fetchResult.body
         val allowlist = ModelAllowlistJson.decode(rawJson)
         if (allowlist.models.isEmpty()) {
           Log.w(TAG, "Fetched allowlist for '${repo.id}' is empty — skipping disk write")
@@ -277,7 +260,9 @@ class RepositoryManager @Inject constructor(
       } catch (e: Exception) {
         Log.w(TAG, "Failed to refresh repo '${repo.id}'", e)
         failedIds.add(repo.id)
-        updateSourceInfo(repo.id) { it.copy(lastError = e.message?.take(MAX_REPO_ERROR_LENGTH) ?: UNKNOWN_ERROR_FALLBACK) }
+        // The decoder reports damaged content with a subclass of this exception.
+        val error = if (e is IllegalArgumentException) SourceError.INVALID_LIST else SourceError.UNKNOWN
+        updateSourceInfo(repo.id) { it.copy(lastError = error.code) }
       }
     }
     RefreshResult(failedRepoIds = failedIds, refreshed = refreshed)

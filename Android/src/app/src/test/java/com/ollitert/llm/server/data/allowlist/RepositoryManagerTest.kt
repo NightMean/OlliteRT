@@ -315,22 +315,28 @@ class RepositoryManagerTest {
       id = "public-http", url = "http://8.8.8.8/list.json", enabled = true, isBuiltIn = false,
       contentVersion = 1, lastRefreshMs = 0L, lastError = "",
     ))
+    dataStore.addRepository(Repository(
+      id = "no-json", url = "https://example.test/no-json.json", enabled = true, isBuiltIn = false,
+      contentVersion = 1, lastRefreshMs = 0L, lastError = "",
+    ))
 
     val loader = mockk<AllowlistLoader>(relaxed = true)
     val manager = RepositoryManager(dataStore, mockk(relaxed = true))
     val result = manager.refreshAll(loader) { url ->
       when (url) {
         "https://example.test/http.json" -> FetchResult.HttpError(503)
-        "https://example.test/net.json" -> FetchResult.NetworkError("Connection timed out")
+        "https://example.test/net.json" -> FetchResult.NetworkError(SourceError.TIMEOUT)
+        "https://example.test/no-json.json" -> FetchResult.Success("not JSON")
         else -> FetchResult.PublicHttpRefused
       }
     }
 
-    assertEquals(setOf("http-fail", "net-fail", "public-http"), result.failedRepoIds)
+    assertEquals(setOf("http-fail", "net-fail", "public-http", "no-json"), result.failedRepoIds)
     val byId = dataStore.readRepositories().associateBy { it.id }
     assertEquals("HTTP 503", byId.getValue("http-fail").lastError)
-    assertEquals("Connection timed out", byId.getValue("net-fail").lastError)
-    assertTrue(byId.getValue("public-http").lastError.isNotEmpty())
+    assertEquals("timeout", byId.getValue("net-fail").lastError)
+    assertEquals("public_http_refused", byId.getValue("public-http").lastError)
+    assertEquals("invalid_list", byId.getValue("no-json").lastError)
   }
 
   @Test

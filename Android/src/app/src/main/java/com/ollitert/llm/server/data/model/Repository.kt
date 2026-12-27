@@ -30,6 +30,7 @@ data class Repository(
   val isBuiltIn: Boolean,
   val contentVersion: Int,
   val lastRefreshMs: Long,
+  /** An HTTP status or a code of [com.ollitert.llm.server.data.allowlist.SourceError], not a text for the user. */
   val lastError: String,
   val name: String = "",
   val description: String = "",
