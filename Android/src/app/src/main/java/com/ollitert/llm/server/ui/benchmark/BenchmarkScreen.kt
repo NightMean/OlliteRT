@@ -63,6 +63,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -173,6 +174,9 @@ fun BenchmarkScreen(
     }
 
   val context = LocalContext.current
+  // The results cover this form, but the form stays below them. A number field that keeps the
+  // focus would show the keyboard and its cursor handle over the results.
+  val focusManager = LocalFocusManager.current
   val numberInput = remember(values) { NumberInputState() }
 
   val sumOfPrefillAndDecodeTokens =
@@ -272,6 +276,7 @@ fun BenchmarkScreen(
             OutlinedButton(
               enabled = filteredResults.isNotEmpty(),
               onClick = {
+                focusManager.clearFocus()
                 viewModel.setShowResultsViewer(showResultsViewer = true)
               },
               modifier = Modifier.weight(1f),
@@ -285,6 +290,7 @@ fun BenchmarkScreen(
               enabled = sumOfPrefillAndDecodeTokens <= maxToken,
               onClick = {
                 if (!numberInput.checkRange(context)) return@Button
+                focusManager.clearFocus()
                 modelManagerViewModel.getModelByName(name = selectedModelName)?.let { model ->
                   showRunBenchmarkConfirmationDialog = true
                 }
