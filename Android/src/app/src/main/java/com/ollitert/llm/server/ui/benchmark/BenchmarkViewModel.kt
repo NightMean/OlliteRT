@@ -29,6 +29,7 @@ import com.ollitert.llm.server.common.cleanUpLiteRtErrorMessage
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.service.ServerCleanupCoordinator
 import com.ollitert.llm.server.data.repository.withStableBenchmarkId
 import com.ollitert.llm.server.di.IoDispatcher
 import com.ollitert.llm.server.proto.BenchmarkResult
@@ -136,6 +137,9 @@ constructor(
     _uiState.update { it.copy(errorMessage = null) }
   }
 
+  private fun isServerActive(): Boolean =
+    serverStateRepository.status.value.let { it == ServerStatus.RUNNING || it == ServerStatus.LOADING }
+
   @OptIn(ExperimentalApi::class)
   fun runBenchmark(
     model: Model,
@@ -145,8 +149,7 @@ constructor(
     runCount: Int,
     speculativeDecoding: Boolean = false,
   ) {
-    val serverActive = serverStateRepository.status.value.let { it == ServerStatus.RUNNING || it == ServerStatus.LOADING }
-    if (serverActive) {
+    if (isServerActive()) {
       _uiState.update { it.copy(serverConflictWarning = true) }
       return
     }
@@ -181,6 +184,16 @@ constructor(
 
       var benchmarkCacheDir: File? = null
       try {
+        // The server is "stopped" before its model has left the memory. Two models at the same
+        // time can use all the memory of the phone, and Android then stops the app.
+        if (!ServerCleanupCoordinator.awaitCleanup(ServerCleanupCoordinator.lastCleanup())) {
+          throw IOException(appContext.getString(R.string.error_previous_model_still_unloading))
+        }
+        ensureActive()
+        if (isServerActive()) {
+          _uiState.update { it.copy(serverConflictWarning = true, showResultsViewer = false) }
+          return@launch
+        }
         // The cache can be as large as the model. A killed app leaves it behind.
         appContext.cacheDir.listFiles { file -> file.name.startsWith(CACHE_DIR_PREFIX) }?.forEach(::removeCache)
         val startMs = System.currentTimeMillis()

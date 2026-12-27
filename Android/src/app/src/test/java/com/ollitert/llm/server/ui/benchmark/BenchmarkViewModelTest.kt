@@ -23,14 +23,17 @@ import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.FakeProtoDataStoreRepository
 import com.ollitert.llm.server.data.repository.ServerStateRepository
+import com.ollitert.llm.server.data.storage.ModelDownloadLocks
 import com.ollitert.llm.server.proto.BenchmarkResult
 import com.ollitert.llm.server.proto.LlmBenchmarkBasicInfo
 import com.ollitert.llm.server.proto.LlmBenchmarkResult
+import com.ollitert.llm.server.service.ServerCleanupCoordinator
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,6 +64,7 @@ class BenchmarkViewModelTest {
     fakeRepo = FakeProtoDataStoreRepository()
     mockkStatic(Log::class)
     every { Log.d(any(), any()) } returns 0
+    every { Log.i(any(), any()) } returns 0
     every { Log.e(any(), any()) } returns 0
     every { Log.e(any(), any(), any()) } returns 0
     every { Log.w(any<String>(), any<String>()) } returns 0
@@ -76,13 +80,15 @@ class BenchmarkViewModelTest {
     serverStatus: ServerStatus = ServerStatus.STOPPED,
     runLock: BenchmarkRunLock = BenchmarkRunLock(),
     cacheDir: File? = null,
+    statusFlow: MutableStateFlow<ServerStatus> = MutableStateFlow(serverStatus),
   ) {
     val appContext = mockk<Context>(relaxed = true)
     every { appContext.getString(R.string.benchmark_busy) } returns "Benchmark already running"
     every { appContext.getString(R.string.benchmark_error_cache) } returns "Cannot create benchmark cache"
+    every { appContext.getString(R.string.error_previous_model_still_unloading) } returns "Still unloading"
     if (cacheDir != null) every { appContext.cacheDir } returns cacheDir
     val serverStateRepo = mockk<ServerStateRepository>(relaxed = true)
-    every { serverStateRepo.status } returns MutableStateFlow(serverStatus)
+    every { serverStateRepo.status } returns statusFlow
     vm = BenchmarkViewModel(
       appContext = appContext,
       protoDataStoreRepository = fakeRepo,
@@ -405,6 +411,35 @@ class BenchmarkViewModelTest {
       assertFalse(sharedLock.mutex.isLocked)
     } finally {
       regularFile.delete()
+    }
+  }
+
+  @Test
+  fun runBenchmarkDoesNotLoadAModelNextToTheOneOfTheServer() = runTest(testDispatcher) {
+    val model = Model(name = "test-model")
+    val previousCleanup = ModelDownloadLocks.cleanupLatch.getAndSet(CountDownLatch(1))
+    ServerCleanupCoordinator.configureAwaitTimeoutMs { 1L }
+    try {
+      val status = MutableStateFlow(ServerStatus.STOPPED)
+      createVm(statusFlow = status)
+      advanceUntilIdle()
+
+      // A stopped server that has not released its model yet.
+      vm.runBenchmark(model, "CPU", prefillTokens = 64, decodeTokens = 64, runCount = 2)
+      advanceUntilIdle()
+      assertEquals("Still unloading", vm.uiState.value.errorMessage)
+      assertFalse(vm.uiState.value.running)
+
+      // A server that starts while the benchmark waits.
+      ModelDownloadLocks.cleanupLatch.set(null)
+      vm.runBenchmark(model, "CPU", prefillTokens = 64, decodeTokens = 64, runCount = 2)
+      status.value = ServerStatus.LOADING
+      advanceUntilIdle()
+      assertTrue(vm.uiState.value.serverConflictWarning)
+      assertNull(vm.uiState.value.errorMessage)
+    } finally {
+      ModelDownloadLocks.cleanupLatch.set(previousCleanup)
+      ServerCleanupCoordinator.resetAwaitTimeoutMsProvider()
     }
   }
 
