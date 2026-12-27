@@ -62,6 +62,7 @@ import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
 import com.ollitert.llm.server.data.prefs.ValueType
 import com.ollitert.llm.server.proto.LlmConfig
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
+import com.ollitert.llm.server.ui.common.NumberInputState
 
 private val namePattern = Regex("^[a-zA-Z0-9._-]+$")
 private val capabilityRows = listOf(
@@ -89,6 +90,7 @@ internal fun EditModelDefaultsDialog(
   var name by remember(initialName) { mutableStateOf(initialName) }
   var nameError by remember { mutableStateOf<Int?>(null) }
   var saveError by remember { mutableStateOf<Int?>(null) }
+  val numberInput = remember { NumberInputState() }
   var isSaving by remember { mutableStateOf(false) }
   val fixedContextTokens = target.fixedContextTokens
   val values = remember(initialConfig, target) {
@@ -189,7 +191,7 @@ internal fun EditModelDefaultsDialog(
             modifier = Modifier.fillMaxWidth(),
           )
           NpuSettingsNote(fixedContextTokens, usesSampling = !npuOnly)
-          ConfigEditorsPanel(configs = editConfigs, values = values)
+          ConfigEditorsPanel(configs = editConfigs, values = values, numberInput = numberInput)
           for (row in capabilityRows) {
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -218,7 +220,7 @@ internal fun EditModelDefaultsDialog(
           Button(
             onClick = {
               nameError = nameErrorFor(name)
-              if (nameError != null) return@Button
+              if (nameError != null || !numberInput.checkRange(context)) return@Button
               isSaving = true
               saveError = null
               onSave(name, configFromValues(values)) { error ->

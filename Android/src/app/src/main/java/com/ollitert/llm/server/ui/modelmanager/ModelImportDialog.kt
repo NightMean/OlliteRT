@@ -75,6 +75,7 @@ import com.ollitert.llm.server.data.storage.ensureValidFileName
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
+import com.ollitert.llm.server.ui.common.NumberInputState
 import com.ollitert.llm.server.ui.common.WarningBanner
 import com.ollitert.llm.server.ui.common.npuNameResId
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
@@ -210,6 +211,7 @@ internal fun ModelImportSettingsDialog(
     if (fixedContextTokens != null) values[ConfigKeys.DEFAULT_MAX_TOKENS.id] = fixedContextTokens.toFloat()
   }
   val interactionSource = remember { MutableInteractionSource() }
+  val numberInput = remember { NumberInputState() }
   val nameError = modelNameError(values[ConfigKeys.NAME.id] as? String ?: "")
 
   Dialog(onDismissRequest = onDismiss) {
@@ -275,13 +277,14 @@ internal fun ModelImportSettingsDialog(
           ConfigEditorsPanel(
             configs = formConfigs.take(firstNumber),
             values = values,
+            numberInput = numberInput,
             textErrors = nameError?.let { mapOf(ConfigKeys.NAME to stringResource(it)) }.orEmpty(),
           )
           if (suggestedContextTokens != null && startsBelowSuggestion) {
             WarningBanner(stringResource(R.string.import_context_below_suggestion, suggestedContextTokens, MAX_INITIAL_CONTEXT_TOKENS))
           }
           NpuSettingsNote(fixedContextTokens, usesSampling = !npuOnly)
-          ConfigEditorsPanel(configs = formConfigs.drop(firstNumber), values = values)
+          ConfigEditorsPanel(configs = formConfigs.drop(firstNumber), values = values, numberInput = numberInput)
 
           // Capability toggles — compact two-per-row layout
           Row(
@@ -344,6 +347,7 @@ internal fun ModelImportSettingsDialog(
           Button(
             enabled = nameError == null,
             onClick = {
+              if (!numberInput.checkRange(context)) return@Button
               val supportedAccelerators = safeConfigValue(
                 values, ConfigKeys.COMPATIBLE_ACCELERATORS, ValueType.STRING, SUPPORTED_ACCELERATORS[0].label
               ).split(",")

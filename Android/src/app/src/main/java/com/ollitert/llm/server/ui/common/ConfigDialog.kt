@@ -17,6 +17,8 @@
 
 package com.ollitert.llm.server.ui.common
 
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +41,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,11 +71,60 @@ import com.ollitert.llm.server.data.prefs.SegmentedButtonConfig
 import com.ollitert.llm.server.data.prefs.ValueType
 import java.util.Locale
 
+// The values are floats, which hold each whole number exactly only up to here.
+private const val MAX_EXACT_NUMBER = 16_777_216f
+
+private val NumberSliderConfig.allowedRange: ClosedFloatingPointRange<Float>
+  get() = sliderMin..(if (allowAboveMax) MAX_EXACT_NUMBER else sliderMax)
+
+/** A number field while the user types in it. */
+internal data class NumberEdit(
+  val text: String,
+  /** The number in the text, or null if there is none. */
+  val typed: Float?,
+  val valueBeforeEdit: Float,
+  val outOfRange: Boolean,
+) {
+  /** The value to keep now. Digits on the way to another number must not replace the last good value. */
+  val value: Float get() = if (typed == null || outOfRange) valueBeforeEdit else typed
+}
+
+internal fun NumberSliderConfig.editNumber(text: String, valueBeforeEdit: Float): NumberEdit {
+  val typed = if (valueType == ValueType.INT) {
+    text.toBigIntegerOrNull()?.toFloat()
+  } else {
+    // Many languages use a comma as the decimal separator.
+    text.replace(',', '.').toFloatOrNull()?.takeIf { !it.isNaN() }
+  }
+  return NumberEdit(text, typed, valueBeforeEdit, outOfRange = typed != null && typed !in allowedRange)
+}
+
+/** Tells a form that the number in the field with the focus is not allowed, so that it is not saved. */
+@Stable
+class NumberInputState {
+  // Only the field with the focus is edited. A slider of another field can move without taking the focus.
+  private var outOfRangeField by mutableStateOf<ConfigKey?>(null)
+  internal var showError by mutableStateOf(false)
+
+  internal fun setOutOfRange(field: ConfigKey, outOfRange: Boolean) {
+    if (outOfRange) outOfRangeField = field else if (outOfRangeField == field) outOfRangeField = null
+  }
+
+  /** True if the form can be saved. If not, it tells the user why. */
+  fun checkRange(context: Context): Boolean {
+    if (outOfRangeField == null) return true
+    showError = true
+    Toast.makeText(context, R.string.inference_settings_error_out_of_range, Toast.LENGTH_SHORT).show()
+    return false
+  }
+}
+
 /** Composable function to display a list of config editor rows. */
 @Composable
 fun ConfigEditorsPanel(
   configs: List<Config>,
   values: SnapshotStateMap<String, Any>,
+  numberInput: NumberInputState,
   /** Why the text of a field is not valid. */
   textErrors: Map<ConfigKey, String> = emptyMap(),
 ) {
@@ -90,7 +142,7 @@ fun ConfigEditorsPanel(
 
       // Number slider.
       is NumberSliderConfig -> {
-        NumberSliderRow(config = config, values = values)
+        NumberSliderRow(config = config, values = values, numberInput = numberInput)
       }
 
       // Boolean switch.
@@ -204,9 +256,17 @@ fun getTextFieldDisplayValue(valueType: ValueType, value: Float): String {
  * text field provides precise numeric input.
  */
 @Composable
-fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String, Any>) {
+fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String, Any>, numberInput: NumberInputState) {
   val focusManager = LocalFocusManager.current
   val contentAlpha = if (config.enabled) 1f else 0.38f
+  val rawValue = values[config.key.id] as? Float ?: 0f
+  var lastEdit by remember(values) { mutableStateOf<NumberEdit?>(null) }
+  // The app can change the value during an edit. The typed text then no longer stands for it.
+  fun currentEdit() = lastEdit?.takeIf { it.outOfRange || it.value == values[config.key.id] }
+  val edit = currentEdit()
+  // A number that is too small can still grow with the next digit, so it is an error only when the user saves.
+  val showError = edit != null && edit.outOfRange &&
+    (numberInput.showError || (edit.typed ?: 0f) > config.allowedRange.endInclusive)
 
   Column(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
     // Field label.
@@ -221,15 +281,6 @@ fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String,
       var isFocused by remember { mutableStateOf(false) }
       val focusRequester = remember { FocusRequester() }
 
-      // The displaying value for the Text field. It allows hold invalid values that is not a proper
-      // value or out of the slider range, temporary while user is still editing the text.
-      var textFieldDisplayValue by remember {
-        mutableStateOf(
-          getTextFieldDisplayValue(config.valueType, values[config.key.id] as? Float ?: 0f)
-        )
-      }
-
-      val rawValue = values[config.key.id] as? Float ?: 0f
       val sliderValue = rawValue.coerceIn(config.sliderMin, config.sliderMax)
 
       Text(
@@ -245,7 +296,8 @@ fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String,
         valueRange = config.sliderMin..config.sliderMax,
         onValueChange = {
           values[config.key.id] = it
-          textFieldDisplayValue = getTextFieldDisplayValue(config.valueType, it)
+          lastEdit = null
+          numberInput.setOutOfRange(config.key, false)
         },
       )
 
@@ -253,32 +305,27 @@ fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String,
 
       // A smaller text field.
       BasicTextField(
-        // The value can change when the app learns it, so the typed text is only for editing.
-        value = if (isFocused) textFieldDisplayValue else getTextFieldDisplayValue(config.valueType, rawValue),
+        value = edit?.text ?: getTextFieldDisplayValue(config.valueType, rawValue),
         enabled = config.enabled,
         modifier =
           Modifier.width(80.dp).focusRequester(focusRequester).onFocusChanged {
+            if (isFocused && !it.isFocused) {
+              val typed = lastEdit?.takeIf { edit -> edit.value == values[config.key.id] }?.typed
+              if (typed != null) values[config.key.id] = typed.coerceIn(config.allowedRange)
+              lastEdit = null
+              numberInput.setOutOfRange(config.key, false)
+            }
             isFocused = it.isFocused
-
-            // Start editing from the internal value. After editing, this clears any invalid value.
-            textFieldDisplayValue =
-              getTextFieldDisplayValue(config.valueType, values[config.key.id] as? Float ?: 0f)
           },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
         singleLine = true,
         onValueChange = {
-          textFieldDisplayValue = it
-
-          // Many languages use a comma as the decimal separator.
-          it.replace(',', '.').toFloatOrNull()?.let { floatValue ->
-            val clamped = if (config.allowAboveMax) {
-              maxOf(floatValue, config.sliderMin)
-            } else {
-              floatValue.coerceIn(config.sliderMin, config.sliderMax)
-            }
-            values[config.key.id] = clamped
-          }
+          val newEdit = config.editNumber(it, valueBeforeEdit = currentEdit()?.valueBeforeEdit ?: rawValue)
+          lastEdit = newEdit
+          values[config.key.id] = newEdit.value
+          numberInput.setOutOfRange(config.key, newEdit.outOfRange)
+          numberInput.showError = false
         },
         textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
@@ -288,7 +335,8 @@ fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String,
             Modifier.border(
               width = if (isFocused) 2.dp else 1.dp,
               color =
-                if (isFocused) MaterialTheme.colorScheme.primary
+                if (showError) MaterialTheme.colorScheme.error
+                else if (isFocused) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.outline,
               shape = RoundedCornerShape(4.dp),
             )
@@ -296,6 +344,19 @@ fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String,
           Box(modifier = Modifier.padding(8.dp)) { innerTextField() }
         }
       }
+    }
+
+    if (showError) {
+      val min = getTextFieldDisplayValue(config.valueType, config.allowedRange.start)
+      FieldError(
+        // Without a real maximum, the technical limit would only confuse the user.
+        if (config.allowAboveMax && (edit.typed ?: 0f) < config.allowedRange.start) {
+          stringResource(R.string.error_number_too_small, min)
+        } else {
+          val max = getTextFieldDisplayValue(config.valueType, config.allowedRange.endInclusive)
+          stringResource(R.string.error_number_out_of_range, min, max)
+        }
+      )
     }
 
     if (config.key == ConfigKeys.MAX_TOKENS) {

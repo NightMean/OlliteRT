@@ -1030,6 +1030,8 @@
   <string name="npu_sampling_issue_link">See the GitHub issue</string>
   <string name="inference_settings_reload_warning">Changes to Max Tokens, Accelerator, or Speculative Decoding will reload the model</string>
   <string name="inference_settings_save_apply">Save &amp; Apply Configuration</string>
+  <string name="error_number_too_small">Enter %1$s or more</string>
+  <string name="error_number_out_of_range">Enter a number from %1$s to %2$s</string>
   <string name="inference_settings_error_out_of_range">Values must be within the allowed range</string>
   <string name="cd_clear">Clear</string>
   <string name="cd_collapse">Collapse</string>

@@ -61,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -79,6 +80,7 @@ import com.ollitert.llm.server.data.prefs.convertValueToTargetType
 import com.ollitert.llm.server.data.model.llmSupportSpeculativeDecoding
 import com.ollitert.llm.server.data.prefs.preferredAcceleratorOrder
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
+import com.ollitert.llm.server.ui.common.NumberInputState
 import com.ollitert.llm.server.ui.common.SMALL_BUTTON_CONTENT_PADDING
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.theme.customColors
@@ -168,6 +170,9 @@ fun BenchmarkScreen(
       }
     }
 
+  val context = LocalContext.current
+  val numberInput = remember(values) { NumberInputState() }
+
   val sumOfPrefillAndDecodeTokens =
     getIntConfigValue(values = values, key = ConfigKeys.PREFILL_TOKENS) +
       getIntConfigValue(values = values, key = ConfigKeys.DECODE_TOKENS)
@@ -238,7 +243,7 @@ fun BenchmarkScreen(
             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(24.dp),
           ) {
-            ConfigEditorsPanel(configs = configs, values = values)
+            ConfigEditorsPanel(configs = configs, values = values, numberInput = numberInput)
 
             // Info text on the limit of the sum of prefill and decode tokens.
             Text(
@@ -277,6 +282,7 @@ fun BenchmarkScreen(
             Button(
               enabled = sumOfPrefillAndDecodeTokens <= maxToken,
               onClick = {
+                if (!numberInput.checkRange(context)) return@Button
                 modelManagerViewModel.getModelByName(name = selectedModelName)?.let { model ->
                   showRunBenchmarkConfirmationDialog = true
                 }
