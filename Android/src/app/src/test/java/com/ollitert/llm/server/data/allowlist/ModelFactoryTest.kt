@@ -143,6 +143,26 @@ class ModelFactoryTest {
   }
 
   @Test
+  fun emptySocCommitHashDoesNotMakeABrokenDownloadUrl() {
+    val entry = allowedModel(name = "Gemma3-1B-IT").copy(commitHash = "basehash")
+    fun modelFor(socFile: SocModelFile) =
+      entry.copy(socToModelFiles = mapOf("test-soc" to socFile)).toModel(soc = "test-soc")
+
+    val fromRepository = modelFor(SocModelFile(modelFile = "soc.litertlm", commitHash = ""))
+    assertEquals("basehash", fromRepository.version)
+    assertEquals(
+      "https://huggingface.co/google/Gemma3-1B-IT/resolve/basehash/soc.litertlm?download=true",
+      fromRepository.url,
+    )
+
+    // The file of a direct link does not belong to the revision of the entry.
+    val directUrl = "https://example.com/soc.litertlm"
+    val fromDirectUrl = modelFor(SocModelFile(modelFile = "soc.litertlm", url = directUrl, commitHash = ""))
+    assertEquals("", fromDirectUrl.version)
+    assertEquals(directUrl, fromDirectUrl.url)
+  }
+
+  @Test
   fun fullSocEntryOverridesAllFileFields() {
     val model =
       allowedModel(name = "Gemma3-1B-IT").copy(

@@ -263,6 +263,10 @@ class RepositoryManagerTest {
       updatableModelFiles = listOf(ModelFile(fileName = "old.litertlm", commitHash = "old123")),
       localModelFilePathOverride = "/etc/passwd",
     )
+    val emptyCommits = makeAllowedModel("EmptyCommits", modelId = "test/empty-commits").copy(
+      socToModelFiles = mapOf("tensor g5" to SocModelFile(modelFile = "soc.litertlm", commitHash = "")),
+      updatableModelFiles = listOf(ModelFile(fileName = "old.litertlm", commitHash = "")),
+    )
     val badCommit = makeAllowedModel("BadCommit", modelId = "test/bad-commit").copy(commitHash = "../escape")
     val blankCommit = makeAllowedModel("BlankCommit", modelId = "test/blank-commit").copy(commitHash = "   ")
     val badSocFile = makeAllowedModel("BadSocFile", modelId = "test/bad-soc-file").copy(
@@ -285,14 +289,14 @@ class RepositoryManagerTest {
     val dataStore = mockk<ProtoDataStoreRepository> { coEvery { readRepositories() } returns listOf(repository) }
     val loader = mockk<AllowlistLoader> {
       every { readFromDiskCache(repository.cacheFilename) } returns ModelAllowlist(
-        models = listOf(valid, badCommit, blankCommit, badSocFile, badSocCommit, badUpdatableFile, badUpdatableCommit),
+        models = listOf(valid, emptyCommits, badCommit, blankCommit, badSocFile, badSocCommit, badUpdatableFile, badUpdatableCommit),
       )
     }
 
     val models = RepositoryManager(dataStore, mockk(relaxed = true)).loadAll(appVersion = null, loader).models
 
-    assertEquals(listOf("Valid"), models.map { it.name })
-    assertEquals("", models.single().localModelFilePathOverride)
+    assertEquals(listOf("Valid", "EmptyCommits"), models.map { it.name })
+    assertEquals("", models.first().localModelFilePathOverride)
   }
 
   @Test

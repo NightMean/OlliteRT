@@ -130,7 +130,7 @@ Per-SoC overrides inside `socToModelFiles`. The key is the SoC identifier string
 |:------|:-----|:------------|
 | `modelFile` | `string` | SoC-specific model filename |
 | `url` | `string` | SoC-specific download URL |
-| `commitHash` | `string` | SoC-specific commit hash |
+| `commitHash` | `string` | SoC-specific commit hash. An empty value without a `url` counts as missing |
 | `sizeInBytes` | `long` | SoC-specific file size |
 | `maxContextLength` | `int` | SoC-specific context size, for an NPU file that was compiled for another size than the one in `defaultConfig` |
 
@@ -143,7 +143,7 @@ Represents a previous model file version. Used in `updatableModelFiles` to detec
 | Field | Type | Description |
 |:------|:-----|:------------|
 | `fileName` | `string` | The `.litertlm` filename for this version |
-| `commitHash` | `string` | HuggingFace commit hash identifying this version |
+| `commitHash` | `string` | HuggingFace commit hash identifying this version. The app ignores an entry with an empty value |
 
 ---
 

@@ -105,20 +105,22 @@ internal fun isSafePathSegment(segment: String): Boolean =
     !segment.contains('\\') &&
     segment.none { it.isISOControl() }
 
+private fun isValidCommitHash(hash: String): Boolean = hash.isEmpty() || isSafePathSegment(hash)
+
 /**
  * Validates that every filesystem path segment declared by this entry is safe.
- * Base [AllowedModel.commitHash] may be empty when omitted for direct-URL models.
+ * A commit hash may be empty, as for a file that a direct URL provides.
  */
 internal fun AllowedModel.hasValidArtifactPaths(): Boolean {
   if (!isSafePathSegment(modelFile)) return false
-  if (commitHash.isNotEmpty() && !isSafePathSegment(commitHash)) return false
+  if (!isValidCommitHash(commitHash)) return false
   if (socToModelFiles?.values?.any { socFile ->
       (socFile.modelFile != null && !isSafePathSegment(socFile.modelFile)) ||
-        (socFile.commitHash != null && !isSafePathSegment(socFile.commitHash))
+        (socFile.commitHash != null && !isValidCommitHash(socFile.commitHash))
     } == true
   ) return false
   if (updatableModelFiles?.any { updatable ->
-      !isSafePathSegment(updatable.fileName) || !isSafePathSegment(updatable.commitHash)
+      !isSafePathSegment(updatable.fileName) || !isValidCommitHash(updatable.commitHash)
     } == true
   ) return false
   return true
@@ -205,8 +207,10 @@ data class AllowedModel(
         // fields must inherit the model's base file metadata — sentinel values
         // here ("-", negative sizes, null-interpolated URLs) used to leak into
         // download paths and progress denominators.
-        val overridesArtifactIdentity = info.commitHash != null || info.modelFile != null
-        version = info.commitHash ?: version
+        // An empty hash without a URL counts as missing: it cannot make a download URL.
+        val socCommitHash = info.commitHash?.takeIf { it.isNotEmpty() || info.url != null }
+        val overridesArtifactIdentity = socCommitHash != null || info.modelFile != null
+        version = socCommitHash ?: version
         downloadedFileName = info.modelFile ?: downloadedFileName
         // An omitted SoC URL inherits the transport rule, not the old concrete
         // URL. Rebuild it from the final effective hash + filename whenever
