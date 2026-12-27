@@ -642,7 +642,7 @@ class RequestLogStoreTest {
     assertTrue(RequestLogStore.entries.value.isEmpty())
   }
 
-  // ── Terminal state & clear cleanup for pendingPartialText and earlyStops ──
+  // ── Cleanup of pendingPartialText and earlyStops ──
 
   @Test
   fun terminalUpdateClearsMatchingPendingPartialTextOnly() {
@@ -673,21 +673,28 @@ class RequestLogStoreTest {
   }
 
   @Test
-  fun terminalUpdateAndClearRemoveStaleEarlyStops() {
+  fun aTerminalUpdateRemovesTheEarlyStop() {
     val sources = mutableListOf<CancelSource>()
+    RequestLogStore.add(entry("done", isPending = true))
+    RequestLogStore.cancelRequest("done")
+    RequestLogStore.update("done") { it.copy(isPending = false) }
+    RequestLogStore.registerCancellation("done") { sources.add(it) }
 
-    // Entry receives early stop before registration, then finishes via terminal update.
-    RequestLogStore.add(entry("req-terminal", isPending = true))
-    RequestLogStore.cancelRequest("req-terminal")
-    RequestLogStore.update("req-terminal") { it.copy(isPending = false) }
-    RequestLogStore.registerCancellation("req-terminal") { sources.add(it) }
+    assertTrue("got $sources", sources.isEmpty())
+  }
 
-    // Entry receives early stop before registration, then logs are cleared.
-    RequestLogStore.add(entry("req-cleared", isPending = true))
-    RequestLogStore.cancelRequest("req-cleared")
+  @Test
+  fun anEarlyStopSurvivesAClearUntilTheRequestRegistersOrEnds() {
+    val sources = mutableListOf<CancelSource>()
+    RequestLogStore.add(entry("waking", isPending = true))
+    RequestLogStore.add(entry("failed", isPending = true))
+    RequestLogStore.cancelAllPending(CancelSource.USER)
     RequestLogStore.clear()
-    RequestLogStore.registerCancellation("req-cleared") { sources.add(it) }
 
-    assertTrue("stale early stops should have been cleaned up, got $sources", sources.isEmpty())
+    RequestLogStore.registerCancellation("waking") { sources.add(it) }
+    RequestLogStore.unregisterCancellation("failed")
+    RequestLogStore.registerCancellation("failed") { sources.add(it) }
+
+    assertEquals(listOf(CancelSource.USER), sources)
   }
 }

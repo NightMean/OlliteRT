@@ -380,6 +380,7 @@ internal suspend fun withGetLoggingForSettings(
   val response = try {
     handler()
   } catch (e: kotlinx.coroutines.CancellationException) {
+    RequestLogStore.unregisterCancellation(logId)
     RequestLogStore.update(logId) {
       it.copy(isPending = false, isCancelled = true, statusCode = 499, latencyMs = SystemClock.elapsedRealtime() - startMs)
     }
@@ -389,6 +390,7 @@ internal suspend fun withGetLoggingForSettings(
     emitDebugStackTrace(e, "ktor_get_catch_all", null)
     httpInternalError("internal_error")
   } catch (e: Error) {
+    RequestLogStore.unregisterCancellation(logId)
     RequestLogStore.update(logId) {
       it.copy(isPending = false, statusCode = 500, level = LogLevel.ERROR, latencyMs = SystemClock.elapsedRealtime() - startMs)
     }
@@ -736,8 +738,9 @@ private suspend fun respondSseOrCancelLogEntry(
       }),
     )
   } finally {
+    // Also for a writer that never started an inference, as for an empty prompt.
+    RequestLogStore.unregisterCancellation(logId)
     if (!writerStarted) {
-      RequestLogStore.unregisterCancellation(logId)
       RequestLogStore.update(logId) {
         it.copy(isPending = false, isCancelled = true, statusCode = 499, latencyMs = SystemClock.elapsedRealtime() - startMs)
       }
@@ -760,7 +763,7 @@ fun finalizeLogEntry(
   val elapsedMs = SystemClock.elapsedRealtime() - startMs
   val statusCode = response.statusCode
   val isStreaming = response is HttpResponse.Sse
-  // A stream registers its cancellation later, when its writer starts.
+  // A stream still runs after this and needs its cancellation.
   if (!isStreaming) RequestLogStore.unregisterCancellation(logId)
   RequestLogStore.update(logId) {
     if (it.isCancelled) return@update it.copy(

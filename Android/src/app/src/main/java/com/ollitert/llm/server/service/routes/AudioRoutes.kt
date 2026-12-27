@@ -216,6 +216,7 @@ internal fun Routing.audioRoutes(server: KtorServer) {
             cancelPendingAudioLog()
             throw e
           } finally {
+            RequestLogStore.unregisterCancellation(logId)
             admission.close()
           }
         } finally {

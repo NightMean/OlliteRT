@@ -133,7 +133,8 @@ object RequestLogStore {
 
   /**
    * Stops for requests that have no callback yet, because they wait for the model to load.
-   * [registerCancellation] delivers them.
+   * [registerCancellation] delivers them. Each request ends with [unregisterCancellation], which
+   * removes a stop that was not delivered.
    */
   private val earlyStops = ConcurrentHashMap<String, CancelSource>()
 
@@ -306,10 +307,10 @@ object RequestLogStore {
   }
 
   fun clear() {
-    // Requests that still run keep their callback, so that a server stop can cancel them.
+    // Requests that still run keep their callback, so that a server stop can cancel them, and
+    // requests that wait for the model keep their stop.
     _entries.update { emptyList() }
     _pendingPartialText.value = "" to null
-    earlyStops.clear()
     persistenceCallback?.onEntriesCleared()
   }
 
