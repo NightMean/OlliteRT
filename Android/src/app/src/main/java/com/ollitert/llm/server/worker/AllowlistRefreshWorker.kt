@@ -40,6 +40,7 @@ import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.allowlist.MAX_MODELS_PER_REPO
 import com.ollitert.llm.server.data.allowlist.ModelListMerger
 import com.ollitert.llm.server.data.allowlist.RepositoryManager
+import com.ollitert.llm.server.data.allowlist.isDownloadRefused
 import com.ollitert.llm.server.data.allowlist.withUsableAccelerator
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
@@ -84,6 +85,7 @@ class AllowlistRefreshWorker @AssistedInject constructor(
 
     val allUpdatableModels = mutableListOf<UpdatableInfo>()
     val nonUpdatableDownloaded = mutableListOf<String>()
+    val refusedUpdates = mutableListOf<String>()
     val merger = ModelListMerger()
     val appVersion = SemVer.parse(BuildConfig.VERSION_NAME)
 
@@ -92,7 +94,9 @@ class AllowlistRefreshWorker @AssistedInject constructor(
       for (allowedModel in merger.accept(models.models.take(MAX_MODELS_PER_REPO).withUsableAccelerator())) {
         val model = allowedModel.toModel()
         if (modelStorageRepository.isModelDownloaded(model)) {
-          if (model.updatable) {
+          if (model.updatable && model.isDownloadRefused()) {
+            refusedUpdates.add(model.name)
+          } else if (model.updatable) {
             allUpdatableModels.add(UpdatableInfo(
               name = model.name,
               displayName = model.displayName.ifEmpty { model.name },
@@ -114,7 +118,7 @@ class AllowlistRefreshWorker @AssistedInject constructor(
 
     val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
 
-    for (name in nonUpdatableDownloaded) {
+    for (name in nonUpdatableDownloaded + refusedUpdates) {
       mgr?.cancel(modelUpdateNotificationId(name))
     }
 

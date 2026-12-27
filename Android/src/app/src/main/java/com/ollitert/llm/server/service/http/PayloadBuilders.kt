@@ -96,7 +96,7 @@ private fun Model.toModelItem(): LlmHttpModelItem = LlmHttpModelItem(
     thinking = isThinkingEnabled,
     speculative_decoding = isSpeculativeDecodingEnabled,
   ),
-  update_available = updatable,
+  update_available = updatable && !downloadRefused,
 )
 
 object PayloadBuilders {
@@ -137,7 +137,7 @@ object PayloadBuilders {
         put("allowlist_content_version", JsonPrimitive(modelCatalogMerger.lastContentVersion))
         put("allowlist_source", JsonPrimitive(modelCatalogMerger.lastSource))
       }
-      val modelUpdateAvailable = activeModel?.updatable == true
+      val modelUpdateAvailable = activeModel != null && activeModel.updatable && !activeModel.downloadRefused
       put("model_update_available", JsonPrimitive(modelUpdateAvailable))
       put("compatibility", JsonPrimitive("openai"))
       put("endpoints", JsonArray(listOf(

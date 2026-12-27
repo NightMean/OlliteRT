@@ -37,6 +37,7 @@ import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.allowlist.ModelCatalogMerger
 import com.ollitert.llm.server.data.allowlist.ModelFactory
+import com.ollitert.llm.server.data.allowlist.isDownloadRefused
 import com.ollitert.llm.server.data.repository.ImportedModelRecoveryException
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.ConfigKeys
@@ -697,6 +698,7 @@ class ModelLifecycle(
         model.downloadFileName = updatable.fileName
         if (oldPath.isFile) model.totalBytes = oldPath.length()
         model.updatable = true
+        model.downloadRefused = model.isDownloadRefused()
         model.applyUpdateHints(context.getString(R.string.config_hint_requires_model_update))
         return
       }

@@ -533,7 +533,7 @@ Returns a list of available models with their capabilities and update status.
 | `created` | integer | Unix timestamp |
 | `owned_by` | string | Always `"ollitert"` |
 | `capabilities` | object | `image`, `audio`, `thinking`, `speculative_decoding` booleans. `thinking` indicates the model supports chain-of-thought AND it is currently enabled in settings (not just model capability). `speculative_decoding` indicates MTP is supported AND enabled. |
-| `update_available` | boolean | `true` if a newer version of this model is available in the allowlist |
+| `update_available` | boolean | `true` if the allowlist has a newer version of this model that the app can download |
 
 ## Model Detail — `GET /v1/models/{id}`
 
@@ -678,7 +678,7 @@ Returns server identity, version, status, update availability, and the full list
 | `release_url` | string | GitHub release URL (only present when `update_available` is `true`) |
 | `allowlist_content_version` | integer | Version number of the model allowlist currently cached |
 | `allowlist_source` | string | Source of the active allowlist: `"asset"`, `"external:<path>"`, `"empty"`, or `"error"` |
-| `model_update_available` | boolean | `true` if the currently loaded model has a newer version in the allowlist |
+| `model_update_available` | boolean | `true` if the allowlist has a newer version of the loaded model that the app can download |
 | `compatibility` | string | Always `"openai"` |
 | `endpoints` | array | List of supported endpoint paths |
 

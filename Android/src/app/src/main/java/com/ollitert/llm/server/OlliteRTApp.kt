@@ -214,7 +214,7 @@ fun OlliteRTApp(
     val model = uiState.models.find { it.name == modelUpdateDialogName }
     val activeModelName by serverViewModel.activeModelName.collectAsStateWithLifecycle()
 
-    if (model != null) {
+    if (model != null && !model.downloadRefused) {
       val isServerRunningWithModel = serverStatus == ServerStatus.RUNNING &&
         activeModelName == model.name
       val displayName = model.displayName.ifEmpty { model.name }
@@ -289,14 +289,17 @@ fun OlliteRTApp(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = {
           Text(
-            text = stringResource(R.string.model_update_dialog_title, modelUpdateDialogName),
+            text = if (model != null) model.displayName.ifEmpty { model.name }
+              else stringResource(R.string.model_update_dialog_title, modelUpdateDialogName),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
           )
         },
         text = {
           Text(
-            text = stringResource(R.string.model_update_dialog_not_found),
+            text = stringResource(
+              if (model != null) R.string.model_update_http_refused else R.string.model_update_dialog_not_found,
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
           )

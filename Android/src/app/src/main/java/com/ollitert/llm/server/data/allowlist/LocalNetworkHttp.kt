@@ -73,6 +73,10 @@ private fun String.isHttp() = startsWith("http://", ignoreCase = true)
 internal fun Model.downloadUrls(): List<String> =
   listOf(url) + extraDataFiles.map { it.url }
 
+/** True when the app would refuse this download. Can look up a host name, so not for the main thread. */
+internal fun Model.isDownloadRefused(): Boolean =
+  downloadUrls().any { link -> link.isHttp() && try { isPublicHttp(URL(link)) } catch (_: IOException) { false } }
+
 internal suspend fun List<Model>.markRefusedDownloads(): List<Model> {
   val refused = findPublicHttpUrls(flatMap { it.downloadUrls() })
   return if (refused.isEmpty()) this else map { model ->
