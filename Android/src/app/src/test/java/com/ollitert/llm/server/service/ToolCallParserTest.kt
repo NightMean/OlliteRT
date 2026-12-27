@@ -192,6 +192,35 @@ Let me know if you need more."""
   }
 
   @Test
+  fun doesNotCallToolsThatTheTextOnlyDescribes() {
+    val schema = """{"type": "object", "properties": {"location": {"type": "string"}}}"""
+    val described = """{"name": "get_weather", "description": "Gets weather", "parameters": $schema}"""
+    val texts = listOf(
+      "Here are my tools: $described",
+      """{"name": "get_weather", "parameters": $schema}""",
+      """{"name": "get_weather", "parameters": {"type": "object"}}""",
+      """{"name": "get_weather", "parameters": {"location": {"type": "STRING"}}}""",
+      """{"name": "get_weather", "parameters": {"properties": {"location": {"type": "string"}}}}""",
+      """{"type": "function", "function": $described}""",
+      """[$described, {"name": "search_docs", "description": "Search docs"}]""",
+      """{"name": "get_weather", "location": "Boston"}""",
+    )
+
+    for (text in texts) assertEquals(text, emptyList<ToolCall>(), ToolCallParser.parseAll(text, tools))
+  }
+
+  @Test
+  fun readsArgumentsFromParametersWhenArgumentsAreMissing() {
+    val output = """{"name": "get_weather", "parameters": {"location": "Boston"}}"""
+    val asString = """{"name": "get_weather", "parameters": "{\"location\":\"Boston\"}"}"""
+    val propertiesArgument = """{"name": "get_weather", "parameters": {"properties": {"title": "Milk"}}}"""
+
+    val arguments = listOf(output, asString, propertiesArgument).map { ToolCallParser.parse(it, tools)?.function?.arguments }
+
+    assertEquals(listOf("""{"location":"Boston"}""", """{"location":"Boston"}""", """{"properties":{"title":"Milk"}}"""), arguments)
+  }
+
+  @Test
   fun returnsNullForMalformedJson() {
     val output = """{"name": "get_weather", "arguments": {broken"""
     val result = ToolCallParser.parse(output, tools)

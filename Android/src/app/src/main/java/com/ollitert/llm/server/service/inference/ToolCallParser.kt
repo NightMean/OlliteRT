@@ -48,6 +48,8 @@ private const val GEMMA_QUOTE = "<|\"|>"
  * 3. `<|tool_call>call:FunctionName{...}<tool_call|>` — native Gemma/LiteRT format
  * 4. `{"name": "...", "arguments": {...}}` — bare function call (validated against tool list)
  * 5. `{"function": {"name": "...", "arguments": {...}}}` — alternative wrapper
+ *
+ * JSON patterns also accept `parameters` in place of missing `arguments`.
  */
 object ToolCallParser {
 
@@ -68,6 +70,11 @@ object ToolCallParser {
    *  Only a match with group 2 is an unquoted key. */
   private val stringOrUnquotedKeyRegex =
     Regex(""""[^"\\]*+(?:\\.[^"\\]*+)*+"|([\{,]\s*)([a-zA-Z_][\w-]*)\s*:""")
+
+  /** The keys of a call without `arguments`. Some models write `parameters` instead. */
+  private val callKeys = setOf("name", "id", "type", "parameters")
+
+  private val schemaTypes = setOf("string", "number", "integer", "boolean", "array", "object")
 
   private val gemmaQuoteRegex = Regex("""<\|"\|>([\s\S]*?)<\|"\|>""")
 
@@ -272,11 +279,15 @@ object ToolCallParser {
   /**
    * Extracts name + arguments from a JSON object and validates the function
    * name against the available tool list. Omitted or null arguments normalize to `{}`.
+   * Returns null for an object that only describes a tool, because the client would execute it.
    */
   private fun extractCall(obj: JsonObject, toolNames: Set<String>): ToolCall? {
     val name = (obj["name"] as? JsonPrimitive)?.contentOrNull ?: return null
     if (name !in toolNames) return null
-    val arguments = obj["arguments"]
+    // Other keys, such as "description", show that the object without arguments is not a call.
+    if ("arguments" !in obj && !callKeys.containsAll(obj.keys)) return null
+    val explicitArguments = obj["arguments"]?.takeUnless { it is JsonNull }
+    val arguments = explicitArguments ?: obj["parameters"]
     // Omitted/null arguments are valid for zero-arg tools; some models also encode arguments
     // as a JSON string mirroring the OpenAI wire format.
     val argsStr = when {
@@ -292,11 +303,28 @@ object ToolCallParser {
       }
       else -> arguments.toString()
     }
+    if (explicitArguments == null && !isArgumentValues(argsStr)) return null
     return ToolCall(
       id = BridgeUtils.generateToolCallId(),
       function = ToolCallFunction(name = name, arguments = argsStr),
     )
   }
+
+  /** False for the JSON schema of a tool, which has the same `parameters` key as some calls. */
+  private fun isArgumentValues(parameters: String): Boolean {
+    val values = parseJsonObjectNormalized(parameters) ?: return false
+    val isSchema = values.schemaType() == "object" ||
+      (values["properties"] as? JsonObject)?.isPropertyDefinitions() == true ||
+      values.isPropertyDefinitions()
+    return !isSchema
+  }
+
+  /** True for `{"city": {"type": "string"}}`. A tool can also have an argument with the name "properties". */
+  private fun JsonObject.isPropertyDefinitions(): Boolean =
+    isNotEmpty() && values.all { (it as? JsonObject)?.schemaType() in schemaTypes }
+
+  /** Gemma writes the types in upper case. */
+  private fun JsonObject.schemaType(): String? = (this["type"] as? JsonPrimitive)?.contentOrNull?.lowercase()
 
   /**
    * Finds the balanced top-level JSON objects `{...}` in the text.
