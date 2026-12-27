@@ -180,7 +180,8 @@ fun RepositoryListScreen(
       modifier = Modifier
         .fillMaxSize()
         .widthIn(max = SCREEN_CONTENT_MAX_WIDTH),
-      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+      // Lets the user scroll the last source above the add button (56 dp high, 16 dp from the bottom).
+      contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 88.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       // Heading
