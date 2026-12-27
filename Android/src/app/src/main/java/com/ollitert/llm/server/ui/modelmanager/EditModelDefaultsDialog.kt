@@ -124,6 +124,7 @@ internal fun EditModelDefaultsDialog(
 
   fun nameErrorFor(value: String): Int? = when {
     value.isBlank() -> R.string.error_model_name_empty
+    value != initialName && modelNameError(value) != null -> modelNameError(value)
     value != initialName && !namePattern.matches(value) -> R.string.error_model_name_invalid_chars
     else -> validateName(value)
   }

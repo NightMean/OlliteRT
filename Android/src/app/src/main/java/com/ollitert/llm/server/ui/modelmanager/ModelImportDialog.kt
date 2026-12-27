@@ -210,7 +210,7 @@ internal fun ModelImportSettingsDialog(
     if (fixedContextTokens != null) values[ConfigKeys.DEFAULT_MAX_TOKENS.id] = fixedContextTokens.toFloat()
   }
   val interactionSource = remember { MutableInteractionSource() }
-  val isNameEmpty = (values[ConfigKeys.NAME.id] as? String).isNullOrBlank()
+  val nameError = modelNameError(values[ConfigKeys.NAME.id] as? String ?: "")
 
   Dialog(onDismissRequest = onDismiss) {
     val focusManager = LocalFocusManager.current
@@ -272,7 +272,11 @@ internal fun ModelImportSettingsDialog(
 
           // The notes are about the number fields, so they go directly above the first one.
           val firstNumber = formConfigs.indexOfFirst { it.key == ConfigKeys.DEFAULT_MAX_TOKENS }
-          ConfigEditorsPanel(configs = formConfigs.take(firstNumber), values = values)
+          ConfigEditorsPanel(
+            configs = formConfigs.take(firstNumber),
+            values = values,
+            textErrors = nameError?.let { mapOf(ConfigKeys.NAME to stringResource(it)) }.orEmpty(),
+          )
           if (suggestedContextTokens != null && startsBelowSuggestion) {
             WarningBanner(stringResource(R.string.import_context_below_suggestion, suggestedContextTokens, MAX_INITIAL_CONTEXT_TOKENS))
           }
@@ -328,14 +332,6 @@ internal fun ModelImportSettingsDialog(
           }
         }
 
-        if (isNameEmpty) {
-          Text(
-            stringResource(R.string.error_model_name_empty),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-          )
-        }
-
         // Button row.
         Row(
           modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -346,7 +342,7 @@ internal fun ModelImportSettingsDialog(
 
           // Import button
           Button(
-            enabled = !isNameEmpty,
+            enabled = nameError == null,
             onClick = {
               val supportedAccelerators = safeConfigValue(
                 values, ConfigKeys.COMPATIBLE_ACCELERATORS, ValueType.STRING, SUPPORTED_ACCELERATORS[0].label

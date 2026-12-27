@@ -78,6 +78,14 @@ internal val SUPPORTED_ACCELERATORS: List<Accelerator> =
     listOf(Accelerator.CPU, Accelerator.GPU, Accelerator.NPU)
   }
 
+/** Why a model cannot have this name, or null. The name goes without its file extension. */
+internal fun modelNameError(name: String): Int? = when {
+  name.isBlank() -> R.string.error_model_name_empty
+  // "." and ".." are folders for the file system, and other names of only periods say nothing.
+  name.all { it == '.' } -> R.string.error_model_name_only_periods
+  else -> null
+}
+
 /** Reads a file on this phone, or returns null if it cannot be checked. */
 internal suspend fun checkLocalModelFile(open: () -> FileInputStream?): ModelFileTarget? = withContext(Dispatchers.IO) {
   try {

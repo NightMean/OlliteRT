@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.prefs.BooleanSwitchConfig
 import com.ollitert.llm.server.data.prefs.Config
+import com.ollitert.llm.server.data.prefs.ConfigKey
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.EditableTextConfig
 import com.ollitert.llm.server.data.prefs.LabelConfig
@@ -69,12 +70,17 @@ import java.util.Locale
 
 /** Composable function to display a list of config editor rows. */
 @Composable
-fun ConfigEditorsPanel(configs: List<Config>, values: SnapshotStateMap<String, Any>) {
+fun ConfigEditorsPanel(
+  configs: List<Config>,
+  values: SnapshotStateMap<String, Any>,
+  /** Why the text of a field is not valid. */
+  textErrors: Map<ConfigKey, String> = emptyMap(),
+) {
   for (config in configs) {
     when (config) {
       // Editable text field.
       is EditableTextConfig -> {
-        EditableTextRow(config = config, values = values)
+        EditableTextRow(config = config, values = values, error = textErrors[config.key])
       }
 
       // Label.
@@ -114,7 +120,7 @@ fun LabelRow(config: LabelConfig, values: SnapshotStateMap<String, Any>) {
 }
 
 @Composable
-fun EditableTextRow(config: EditableTextConfig, values: SnapshotStateMap<String, Any>) {
+fun EditableTextRow(config: EditableTextConfig, values: SnapshotStateMap<String, Any>, error: String? = null) {
   val focusManager = LocalFocusManager.current
   var isFocused by remember { mutableStateOf(false) }
   val focusRequester = remember { FocusRequester() }
@@ -150,7 +156,8 @@ fun EditableTextRow(config: EditableTextConfig, values: SnapshotStateMap<String,
             Modifier.border(
               width = if (isFocused) 2.dp else 1.dp,
               color =
-                if (isFocused) MaterialTheme.colorScheme.primary
+                if (error != null) MaterialTheme.colorScheme.error
+                else if (isFocused) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.outline,
               shape = RoundedCornerShape(4.dp),
             )
@@ -167,7 +174,18 @@ fun EditableTextRow(config: EditableTextConfig, values: SnapshotStateMap<String,
         )
       }
     }
+    if (error != null) FieldError(error)
   }
+}
+
+@Composable
+private fun FieldError(text: String) {
+  Text(
+    text,
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.error,
+    modifier = Modifier.padding(top = 4.dp),
+  )
 }
 
 fun getTextFieldDisplayValue(valueType: ValueType, value: Float): String {

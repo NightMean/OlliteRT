@@ -233,6 +233,7 @@
   <string name="error_model_name_taken_imported">A model with this name is already imported</string>
   <string name="error_model_name_taken_allowlist">This name is used by a model in the repository</string>
   <string name="error_model_name_empty">Model name cannot be empty</string>
+  <string name="error_model_name_only_periods">Model name cannot contain only periods</string>
   <string name="error_model_name_invalid_chars">Name can only contain letters, numbers, periods, hyphens, and underscores</string>
   <string name="toast_model_renamed">Model renamed successfully</string>
   <string name="error_model_rename_failed">Failed to rename model file</string>

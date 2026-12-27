@@ -140,7 +140,7 @@ Tap the **+** button on the Models screen to explore Hugging Face or ModelScope,
 
 When importing a `.litertlm` file, the import dialog lets you configure the model before adding it:
 
-- **Name** — editable model name (file extension is preserved automatically). If the name conflicts with an existing imported model, you're prompted to replace it. Names that conflict with built-in models are rejected
+- **Name** — editable model name (file extension is preserved automatically). If the name conflicts with an existing imported model, you're prompted to replace it. Names that conflict with built-in models and names with only periods are rejected
 - **Default max tokens** — sets the model's context window size (prompt and output combined). For NPU files, this is locked to the compiled context size when detected from the file
 - **Sampling & accelerators** — configure default Top-K, Top-P, temperature, and compatible accelerators (sampling controls are disabled for NPU-only models)
 - **Capabilities** — toggle vision, audio, thinking, tools, and speculative decoding (MTP) support. These tell OlliteRT what to advertise — the model itself must actually support the capability
