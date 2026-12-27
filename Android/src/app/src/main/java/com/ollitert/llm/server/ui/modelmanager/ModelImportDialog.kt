@@ -106,10 +106,12 @@ fun ModelImportDialog(
   val context = LocalContext.current
   val info = remember(uri) { getFileSizeAndDisplayNameFromUri(context = context, uri = uri) }
   var target by remember(uri) { mutableStateOf<ModelFileTarget?>(null) }
+  var checking by remember(uri) { mutableStateOf(true) }
   LaunchedEffect(uri) {
     target = checkLocalModelFile {
       context.contentResolver.openFileDescriptor(uri, "r")?.let { ParcelFileDescriptor.AutoCloseInputStream(it) }
     }
+    checking = false
   }
   ModelImportSettingsDialog(
     sourceFileName = info.second,
@@ -121,6 +123,7 @@ fun ModelImportDialog(
     allowlistModelNames = allowlistModelNames,
     modelNamesKnown = modelNamesKnown,
     target = target,
+    checking = checking,
   )
 }
 
@@ -137,6 +140,8 @@ internal fun ModelImportSettingsDialog(
   remote: Boolean = false,
   /** What the file itself says about its settings, or null while it is not known. */
   target: ModelFileTarget? = null,
+  /** True until [target] is final. An import before that could save an NPU file with GPU settings. */
+  checking: Boolean = false,
 ) {
   val context = LocalContext.current
   val fileSize = sourceFileSize
@@ -357,7 +362,7 @@ internal fun ModelImportSettingsDialog(
 
           // Import button
           Button(
-            enabled = nameError == null && modelNamesKnown,
+            enabled = nameError == null && modelNamesKnown && !checking,
             onClick = {
               if (!numberInput.checkRange(context)) return@Button
               val supportedAccelerators = safeConfigValue(
