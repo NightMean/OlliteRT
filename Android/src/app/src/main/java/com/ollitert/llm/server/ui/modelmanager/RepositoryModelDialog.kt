@@ -19,6 +19,7 @@ package com.ollitert.llm.server.ui.modelmanager
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,8 +57,13 @@ internal fun RepositoryModelDialog(
   val unavailable = stringResource(R.string.repository_remove_unavailable)
   val files = remoteFiles + imports.filter { item -> remoteFiles.none { it.path == item.record.path } }
     .map { RepositoryFileVariant(it.record.path, it.record.size) }
-  var selectedPath by remember(repositoryUrl, initialPath, managementOnly) { mutableStateOf(initialPath) }
-  var configuringPath by remember(repositoryUrl, managementOnly) { mutableStateOf<String?>(null) }
+  // The key keeps restored values with their repository. Changed inputs do not discard a restored value.
+  var selectedPath by key(repositoryUrl) {
+    rememberSaveable(repositoryUrl, initialPath, managementOnly) { mutableStateOf(initialPath) }
+  }
+  var configuringPath by key(repositoryUrl) {
+    rememberSaveable(repositoryUrl, managementOnly) { mutableStateOf<String?>(null) }
+  }
   var showUnsupported by rememberSaveable(repositoryUrl) { mutableStateOf<Boolean?>(null) }
   val configuringFile = remoteFiles.firstOrNull { it.path == configuringPath && it.sizeBytes != null }
     ?.takeUnless { file -> managementOnly || imports.any { it.record.path == file.path } }
@@ -83,20 +89,22 @@ internal fun RepositoryModelDialog(
   }
   configuringFile?.let { file ->
     val size = file.sizeBytes ?: return@let
-    ModelImportSettingsDialog(
-      sourceFileName = file.path.substringAfterLast('/'),
-      sourceFileSize = size,
-      onDismiss = { configuringPath = null },
-      onDone = { info ->
-        configuringPath = null
-        onAdd(file.path, info)
-      },
-      // The filename only suggests the NPU when the file could not be read, so the user can change it.
-      defaultValues = if (file.needsNpu) {
-        mapOf(ConfigKeys.COMPATIBLE_ACCELERATORS to Accelerator.NPU.label)
-      } else file.target.importDefaults,
-      remote = true,
-      target = file.target,
-    )
+    key(repositoryUrl, file.path) {
+      ModelImportSettingsDialog(
+        sourceFileName = file.path.substringAfterLast('/'),
+        sourceFileSize = size,
+        onDismiss = { configuringPath = null },
+        onDone = { info ->
+          configuringPath = null
+          onAdd(file.path, info)
+        },
+        // The filename only suggests the NPU when the file could not be read, so the user can change it.
+        defaultValues = if (file.needsNpu) {
+          mapOf(ConfigKeys.COMPATIBLE_ACCELERATORS to Accelerator.NPU.label)
+        } else file.target.importDefaults,
+        remote = true,
+        target = file.target,
+      )
+    }
   }
 }

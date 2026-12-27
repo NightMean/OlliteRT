@@ -24,6 +24,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.ollitert.llm.server.R
@@ -77,6 +80,12 @@ internal val SUPPORTED_ACCELERATORS: List<Accelerator> =
   } else {
     listOf(Accelerator.CPU, Accelerator.GPU, Accelerator.NPU)
   }
+
+/** Keeps the values of an open settings form when Android recreates the activity. */
+internal val configValuesSaver = Saver<SnapshotStateMap<String, Any>, HashMap<String, Any>>(
+  save = { HashMap(it) },
+  restore = { saved -> mutableStateMapOf<String, Any>().apply { putAll(saved) } },
+)
 
 /** Why a model cannot have this name, or null. The name goes without its file extension. */
 internal fun modelNameError(name: String): Int? = when {

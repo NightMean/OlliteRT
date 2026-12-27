@@ -96,6 +96,7 @@ internal fun ModelVariantCard(
   modelManagerViewModel: ModelManagerViewModel,
   onModelClicked: (Model) -> Unit,
   onBenchmarkClicked: (Model) -> Unit,
+  onOpenSettings: (Model) -> Unit,
   serverStatus: ServerStatus,
   activeModelName: String?,
   lastError: String?,
@@ -149,6 +150,7 @@ internal fun ModelVariantCard(
             modelManagerViewModel = modelManagerViewModel,
             onModelClicked = onModelClicked,
             onBenchmarkClicked = onBenchmarkClicked,
+            onOpenSettings = onOpenSettings,
             serverStatus = serverStatus,
             activeModelName = activeModelName,
             lastError = lastError,
@@ -208,6 +210,7 @@ private fun StartedVariant(
   modelManagerViewModel: ModelManagerViewModel,
   onModelClicked: (Model) -> Unit,
   onBenchmarkClicked: (Model) -> Unit,
+  onOpenSettings: (Model) -> Unit,
   serverStatus: ServerStatus,
   activeModelName: String?,
   lastError: String?,
@@ -215,7 +218,6 @@ private fun StartedVariant(
   onNavigateToProviderTokens: () -> Unit,
 ) {
   val isInUse = activeModelName == model.name && (serverStatus == ServerStatus.RUNNING || serverStatus == ServerStatus.LOADING)
-  var showSettings by remember { mutableStateOf(false) }
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
       FlowRow(
@@ -236,7 +238,7 @@ private fun StartedVariant(
         TooltipIconButton(
           icon = Icons.Outlined.Settings,
           tooltip = stringResource(R.string.model_tooltip_inference_settings),
-          onClick = { showSettings = true },
+          onClick = { onOpenSettings(model) },
         )
       }
     }
@@ -255,9 +257,6 @@ private fun StartedVariant(
       onStopServer = onStopServer,
     )
     ModelRunStatusText(model, serverStatus, activeModelName, lastError)
-  }
-  if (showSettings) {
-    ModelSettings(model, modelManagerViewModel, serverStatus, activeModelName, onDismiss = { showSettings = false })
   }
 }
 

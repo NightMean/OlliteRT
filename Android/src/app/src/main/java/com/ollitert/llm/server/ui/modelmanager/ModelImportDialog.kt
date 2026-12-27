@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
@@ -97,6 +98,8 @@ fun ModelImportDialog(
   existingImportedModelNames: Set<String> = emptySet(),
   /** Names of allowlist models — used to prevent importing with conflicting names. */
   allowlistModelNames: Set<String> = emptySet(),
+  /** False while the names above still load. Without them an import could replace a model without a question. */
+  modelNamesKnown: Boolean = true,
 ) {
   val context = LocalContext.current
   val info = remember(uri) { getFileSizeAndDisplayNameFromUri(context = context, uri = uri) }
@@ -114,6 +117,7 @@ fun ModelImportDialog(
     defaultValues = defaultValues + target.importDefaults,
     existingImportedModelNames = existingImportedModelNames,
     allowlistModelNames = allowlistModelNames,
+    modelNamesKnown = modelNamesKnown,
     target = target,
   )
 }
@@ -127,6 +131,7 @@ internal fun ModelImportSettingsDialog(
   defaultValues: Map<ConfigKey, Any> = emptyMap(),
   existingImportedModelNames: Set<String> = emptySet(),
   allowlistModelNames: Set<String> = emptySet(),
+  modelNamesKnown: Boolean = true,
   remote: Boolean = false,
   /** What the file itself says about its settings, or null while it is not known. */
   target: ModelFileTarget? = null,
@@ -158,8 +163,8 @@ internal fun ModelImportSettingsDialog(
 
   val importConfigs = remember { buildImportConfigsLlm(context, fileExtension) }
 
-  val initialValues: Map<String, Any> = remember {
-    mutableMapOf<String, Any>().apply {
+  val values: SnapshotStateMap<String, Any> = rememberSaveable(saver = configValuesSaver) {
+    mutableStateMapOf<String, Any>().apply {
       for (config in importConfigs) {
         put(config.key.id, config.defaultValue)
       }
@@ -179,9 +184,6 @@ internal fun ModelImportSettingsDialog(
       }
     }
   }
-  val values: SnapshotStateMap<String, Any> = remember {
-    mutableStateMapOf<String, Any>().apply { putAll(initialValues) }
-  }
   val fixedContextTokens = target.fixedContextTokens
   val suggestedContextTokens = target.suggestedContextTokens
   val startsBelowSuggestion = suggestedContextTokens != null && suggestedContextTokens > MAX_INITIAL_CONTEXT_TOKENS
@@ -195,15 +197,18 @@ internal fun ModelImportSettingsDialog(
     )
   }
   // A file check can finish while this dialog is open. Its result must not replace a user's choice.
-  var appliedDefaults by remember { mutableStateOf(defaultValues) }
-  LaunchedEffect(defaultValues) {
-    fun valueFrom(defaults: Map<ConfigKey, Any>, key: ConfigKey) =
-      defaults[key] ?: importConfigs.firstOrNull { it.key == key }?.defaultValue
-    for (key in appliedDefaults.keys + defaultValues.keys) {
-      val value = valueFrom(defaultValues, key) ?: continue
-      if (values[key.id] == valueFrom(appliedDefaults, key)) values[key.id] = value
+  var appliedDefaults by rememberSaveable { mutableStateOf(defaultValues.mapKeys { it.key.id }) }
+  LaunchedEffect(defaultValues, target) {
+    // A recreated activity checks the file again. Until then the defaults are not those of the file.
+    if (target == null) return@LaunchedEffect
+    val newDefaults = defaultValues.mapKeys { it.key.id }
+    fun valueFrom(defaults: Map<String, Any>, id: String) =
+      defaults[id] ?: importConfigs.firstOrNull { it.key.id == id }?.defaultValue
+    for (id in appliedDefaults.keys + newDefaults.keys) {
+      val value = valueFrom(newDefaults, id) ?: continue
+      if (values[id] == valueFrom(appliedDefaults, id)) values[id] = value
     }
-    appliedDefaults = defaultValues
+    appliedDefaults = newDefaults
   }
   // What the file requires always applies, also when the user changed the setting before it was known.
   LaunchedEffect(target) {
@@ -345,7 +350,7 @@ internal fun ModelImportSettingsDialog(
 
           // Import button
           Button(
-            enabled = nameError == null,
+            enabled = nameError == null && modelNamesKnown,
             onClick = {
               if (!numberInput.checkRange(context)) return@Button
               val supportedAccelerators = safeConfigValue(

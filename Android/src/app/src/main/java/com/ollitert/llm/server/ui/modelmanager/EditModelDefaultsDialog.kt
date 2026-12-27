@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,13 +88,13 @@ internal fun EditModelDefaultsDialog(
 ) {
   val context = LocalContext.current
   val interactionSource = remember { MutableInteractionSource() }
-  var name by remember(initialName) { mutableStateOf(initialName) }
+  var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
   var nameError by remember { mutableStateOf<Int?>(null) }
   var saveError by remember { mutableStateOf<Int?>(null) }
   val numberInput = remember { NumberInputState() }
   var isSaving by remember { mutableStateOf(false) }
   val fixedContextTokens = target.fixedContextTokens
-  val values = remember(initialConfig, target) {
+  val values = rememberSaveable(initialConfig, target, saver = configValuesSaver) {
     mutableStateMapOf<String, Any>().apply {
       for (config in buildImportConfigsLlm(context, fileExtension)) {
         if (config.key != ConfigKeys.NAME && config.key != ConfigKeys.MODEL_TYPE) put(config.key.id, config.defaultValue)

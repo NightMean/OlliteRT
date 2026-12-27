@@ -72,6 +72,7 @@ fun ModelItem(
   modelManagerViewModel: ModelManagerViewModel,
   onModelClicked: (Model) -> Unit,
   onBenchmarkClicked: (Model) -> Unit,
+  onOpenSettings: (Model) -> Unit,
   modifier: Modifier = Modifier,
   showDeleteButton: Boolean = true,
   showBenchmarkButton: Boolean = false,
@@ -107,7 +108,6 @@ fun ModelItem(
   val actionCount = 1 + listOf(showRemove, showDelete, showSettings).count { it }
   val actionInset = (actionCount * 40 + (actionCount - 1) * 8 + 12).dp
 
-  var showInferenceSettings by remember { mutableStateOf(false) }
   var showRemoveDiscovered by remember { mutableStateOf(false) }
 
   var boxModifier =
@@ -206,7 +206,7 @@ fun ModelItem(
         TooltipIconButton(
           icon = Icons.Outlined.Settings,
           tooltip = stringResource(R.string.model_tooltip_inference_settings),
-          onClick = { showInferenceSettings = true },
+          onClick = { onOpenSettings(model) },
         )
       }
     }
@@ -214,10 +214,6 @@ fun ModelItem(
 
   if (showRemoveDiscovered) {
     DiscoveredModelRemovalDialog(model, modelManagerViewModel, onDismiss = { showRemoveDiscovered = false })
-  }
-
-  if (showInferenceSettings) {
-    ModelSettings(model, modelManagerViewModel, serverStatus, activeModelName, onDismiss = { showInferenceSettings = false })
   }
 }
 

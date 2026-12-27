@@ -59,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -94,6 +95,7 @@ import com.ollitert.llm.server.ui.common.matchesSearchQuery
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.allowlist.ModelScopeSite
 import com.ollitert.llm.server.ui.modelmanager.components.ModelScopeAccessDialog
+import com.ollitert.llm.server.ui.modelmanager.components.ModelSettings
 import com.ollitert.llm.server.ui.modelmanager.components.ModelItem
 import com.ollitert.llm.server.ui.modelmanager.components.ModelVariantCard
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
@@ -284,6 +286,20 @@ fun ModelManagerScreen(
     }
   }
 
+  // Not inside the card, because a card that leaves the visible part of the list closes its dialogs.
+  // A larger font or a smaller window moves cards.
+  var settingsModelName by rememberSaveable { mutableStateOf<String?>(null) }
+  val settingsModel = uiState.models.find { it.name == settingsModelName }
+  LaunchedEffect(settingsModel == null, uiState.loadingModelAllowlist) {
+    if (settingsModel == null && !uiState.loadingModelAllowlist) settingsModelName = null
+  }
+  if (settingsModel != null) {
+    // The key keeps restored values with their model.
+    key(settingsModel.name) {
+      ModelSettings(settingsModel, viewModel, serverStatus, activeModelName, onDismiss = { settingsModelName = null })
+    }
+  }
+
   val modelKey: (ModelGroup) -> String = { (variants) ->
     val model = variants.first()
     "model:${model.sourceRepositoryId}:${model.name}:${model.downloadFileName}"
@@ -295,6 +311,7 @@ fun ModelManagerScreen(
       modelManagerViewModel = viewModel,
       onModelClicked = handleClickModel,
       onBenchmarkClicked = onBenchmarkClicked,
+      onOpenSettings = { settingsModelName = it.name },
       serverStatus = serverStatus,
       activeModelName = activeModelName,
       lastError = lastError,
@@ -307,6 +324,7 @@ fun ModelManagerScreen(
       modelManagerViewModel = viewModel,
       onModelClicked = handleClickModel,
       onBenchmarkClicked = onBenchmarkClicked,
+      onOpenSettings = { settingsModelName = it.name },
       showBenchmarkButton = model.runtimeType == RuntimeType.LITERT_LM,
       serverStatus = serverStatus,
       activeModelName = activeModelName,
@@ -637,6 +655,7 @@ fun ModelManagerScreen(
     viewModel = viewModel,
     importedModelNames = importedModelNames,
     allowlistModelNames = allowlistModelNames,
+    modelNamesKnown = uiState.models.isNotEmpty() || !uiState.loadingModelAllowlist,
     snackbarHostState = snackbarHostState,
     serverStatus = serverStatus,
     activeModelName = activeModelName,

@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -61,7 +62,7 @@ internal fun ModelSettings(
   val context = LocalContext.current
   val modelManagerUiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
   val isDiscovered = isDiscoveredSource(model.sourceRepositoryId)
-  var showEditDefaults by remember { mutableStateOf(false) }
+  var showEditDefaults by rememberSaveable { mutableStateOf(false) }
   var target by remember(model.name) { mutableStateOf<ModelFileTarget?>(null) }
 
   // Edit imported model defaults dialog

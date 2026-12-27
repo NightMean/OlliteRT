@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,39 +118,39 @@ fun InferenceSettingsSheet(
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val context = LocalContext.current
   val focusManager = LocalFocusManager.current
-  var advancedExpanded by remember { mutableStateOf(false) }
-  var systemPrompt by remember(model.prefsKey, initialSystemPrompt) {
+  var advancedExpanded by rememberSaveable { mutableStateOf(false) }
+  var systemPrompt by rememberSaveable(model.prefsKey, initialSystemPrompt) {
     mutableStateOf(initialSystemPrompt)
   }
 
   val configValues = model.configValues
   val fixedContextTokens = model.fixedContextTokens
 
-  var temperature by remember {
+  var temperature by rememberSaveable {
     mutableFloatStateOf(configValues.configTemperature() ?: DEFAULT_TEMPERATURE)
   }
-  var maxTokens by remember {
+  var maxTokens by rememberSaveable {
     mutableIntStateOf(fixedContextTokens ?: configValues.maxTokensInt() ?: DEFAULT_MAX_TOKEN)
   }
-  var topK by remember {
+  var topK by rememberSaveable {
     mutableIntStateOf(configValues.configTopK() ?: DEFAULT_TOPK)
   }
-  var topP by remember {
+  var topP by rememberSaveable {
     mutableFloatStateOf(configValues.configTopP() ?: DEFAULT_TOPP)
   }
-  var enableThinking by remember {
+  var enableThinking by rememberSaveable {
     mutableStateOf(configValues.configThinkingEnabled() ?: false)
   }
-  var thinkingBudget by remember {
+  var thinkingBudget by rememberSaveable {
     mutableIntStateOf(configValues.thinkingBudgetTokens() ?: DEFAULT_THINKING_BUDGET_TOKENS)
   }
-  var enableSpeculativeDecoding by remember {
+  var enableSpeculativeDecoding by rememberSaveable {
     mutableStateOf(configValues.configSpeculativeDecodingEnabled() ?: false)
   }
 
   val availableAccelerators = model.accelerators.ifEmpty { listOf(Accelerator.GPU) }
   val gpuAccessible = GpuAvailability.isOpenClAccessible
-  var selectedAccelerator by remember {
+  var selectedAccelerator by rememberSaveable {
     val current = configValues[ConfigKeys.ACCELERATOR.id]?.toString() ?: ""
     val matched = availableAccelerators.find { it.label.equals(current, ignoreCase = true) }
     val resolved = matched ?: availableAccelerators.first()

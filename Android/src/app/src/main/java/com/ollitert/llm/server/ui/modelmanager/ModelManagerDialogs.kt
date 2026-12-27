@@ -57,8 +57,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,8 +107,19 @@ class ModelManagerDialogState internal constructor() {
 
 @Composable
 fun rememberModelManagerDialogState(): ModelManagerDialogState {
-  return remember { ModelManagerDialogState() }
+  return rememberSaveable(saver = importDialogSaver) { ModelManagerDialogState() }
 }
+
+/** Keeps the open import dialog when Android recreates the activity, for example for a new font size. */
+private val importDialogSaver = Saver<ModelManagerDialogState, Uri>(
+  save = { state -> state.selectedLocalModelFileUri.value?.takeIf { state.showImportDialog } },
+  restore = { uri ->
+    ModelManagerDialogState().apply {
+      selectedLocalModelFileUri.value = uri
+      showImportDialog = true
+    }
+  },
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,6 +128,7 @@ fun ModelManagerDialogs(
   viewModel: ModelManagerViewModel,
   importedModelNames: Set<String>,
   allowlistModelNames: Set<String>,
+  modelNamesKnown: Boolean,
   snackbarHostState: SnackbarHostState,
   serverStatus: ServerStatus,
   activeModelName: String?,
@@ -283,6 +296,7 @@ fun ModelManagerDialogs(
         },
         existingImportedModelNames = importedModelNames,
         allowlistModelNames = allowlistModelNames,
+        modelNamesKnown = modelNamesKnown,
       )
     }
   }
