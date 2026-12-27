@@ -70,7 +70,7 @@ internal class ResponsesHandler(
       is ModelLifecycle.ModelSelection.Ok -> sel.model
       is ModelLifecycle.ModelSelection.Error -> return sel.toHttpResponse()
     }
-    unsupportedMediaError(model, messages)?.let { return httpBadRequest(it) }
+    unsupportedMediaError(model, messages, endpointTakesAudio = false)?.let { return httpBadRequest(it) }
     // Build prompt with progressive compaction if context window is exceeded
     if (req.messages != null && req.input != null) {
       logEvent("request_warning id=$requestId endpoint=/v1/responses detail=input_ignored_when_messages_present")

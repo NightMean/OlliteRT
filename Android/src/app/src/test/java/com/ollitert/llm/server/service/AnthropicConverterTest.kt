@@ -99,16 +99,13 @@ class AnthropicConverterTest {
   }
 
   @Test
-  fun urlImageSourceIsRejected() {
+  fun urlImageSourceIsKeptSoThatOnlyANewOneIsAnError() {
     val req = parse(
       """{"model":"x","max_tokens":1,"messages":[{"role":"user","content":[
-        {"type":"image","source":{"type":"url","url":"http://example.com/x.png"}}]}]}"""
+        {"type":"image","source":{"type":"url","url":"https://example.com/x.png"}}]}]}"""
     )
-    val ex = assertThrows(AnthropicConversionError::class.java) {
-      AnthropicConverter.toInternalChatRequest(req)
-    }
-    assertEquals("invalid_request_error", ex.errorType)
-    assertTrue(ex.message.contains("URL"))
+    val part = AnthropicConverter.toInternalChatRequest(req).messages.single().content.parts.single()
+    assertEquals("https://example.com/x.png", part.image_url?.url)
   }
 
   @Test

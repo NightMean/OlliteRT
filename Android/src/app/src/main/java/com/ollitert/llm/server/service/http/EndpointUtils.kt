@@ -70,13 +70,14 @@ internal fun validateMaxTokensParam(paramName: String, value: Int?): Pair<String
  * Clients send the complete history with each request, so an error for older media would end the
  * conversation after a change to a text-only model.
  */
-internal fun unsupportedMediaError(model: Model, messages: List<ChatMessage>): String? {
+internal fun unsupportedMediaError(model: Model, messages: List<ChatMessage>, endpointTakesAudio: Boolean = true): String? {
   // Some clients end with the start of the answer. The question before it is still the current turn.
   val currentTurn = messages.dropLastWhile { it.role == "assistant" }.takeLastWhile { it.role != "assistant" }
   fun has(type: String) = currentTurn.any { message -> message.content.parts.any { it.type == type } }
   return when {
     !model.llmSupportImage && has("image_url") -> "Model '${model.name}' does not support image input."
     !model.llmSupportAudio && has("input_audio") -> "Model '${model.name}' does not support audio input."
+    !endpointTakesAudio && has("input_audio") -> "This endpoint does not support audio input. Use /v1/chat/completions."
     else -> null
   }
 }

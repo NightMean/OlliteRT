@@ -93,6 +93,10 @@ internal object ResponsesConverter {
     return when (val type = part.string("type")) {
       "text", "input_text", "output_text" -> ContentPart("text", text = part.string("text").orEmpty())
       "refusal" -> ContentPart("text", text = part.string("refusal").orEmpty())
+      "input_audio" -> {
+        val audio = part["input_audio"] as? JsonObject ?: throw IllegalArgumentException("$type: expected an object")
+        ContentPart(type, input_audio = InputAudio(audio.required("data", type), audio.string("format")))
+      }
       "input_image" -> ContentPart("image_url", image_url = ImageUrl(part.required("image_url", type)))
       else -> throw IllegalArgumentException("content: part type '$type' is not supported")
     }

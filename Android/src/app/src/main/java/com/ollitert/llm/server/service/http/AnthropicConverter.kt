@@ -217,9 +217,14 @@ object AnthropicConverter {
           image_url = ImageUrl(url = "data:$mediaType;base64,$data"),
         )
       }
-      "url" -> throw AnthropicConversionError(
-        "invalid_request_error",
-        "URL image sources are not supported; provide base64-encoded image data",
+      // The media decoder refuses a link in the current turn, and replaces one in an earlier turn with
+      // a note. An error here would end a conversation that has an old link in its history.
+      "url" -> ContentPart(
+        type = "image_url",
+        image_url = ImageUrl(
+          url = source["url"]?.jsonPrimitive?.content
+            ?: throw AnthropicConversionError("invalid_request_error", "image: source.url missing"),
+        ),
       )
       else -> throw AnthropicConversionError(
         "invalid_request_error",

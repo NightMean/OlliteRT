@@ -121,6 +121,7 @@ class EndpointHandlerContractsTest {
     val image = """{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}"""
     val audio = """{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}"""
     val inputImage = """{"type":"input_image","image_url":"data:image/png;base64,AAAA"}"""
+    val inputAudio = """{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}"""
     val answer = """{"role":"assistant","content":"A cat."}"""
     fun user(part: String) = """{"role":"user","content":[$part]}"""
     suspend fun chatStatus(messages: String) = chat.handleChatCompletion("""{"messages":[$messages]}""").statusCode
@@ -130,10 +131,15 @@ class EndpointHandlerContractsTest {
     assertEquals(200, chatStatus("${user(image)},$answer,$question"))
     assertEquals(200, chatStatus("${user(audio)},$answer,$question"))
     assertEquals(200, responsesStatus("${user(inputImage)},$answer,$question"))
+    assertEquals(200, responsesStatus("${user(inputAudio)},$answer,$question"))
     // New media is still an error, also when the client starts the answer itself.
     assertEquals(400, chatStatus("$question,$answer,${user(image)}"))
     assertEquals(400, chatStatus("${user(image)},$answer"))
     assertEquals(400, responsesStatus("$question,$answer,${user(inputImage)}"))
+    // This endpoint does not send audio to the model, also when the model can hear.
+    stubModelLifecycle(textOnlyModel().copy(capabilities = setOf(ModelCapability.AUDIO)))
+    assertEquals(400, responsesStatus("$question,$answer,${user(inputAudio)}"))
+    assertEquals(200, responsesStatus("${user(inputAudio)},$answer,$question"))
   }
 
   @Test

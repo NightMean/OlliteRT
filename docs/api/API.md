@@ -336,7 +336,7 @@ Anthropic-compatible Messages API. Lets Claude Code and the official Anthropic S
 | `tool_choice` | object | No | `{type:"auto"}`, `{type:"any"}`, `{type:"none"}`, or `{type:"tool", name:"..."}` |
 | `thinking` | object | No | `{type:"enabled", budget_tokens?: integer}` / `{type:"disabled"}` — per-request override of the model's persisted thinking setting and optional reasoning token budget (only applied when the model supports thinking) |
 
-The following Anthropic features are accepted on the wire but silently dropped because LiteRT-LM has no equivalent: `metadata`, `service_tier`, `cache_control`, `parallel_tool_calls`, echoed `thinking` blocks. URL-sourced images, new images sent to a model without vision capability, document blocks, and `computer_*` / `text_editor_*` / `bash_*` tool types return HTTP 400.
+The following Anthropic features are accepted on the wire but silently dropped because LiteRT-LM has no equivalent: `metadata`, `service_tier`, `cache_control`, `parallel_tool_calls`, echoed `thinking` blocks. New URL-sourced images, new images sent to a model without vision capability, document blocks, and `computer_*` / `text_editor_*` / `bash_*` tool types return HTTP 400.
 
 ### Response (non-streaming)
 
@@ -716,7 +716,7 @@ The `type` is `invalid_request_error`, `authentication_error` (`401`), `permissi
 
 | Status | When |
 |:-------|:-----|
-| `400` | Malformed request, missing required fields, invalid parameter values (such as `max_tokens <= 0` or `n != 1`), new media sent to a model without vision/audio capability, an image or audio part that cannot be read (image links are not supported), or a prompt that is longer than the context of the model |
+| `400` | Malformed request, missing required fields, invalid parameter values (such as `max_tokens <= 0` or `n != 1`), new media sent to a model without vision/audio capability, new audio sent to `/v1/responses`, an image or audio part that cannot be read (image links are not supported), or a prompt that is longer than the context of the model |
 | `401` | Missing or invalid bearer token or `x-api-key` |
 | `403` | Client IP access policy rejected the direct network peer, or an anonymous browser request came from an untrusted origin / invalid Host |
 | `404` | Not Found — model or endpoint doesn't exist (or server control endpoint called while REST API Integration is disabled) |
