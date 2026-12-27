@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +79,10 @@ import com.ollitert.llm.server.data.allowlist.displayName
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.data.storage.canInspectDiscoveredRemoval
 import com.ollitert.llm.server.ui.theme.OlliteRTDeleteRed
+import kotlinx.coroutines.delay
+
+/** After this time, a slow server no longer holds back the files that are already checked. */
+private const val MAX_WAIT_FOR_ALL_CHECKS_MS = 5_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,11 +120,20 @@ internal fun RepositoryModelDetailsSheet(
     }
   }
   val device = repositoryDeviceHint
-  val reasons = remember(files, totalMemory, device) {
-    files.associate { it.path to unsupportedReason(it, totalMemory, device, SOC) }
+  var waitForAllChecks by remember(repositoryUrl) { mutableStateOf(true) }
+  LaunchedEffect(repositoryUrl) {
+    delay(MAX_WAIT_FOR_ALL_CHECKS_MS)
+    waitForAllChecks = false
+  }
+  val readyFiles = remember(files, imports, managementOnly, waitForAllChecks) {
+    if (managementOnly) files else listableFiles(files, imports.mapTo(mutableSetOf()) { it.record.path }, waitForAllChecks)
+  }
+  val checking = readyFiles.size < files.size
+  val reasons = remember(readyFiles, totalMemory, device) {
+    readyFiles.associate { it.path to unsupportedReason(it, totalMemory, device, SOC) }
   }
   // An imported file stays in the main list, so that it can always be found and deleted.
-  val (listedFiles, unsupportedFiles) = files.partition { file ->
+  val (listedFiles, unsupportedFiles) = readyFiles.partition { file ->
     reasons[file.path] == null || imports.any { it.record.path == file.path }
   }
   // Recalculated until the user makes a choice, because a file check can rule out the first pick.
@@ -126,8 +141,8 @@ internal fun RepositoryModelDetailsSheet(
     val supported = listedFiles.filter { reasons[it.path] == null }
     selectRepositoryPath(null, supported.sortedBy { it.needsNpu }.map { it.path }, imports)
   }
-  val showUnsupported = unsupportedToggle ?: (listedFiles.isEmpty() || unsupportedFiles.any { it.path == selectedPath })
-  val selected = files.firstOrNull { it.path == selectedPath }
+  val showUnsupported = unsupportedToggle ?: ((listedFiles.isEmpty() && !checking) || unsupportedFiles.any { it.path == selectedPath })
+  val selected = readyFiles.firstOrNull { it.path == selectedPath }
   val validRevision = selected?.path?.let(fileUrl) != null
   ModalBottomSheet(
     onDismissRequest = { if (!loading) onDismiss() },
@@ -191,6 +206,17 @@ internal fun RepositoryModelDetailsSheet(
           unsupportedFiles.filter { showUnsupported || it.path == selectedPath }
             .forEach { file -> key(file.path) { FileRow(file) } }
           val hideableCount = unsupportedFiles.count { it.path != selectedPath }
+          if (checking) {
+            Row(
+              Modifier.padding(vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+              Text(stringResource(R.string.hf_file_checking), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+          }
+          // Also shown during a slow check, so that the files that are already checked can be found.
           if (hideableCount > 0) {
             UnsupportedVariantsToggle(hideableCount, showUnsupported, onToggle = { onShowUnsupportedChange(!showUnsupported) })
           }
@@ -245,8 +271,7 @@ private fun RepositoryFileRow(
     target is ModelFileTarget.Compiled -> stringResource(npuLabelResId)
     target is ModelFileTarget.Portable -> stringResource(R.string.variant_gpu_cpu)
     target == ModelFileTarget.Unknown -> stringResource(R.string.hf_file_unknown)
-    managementOnly || imported != null -> null
-    else -> stringResource(R.string.hf_file_checking)
+    else -> null
   }
   VariantRow(
     title = file.path,

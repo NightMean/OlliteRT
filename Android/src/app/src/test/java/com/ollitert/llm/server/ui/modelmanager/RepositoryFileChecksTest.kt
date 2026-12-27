@@ -72,6 +72,16 @@ class RepositoryFileChecksTest {
     assertNull(reason("model.litertlm", ModelFileTarget.Unknown))
   }
 
+  @Test fun fileIsNotListedBeforeItsCheckIsDone() {
+    val checked = RepositoryFileVariant("a.litertlm", 10, tensorG5)
+    val pending = RepositoryFileVariant("b.litertlm", 10)
+    val files = listOf(checked, pending)
+    assertTrue(listableFiles(files, emptySet(), waitForAll = true).isEmpty())
+    assertEquals(listOf(checked), listableFiles(files, emptySet(), waitForAll = false))
+    // An imported file that left the repository has no check, so the list must not wait for it.
+    assertEquals(files, listableFiles(files, setOf(pending.path), waitForAll = true))
+  }
+
   @Test fun filenameDecidesNpuOnlyUntilContentsAreKnown() {
     val named = RepositoryFileVariant("model_Google_Tensor_G5.litertlm", 10)
     assertTrue(named.needsNpu)

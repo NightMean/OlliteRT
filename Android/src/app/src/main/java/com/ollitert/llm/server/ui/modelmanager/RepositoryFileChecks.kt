@@ -57,6 +57,21 @@ internal suspend fun checkModelFiles(
   }
 }
 
+/**
+ * The files that can be listed now. A filename often does not show the chip, so a file is left out
+ * until its contents are checked. Otherwise it could be listed first and then disappear. With
+ * [waitForAll], nothing is listed until the whole list is final.
+ */
+internal fun listableFiles(
+  files: List<RepositoryFileVariant>,
+  importedPaths: Set<String>,
+  waitForAll: Boolean,
+): List<RepositoryFileVariant> {
+  // An imported file that is no longer in the repository is never checked.
+  val ready = files.filter { it.target != null || it.path in importedPaths }
+  return if (waitForAll && ready.size < files.size) emptyList() else ready
+}
+
 /** Whether a file holds NPU code. The filename is used until its contents are known. */
 internal val RepositoryFileVariant.needsNpu: Boolean
   get() = when (target) {
