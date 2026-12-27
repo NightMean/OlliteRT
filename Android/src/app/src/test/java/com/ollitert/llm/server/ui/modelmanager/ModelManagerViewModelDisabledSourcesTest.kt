@@ -314,6 +314,51 @@ class ModelManagerViewModelDisabledSourcesTest {
   }
 
   @Test
+  fun partialDownloadWithARefusedLinkDoesNotResumeAndCanBeRemoved() = runTest(testDispatcher) {
+    val model = Model(name = "Refused model", downloadFileName = "model.litertlm", version = "revision", downloadRefused = true)
+    val context = mockk<Context>(relaxed = true) {
+      every { getExternalFilesDir(null) } returns externalFilesDir
+    }
+    val partial = File(model.getPath(context, "${model.downloadFileName}.$TMP_FILE_EXT"))
+      .apply { parentFile?.mkdirs(); writeText("partial") }
+    val realStorage = DefaultModelStorageRepository(context)
+    val storage = mockk<ModelStorageRepository>(relaxed = true) {
+      every { readTestAllowlist() } returns null
+      every { getModelDownloadStatus(any()) } answers { realStorage.getModelDownloadStatus(firstArg()) }
+      every { deleteDirFromExternalFilesDir(any()) } answers { realStorage.deleteDirFromExternalFilesDir(firstArg()) }
+    }
+    val manager = mockk<RepositoryManager>(relaxed = true) {
+      coEvery { refreshAll(storage) } returns RefreshResult(emptySet())
+      coEvery { loadAll(any(), storage, ignoreDisabled = false, modelFilter = any()) } returns
+        LoadResult(models = listOf(model), repositories = emptyList())
+    }
+    val downloads = mockk<DownloadRepository>(relaxed = true) {
+      every { getModelDownloadWork() } returns ModelDownloadWork()
+      every { cancelDownloads(any(), any()) } answers { secondArg<(Boolean) -> Unit>()(true) }
+    }
+    val owner = ModelManagerViewModel(
+      downloadRepository = downloads, protoDataStoreRepository = mockk(relaxed = true),
+      lifecycleProvider = mockk(relaxed = true), repositoryManager = manager, context = context,
+      preferencesRepository = FakePreferencesRepository(),
+      serverStateRepository = mockk(relaxed = true) {
+        every { status } returns MutableStateFlow(ServerStatus.STOPPED)
+        every { activeModelName } returns MutableStateFlow(null)
+      },
+      modelStorageRepository = storage, ioDispatcher = testDispatcher, mainDispatcher = testDispatcher,
+    )
+
+    owner.loadModelAllowlist()
+    advanceUntilIdle()
+    verify(exactly = 0) { downloads.downloadModel(any(), any()) }
+    assertEquals(ModelDownloadStatusType.PARTIALLY_DOWNLOADED, owner.uiState.value.modelDownloadStatus[model.name]?.status)
+
+    owner.cancelDownloadModel(model)
+    advanceUntilIdle()
+    assertFalse(partial.exists())
+    assertEquals(ModelDownloadStatusType.NOT_DOWNLOADED, owner.uiState.value.modelDownloadStatus[model.name]?.status)
+  }
+
+  @Test
   fun failedUpdateKeepsTheInstalledVersionUsable() = runTest(testDispatcher) {
     val previous = ModelFile(fileName = "installed.litertlm", commitHash = "previous")
     val latest = ModelFile(fileName = "updated.litertlm", commitHash = "latest")

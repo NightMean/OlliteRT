@@ -222,7 +222,7 @@ internal fun ModelStatusLine(model: Model, downloadStatus: ModelDownloadStatus?)
             if (downloadStatus.bytesPerSecond > 0) {
               sizeLabel = "$sizeLabel · ${stringResource(R.string.model_download_speed_suffix, downloadStatus.bytesPerSecond.humanReadableSize())}"
             }
-            if (isPartiallyDownloaded) {
+            if (isPartiallyDownloaded && !model.downloadRefused) {
               sizeLabel = "$sizeLabel${stringResource(R.string.model_status_resuming_suffix)}"
             }
           }

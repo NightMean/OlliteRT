@@ -88,12 +88,14 @@ fun ModelItem(
     derivedStateOf { modelManagerUiState.modelDownloadStatus[model.name] }
   }
 
-  // A model that is already on the device does not need its download link.
-  val isDownloadRefused = model.downloadRefused && downloadStatus?.status != ModelDownloadStatusType.SUCCEEDED
-  val isUnavailable = model.incompatibilityReason != null || isDownloadRefused
   val isServerRunning = serverStatus == ServerStatus.RUNNING
   val isModelLoading = serverStatus == ServerStatus.LOADING && activeModelName == model.name
   val isActiveModel = isServerRunning && activeModelName == model.name
+  // A model that is already on the device does not need its download link. This includes an older
+  // version during its update, and a model in use, which must keep its Stop button.
+  val isDownloadRefused = model.downloadRefused && downloadStatus?.status != ModelDownloadStatusType.SUCCEEDED &&
+    !model.updatable && !isActiveModel && !isModelLoading
+  val isUnavailable = model.incompatibilityReason != null || isDownloadRefused
 
   val isDiscovered = isDiscoveredSource(model.sourceRepositoryId)
   val showRemove = !isUnavailable && isDiscovered &&
@@ -153,7 +155,9 @@ fun ModelItem(
         )
       } else if (isDownloadRefused) {
         RefusedDownloadReason(Modifier.padding(top = 4.dp))
-      } else DownloadModelPanel(
+      }
+      // The user must still be able to stop and remove a download from before the link was refused.
+      if (model.incompatibilityReason == null && (!isDownloadRefused || downloadStatus.hasUnfinishedFile(model))) DownloadModelPanel(
         model = model,
         downloadStatus = downloadStatus,
         modifier = Modifier.padding(top = 4.dp),

@@ -1196,15 +1196,21 @@ internal constructor(
     }
   }
 
+  /** Partial downloads that can continue. With a refused link they wait until the user removes them. */
+  private fun resumableDownloads(): List<Model> {
+    val statuses = uiState.value.modelDownloadStatus
+    return uiState.value.models.filter {
+      statuses[it.name]?.status == ModelDownloadStatusType.PARTIALLY_DOWNLOADED && !it.downloadRefused &&
+        it.name !in removingModelNames && it.name !in cancelingDownloadNames
+    }
+  }
+
   private fun processPendingDownloads() {
     val statuses = uiState.value.modelDownloadStatus
     if (!downloadInspectionAvailable || recoveringDownloads || statuses.values.any {
         it.status == ModelDownloadStatusType.IN_PROGRESS || it.status == ModelDownloadStatusType.UNZIPPING
       }) return
-    val pending = uiState.value.models.filter {
-      statuses[it.name]?.status == ModelDownloadStatusType.PARTIALLY_DOWNLOADED &&
-        it.name !in removingModelNames && it.name !in cancelingDownloadNames
-    }
+    val pending = resumableDownloads()
     if (pending.isEmpty()) return
     recoveringDownloads = true
     recoveringModelNames = pending.mapTo(mutableSetOf()) { it.name }
@@ -1239,9 +1245,7 @@ internal constructor(
         } finally {
           recoveringDownloads = false
           recoveringModelNames = emptySet()
-          if (cancelled && uiState.value.modelDownloadStatus.any { (name, status) ->
-              status.status == ModelDownloadStatusType.PARTIALLY_DOWNLOADED && pending.none { it.name == name }
-            }) processPendingDownloads()
+          if (cancelled && resumableDownloads().any { model -> pending.none { it.name == model.name } }) processPendingDownloads()
         }
       }
     }

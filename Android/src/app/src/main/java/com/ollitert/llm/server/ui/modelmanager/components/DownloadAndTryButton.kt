@@ -117,6 +117,16 @@ internal enum class HfTokenDialogReason { MISSING, INVALID }
  */
 internal const val SYSTEM_RESERVED_STORAGE_IN_BYTES = 3 * (1L shl 30)
 
+/** True while a download runs, and when it left a part of the file. The button then shows its progress and a way to remove it. */
+internal fun ModelDownloadStatus?.hasUnfinishedFile(model: Model): Boolean = when (this?.status) {
+  ModelDownloadStatusType.IN_PROGRESS,
+  ModelDownloadStatusType.UNZIPPING,
+  ModelDownloadStatusType.PARTIALLY_DOWNLOADED -> true
+  // A refused link fails before the first byte, so the status does not show an earlier partial file.
+  ModelDownloadStatusType.FAILED -> model.downloadRefused || (receivedBytes > 0L && totalBytes > 0L)
+  else -> false
+}
+
 /**
  * Handles the "Download & Try it" button click, managing the model download process.
  *
@@ -169,15 +179,9 @@ fun DownloadAndTryButton(
   val needToDownloadFirst =
     (downloadStatus?.status == ModelDownloadStatusType.NOT_DOWNLOADED || isFailed) &&
       model.localFileRelativeDirPathOverride.isEmpty()
-  val inProgress = downloadStatus?.status == ModelDownloadStatusType.IN_PROGRESS ||
-    downloadStatus?.status == ModelDownloadStatusType.UNZIPPING
   val downloadSucceeded = downloadStatus?.status == ModelDownloadStatusType.SUCCEEDED
-  val isPartiallyDownloaded = downloadStatus?.status == ModelDownloadStatusType.PARTIALLY_DOWNLOADED
-  val failedWithProgress =
-    isFailed && downloadStatus.receivedBytes > 0L && downloadStatus.totalBytes > 0L
-  val showDownloadProgress =
-    !downloadSucceeded &&
-      (checkingToken || inProgress || isPartiallyDownloaded || failedWithProgress)
+  val failedWithProgress = isFailed && downloadStatus.hasUnfinishedFile(model)
+  val showDownloadProgress = !downloadSucceeded && (checkingToken || downloadStatus.hasUnfinishedFile(model))
   var curDownloadProgress: Float
 
   val permissionLauncher =
@@ -458,7 +462,8 @@ fun DownloadAndTryButton(
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
           )
         }
-        if (failedWithProgress) {
+        // A retry starts a new download, which the app does not do with a refused link.
+        if (failedWithProgress && !model.downloadRefused) {
           val cbRetry = stringResource(R.string.cd_retry_download_icon)
           IconButton(
             onClick = {
