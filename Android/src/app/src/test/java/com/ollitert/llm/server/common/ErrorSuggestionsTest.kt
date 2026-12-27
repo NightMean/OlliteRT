@@ -34,6 +34,15 @@ class ErrorSuggestionsTest {
   }
 
   @Test
+  fun `suggestionResId CONTEXT_OVERFLOW does not recommend a setting that is on`() {
+    fun suggestion(truncate: Boolean, trim: Boolean) =
+      ErrorSuggestions.suggestionResId(ErrorKind.CONTEXT_OVERFLOW, truncateHistory = truncate, trimPrompts = trim)
+    assertEquals(R.string.suggestion_context_overflow_truncated, suggestion(truncate = true, trim = false))
+    assertEquals(R.string.suggestion_context_overflow_trimmed, suggestion(truncate = false, trim = true))
+    assertEquals(R.string.suggestion_context_overflow_trimmed, suggestion(truncate = true, trim = true))
+  }
+
+  @Test
   fun `suggestionResId TIMEOUT returns non-null`() {
     assertNotNull(ErrorSuggestions.suggestionResId(ErrorKind.TIMEOUT))
   }

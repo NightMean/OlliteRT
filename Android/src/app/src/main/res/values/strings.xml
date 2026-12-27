@@ -1267,6 +1267,8 @@
 
   <!-- ErrorSuggestions: recovery suggestions -->
   <string name="suggestion_context_overflow">Enable \"Truncate Conversation History\" or \"Trim Prompt\" in OlliteRT Settings → Context Management, or send a shorter prompt.</string>
+  <string name="suggestion_context_overflow_truncated">Enable \"Trim Prompt\" in OlliteRT Settings → Context Management, or send a shorter prompt or fewer tools.</string>
+  <string name="suggestion_context_overflow_trimmed">Send a shorter prompt or fewer tools. If the model allows it, increase Max Tokens in Inference Settings.</string>
   <string name="suggestion_timeout">Increase \"Chat completions timeout\" in OlliteRT Settings → Advanced Settings, send a shorter prompt, or restart the server.</string>
   <string name="suggestion_model_not_found">Check the Models screen for available downloaded models.</string>
   <string name="suggestion_model_files_missing">The model files may have been deleted. Try re-downloading the model from the Models screen.</string>

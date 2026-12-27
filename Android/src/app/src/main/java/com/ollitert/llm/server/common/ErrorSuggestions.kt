@@ -19,6 +19,7 @@ package com.ollitert.llm.server.common
 import android.content.Context
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.ErrorKind
+import com.ollitert.llm.server.data.prefs.ServerPrefs
 
 /**
  * Maps [ErrorKind] values to actionable recovery suggestions for the user.
@@ -36,9 +37,20 @@ object ErrorSuggestions {
    * Returns an actionable suggestion for the given error kind, or null if
    * no suggestion is appropriate (e.g. for unknown LiteRT errors where
    * we can't confidently recommend a fix).
+   *
+   * @param truncateHistory Whether "Truncate Conversation History" is on.
+   * @param trimPrompts Whether "Trim Prompt" is on. It is the last resort, so no other setting there helps.
    */
-  internal fun suggestionResId(kind: ErrorKind): Int? = when (kind) {
-    ErrorKind.CONTEXT_OVERFLOW -> R.string.suggestion_context_overflow
+  internal fun suggestionResId(
+    kind: ErrorKind,
+    truncateHistory: Boolean = false,
+    trimPrompts: Boolean = false,
+  ): Int? = when (kind) {
+    ErrorKind.CONTEXT_OVERFLOW -> when {
+      trimPrompts -> R.string.suggestion_context_overflow_trimmed
+      truncateHistory -> R.string.suggestion_context_overflow_truncated
+      else -> R.string.suggestion_context_overflow
+    }
     ErrorKind.TIMEOUT -> R.string.suggestion_timeout
     ErrorKind.MODEL_NOT_FOUND -> R.string.suggestion_model_not_found
     ErrorKind.MODEL_FILES_MISSING -> R.string.suggestion_model_files_missing
@@ -51,7 +63,11 @@ object ErrorSuggestions {
   }
 
   fun suggest(kind: ErrorKind, context: Context): String? =
-    suggestionResId(kind)?.let { context.getString(it) }
+    suggestionResId(
+      kind,
+      truncateHistory = ServerPrefs.isAutoTruncateHistory(context),
+      trimPrompts = ServerPrefs.isAutoTrimPrompts(context),
+    )?.let { context.getString(it) }
 
   /**
    * Fallback: attempt to classify an opaque error string from LiteRT's onError callback.
