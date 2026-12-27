@@ -574,12 +574,13 @@ fun ModelManagerScreen(
               },
             )
           } else {
-            val hasActiveSearchOrFilter = searchQuery.isNotEmpty() ||
-              activeFilter != ModelFilter.ALL ||
-              activeCapabilities.isNotEmpty()
             val requiredVersion = uiState.requiredVersion
             val emptyText = when {
-              hasActiveSearchOrFilter -> stringResource(R.string.no_models_match_search)
+              searchQuery.isNotBlank() -> stringResource(R.string.no_models_match_search)
+              activeFilter == ModelFilter.DOWNLOADED && activeCapabilities.isEmpty() ->
+                stringResource(R.string.no_downloaded_models)
+              activeFilter != ModelFilter.ALL || activeCapabilities.isNotEmpty() ->
+                stringResource(R.string.no_models_match_filters)
               uiState.emptyReason == ModelEmptyReason.VERSION_TOO_OLD ->
                 stringResource(R.string.no_models_version_too_old, requiredVersion ?: "?")
               uiState.totalBeforeFilters == 0 ->

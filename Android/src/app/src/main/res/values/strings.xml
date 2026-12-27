@@ -97,6 +97,8 @@
   <string name="model_remove_favorite">Remove from favorites</string>
   <string name="filter_imported">Imported</string>
   <string name="no_models_match_search">No models match your search</string>
+  <string name="no_models_match_filters">No models match these filters</string>
+  <string name="no_downloaded_models">No downloaded models yet</string>
   <string name="no_models_version_too_old">No compatible models found. Update to version %1$s or newer.</string>
   <string name="no_models_empty_source">No models found in your model sources. Try refreshing or adding a new source.</string>
   <string name="no_models_not_compatible">Models were found but none could be loaded. The model source may contain invalid data.</string>
