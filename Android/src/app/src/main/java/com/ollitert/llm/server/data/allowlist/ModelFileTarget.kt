@@ -34,10 +34,18 @@ internal sealed interface ModelFileTarget {
   data class Portable(val suggestedContextTokens: Int? = null) : ModelFileTarget
 
   /**
-   * The file contains NPU code that only runs on [chip]. [contextTokens] is the context size that
-   * the code was compiled for, or null if the file does not show it.
+   * The file contains compiled NPU code, so it cannot run on the GPU or CPU. [contextTokens] is the
+   * context size that the code was compiled for, or null if the file does not show it.
    */
-  data class Compiled(val manufacturer: String, val chip: String, val contextTokens: Int? = null) : ModelFileTarget
+  sealed interface NpuOnly : ModelFileTarget {
+    val contextTokens: Int?
+  }
+
+  /** NPU code that only runs on [chip]. */
+  data class Compiled(val manufacturer: String, val chip: String, override val contextTokens: Int? = null) : NpuOnly
+
+  /** NPU code for a chip that the file does not name. */
+  data class UnnamedChip(override val contextTokens: Int? = null) : NpuOnly
 
   /** The file could not be checked. */
   data object Unknown : ModelFileTarget
@@ -66,6 +74,8 @@ private const val STAMP_CHIP_BYTES = 125
 private val FILE_MAGIC = "LITERTLM".toByteArray(Charsets.US_ASCII)
 private val KV_CACHE_NAME = "kv_cache_".toByteArray(Charsets.US_ASCII)
 private val STAMP_NAME = "LiteRtStamp".toByteArray(Charsets.US_ASCII)
+/** The operator that passes compiled code to the NPU. Files for the GPU or CPU do not have it. */
+private val NPU_OPERATOR_NAME = "DISPATCH_OP".toByteArray(Charsets.US_ASCII)
 
 /**
  * Finds the chip a `.litertlm` file was compiled for without downloading the whole file.
@@ -73,7 +83,8 @@ private val STAMP_NAME = "LiteRtStamp".toByteArray(Charsets.US_ASCII)
  * The file header lists the position of each section but does not name a chip. NPU compilers
  * instead add a LiteRT build stamp near the start of each TFLite section they compile, and a file
  * can also hold sections that were left uncompiled. Every TFLite section must therefore be
- * sampled before the file can be called portable.
+ * sampled before the file can be called portable. Some published NPU files have no stamp, so the
+ * NPU operator is also checked.
  *
  * [read] returns the bytes at an offset, and may return fewer only at the end of the file.
  */
@@ -92,6 +103,7 @@ internal fun readModelFileTarget(read: (offset: Long, length: Int) -> ByteArray)
   val sections = readSections(header, TFLITE_SECTION)
   if (sections.isEmpty()) throw IOException("LiteRT-LM file has no TFLite section")
   var compiled: ModelFileTarget.Compiled? = null
+  var hasNpuCode = false
   var contextTokens: Int? = null
   for (section in sections) {
     val length = minOf(section.last - section.first, SECTION_SAMPLE_BYTES.toLong()).toInt()
@@ -99,15 +111,20 @@ internal fun readModelFileTarget(read: (offset: Long, length: Int) -> ByteArray)
       readPart(section.first, length)
     } catch (e: IOException) {
       // The chip decides if the file can run, so a failed read after it was found must not hide it.
-      if (compiled != null) break else throw e
+      if (compiled != null || hasNpuCode) break else throw e
     }
     // A cut-off answer could hide the stamp, so it must not be taken for a portable file.
-    if (sample.size < length && compiled == null) throw IOException("LiteRT-LM section is incomplete")
+    if (sample.size < length && compiled == null && !hasNpuCode) throw IOException("LiteRT-LM section is incomplete")
     if (contextTokens == null) contextTokens = findContextTokens(sample)
     if (compiled == null) compiled = findStamp(sample)
+    if (compiled == null && !hasNpuCode) hasNpuCode = sample.indexOf(NPU_OPERATOR_NAME) >= 0
     if (compiled != null && contextTokens != null) break
   }
-  return compiled?.copy(contextTokens = contextTokens) ?: ModelFileTarget.Portable(readSuggestedContextTokens(header, readPart))
+  return when {
+    compiled != null -> compiled.copy(contextTokens = contextTokens)
+    hasNpuCode -> ModelFileTarget.UnnamedChip(contextTokens)
+    else -> ModelFileTarget.Portable(readSuggestedContextTokens(header, readPart))
+  }
 }
 
 /** The value is only a suggestion, so a file without it, or a failed read, must not fail the file check. */

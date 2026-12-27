@@ -268,7 +268,7 @@ private fun RepositoryFileRow(
       stringResource(R.string.hf_file_needs_chip, reason.target.displayName, stringResource(reason.target.npuNameResId))
     reason == UnsupportedReason.TooLarge -> stringResource(R.string.hf_file_too_large)
     reason == UnsupportedReason.OtherHardware -> stringResource(R.string.hf_file_other_hardware)
-    target is ModelFileTarget.Compiled -> stringResource(npuLabelResId)
+    target is ModelFileTarget.NpuOnly -> stringResource(npuLabelResId)
     target is ModelFileTarget.Portable -> stringResource(R.string.variant_gpu_cpu)
     target == ModelFileTarget.Unknown -> stringResource(R.string.hf_file_unknown)
     else -> null
@@ -277,6 +277,8 @@ private fun RepositoryFileRow(
     title = file.path,
     details = listOfNotNull(
       compatibility,
+      // Nothing in the file confirms the chip, also when the name fits this phone.
+      stringResource(R.string.hf_file_unknown).takeIf { target is ModelFileTarget.UnnamedChip && reason == null },
       file.sizeBytes?.humanReadableSize() ?: stringResource(R.string.hf_explore_unknown_size),
       target.suggestedContextTokens?.takeIf { reason == null }?.let { stringResource(R.string.variant_suggested_context, it) },
     ),

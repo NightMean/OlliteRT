@@ -72,6 +72,18 @@ class RepositoryFileChecksTest {
     assertNull(reason("model.litertlm", ModelFileTarget.Unknown))
   }
 
+  @Test fun npuFileWithoutAChipUsesTheShortTensorNameOfTheFile() {
+    fun reason(path: String, device: String) =
+      unsupportedReason(RepositoryFileVariant(path, 10, ModelFileTarget.UnnamedChip()), totalMemory = 100, device = device, soc = "")
+
+    assertNull(reason("model_aot_G5.litertlm", "Google tensor g5"))
+    assertEquals(UnsupportedReason.OtherHardware, reason("model_aot_G6.litertlm", "Google tensor g5"))
+    assertEquals(UnsupportedReason.OtherHardware, reason("model_aot_G5.litertlm", "QTI sm8650 pineapple qcom"))
+    // Without a clue, only a phone with an NPU that OlliteRT supports can run it.
+    assertNull(reason("model_aot.litertlm", "QTI sm8650 pineapple qcom"))
+    assertEquals(UnsupportedReason.OtherHardware, reason("model_aot.litertlm", "Mediatek mt6991"))
+  }
+
   @Test fun fileIsNotListedBeforeItsCheckIsDone() {
     val checked = RepositoryFileVariant("a.litertlm", 10, tensorG5)
     val pending = RepositoryFileVariant("b.litertlm", 10)

@@ -75,7 +75,7 @@ internal fun listableFiles(
 /** Whether a file holds NPU code. The filename is used until its contents are known. */
 internal val RepositoryFileVariant.needsNpu: Boolean
   get() = when (target) {
-    is ModelFileTarget.Compiled -> true
+    is ModelFileTarget.NpuOnly -> true
     is ModelFileTarget.Portable -> false
     ModelFileTarget.Unknown, null -> isNamedForNpu(path)
   }
@@ -102,6 +102,7 @@ internal fun unsupportedReason(
     target is ModelFileTarget.Compiled && !target.runsOn(soc) -> UnsupportedReason.OtherChip(target)
     isTooLargeForMemory(file.sizeBytes, totalMemory) -> UnsupportedReason.TooLarge
     target is ModelFileTarget.Compiled -> null
+    target is ModelFileTarget.UnnamedChip && !unnamedNpuCodeMayRunOn(file.path, device) -> UnsupportedReason.OtherHardware
     !mayWorkOnDevice(file.path, file.sizeBytes, totalMemory, device) -> UnsupportedReason.OtherHardware
     else -> null
   }

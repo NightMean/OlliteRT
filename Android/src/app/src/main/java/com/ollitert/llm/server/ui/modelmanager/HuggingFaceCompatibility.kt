@@ -40,6 +40,19 @@ internal fun mayWorkOnDevice(path: String, size: Long?, totalMemory: Long?, devi
     (fileGeneration == null || fileGeneration == tensorGeneration(deviceTokens))
 }
 
+/**
+ * For a file that holds NPU code but does not name its chip. Google's filenames often show a Tensor
+ * chip only as "G5", which is too short to be a clue for other files.
+ */
+internal fun unnamedNpuCodeMayRunOn(path: String, device: String): Boolean {
+  if (!mayWorkOnDevice(path, size = null, totalMemory = null, device)) return false
+  val deviceTokens = device.lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+"))
+  val fileGeneration = path.substringAfterLast('/').lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+"))
+    .firstOrNull(TENSOR_GENERATION::matches)
+  if (fileGeneration != null) return fileGeneration == tensorGeneration(deviceTokens)
+  return deviceTokens.any { it in TENSOR_NAMES || hexagonNpuOf(it) != null }
+}
+
 /** True when the filename says that the file holds compiled NPU code. */
 internal fun isNamedForNpu(path: String): Boolean =
   path.substringAfterLast('/').lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+"))

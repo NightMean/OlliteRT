@@ -78,6 +78,14 @@ class ModelFileTargetTest {
     })
   }
 
+  @Test fun npuCodeWithoutAStampIsNotReportedAsPortable() {
+    val file = modelFile(
+      ModelFileSection(16_384, 100_000, TFLITE_SECTION, cacheSizes = listOf(4_096)),
+      ModelFileSection(110_000, 200_000, TFLITE_SECTION, content = "DISPATCH_OP".toByteArray()),
+    )
+    assertEquals(ModelFileTarget.UnnamedChip(4_096), readModelFileTarget(reader(file)))
+  }
+
   @Test fun cutOffSectionIsNotReportedAsPortable() {
     val file = modelFile(ModelFileSection(16_384, 100_000, TFLITE_SECTION), ModelFileSection(110_000, 200_000, TFLITE_SECTION)).copyOf(111_000)
     assertThrows(IOException::class.java) { readModelFileTarget(reader(file)) }

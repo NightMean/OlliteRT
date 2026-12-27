@@ -221,6 +221,8 @@
   <string name="import_other_chip_title">Will not run on this device</string>
   <!-- %1$s is NPU or TPU, %2$s is a chip name, such as Tensor G5 -->
   <string name="import_other_chip_body">This model is made for the %1$s of the %2$s chip.</string>
+  <!-- %1$s is NPU or TPU -->
+  <string name="import_other_npu_body">This model is made for the %1$s of another chip.</string>
   <string name="npu_license_title">Accept Qualcomm\'s license?</string>
   <!-- %1$s is a chip name, such as Snapdragon 8 Gen 3, %2$.0f is a size in megabytes, such as 9 -->
   <string name="npu_license_body">This model runs on the NPU of your &lt;b>%1$s&lt;/b>. OlliteRT must download Qualcomm\'s NPU libraries for it (about %2$.0f MB).</string>

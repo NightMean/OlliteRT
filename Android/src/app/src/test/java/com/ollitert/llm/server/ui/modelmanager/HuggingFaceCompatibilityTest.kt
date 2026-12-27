@@ -37,6 +37,14 @@ class HuggingFaceCompatibilityTest {
     assertFalse(mayWorkOnDevice("model_sm8450.litertlm", 1, 100, "QTI sm8450 taro qcom"))
   }
 
+  /** A local import has only this check, so the filename must rule out every other chip. */
+  @Test fun npuCodeWithoutAChipNameUsesTheChipInTheFilename() {
+    assertTrue(unnamedNpuCodeMayRunOn("model_sm8650.litertlm", "QTI sm8650 pineapple qcom"))
+    assertFalse(unnamedNpuCodeMayRunOn("model_sm8750.litertlm", "QTI sm8650 pineapple qcom"))
+    assertFalse(unnamedNpuCodeMayRunOn("model_mt6991.litertlm", "QTI sm8650 pineapple qcom"))
+    assertFalse(unnamedNpuCodeMayRunOn("model_sm8650.litertlm", "Google tensor g5"))
+  }
+
   @Test fun tensorChipNamesMustMatchThePhone() {
     assertFalse(mayWorkOnDevice("model_Google_Tensor_G5.litertlm", 1, 100, "Google tensor"))
     assertFalse(mayWorkOnDevice("model_Google_Tensor_G5.litertlm", 1, 100, "unknown"))

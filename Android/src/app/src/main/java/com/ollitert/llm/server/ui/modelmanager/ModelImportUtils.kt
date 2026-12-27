@@ -109,7 +109,7 @@ internal suspend fun checkLocalModelFile(open: () -> FileInputStream?): ModelFil
 
 /** The context size that is compiled into an NPU file, or null if the user can choose it. */
 internal val ModelFileTarget?.fixedContextTokens: Int?
-  get() = (this as? ModelFileTarget.Compiled)?.contextTokens
+  get() = (this as? ModelFileTarget.NpuOnly)?.contextTokens
 
 /** The context size that the author of a GPU / CPU file chose as its default, or null if not known. */
 internal val ModelFileTarget?.suggestedContextTokens: Int?
@@ -125,7 +125,7 @@ internal const val MAX_INITIAL_CONTEXT_TOKENS = 4096
 internal val ModelFileTarget?.importDefaults: Map<ConfigKey, Any>
   get() = when (this) {
     // Compiled NPU code cannot run on another accelerator.
-    is ModelFileTarget.Compiled -> mapOf(ConfigKeys.COMPATIBLE_ACCELERATORS to Accelerator.NPU.label)
+    is ModelFileTarget.NpuOnly -> mapOf(ConfigKeys.COMPATIBLE_ACCELERATORS to Accelerator.NPU.label)
     is ModelFileTarget.Portable -> suggestedContextTokens
       ?.let { mapOf(ConfigKeys.DEFAULT_MAX_TOKENS to minOf(it, MAX_INITIAL_CONTEXT_TOKENS).toFloat()) }.orEmpty()
     ModelFileTarget.Unknown, null -> emptyMap()

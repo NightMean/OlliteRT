@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.SOC
+import com.ollitert.llm.server.common.repositoryDeviceHint
 import com.ollitert.llm.server.data.prefs.ConfigKey
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.DEFAULT_MAX_TOKEN
@@ -78,6 +79,7 @@ import com.ollitert.llm.server.proto.LlmConfig
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
 import com.ollitert.llm.server.ui.common.NumberInputState
 import com.ollitert.llm.server.ui.common.WarningBanner
+import com.ollitert.llm.server.ui.common.npuLabelResId
 import com.ollitert.llm.server.ui.common.npuNameResId
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
 import com.ollitert.llm.server.data.allowlist.displayName
@@ -193,7 +195,7 @@ internal fun ModelImportSettingsDialog(
       context, fileExtension,
       canChangeMaxTokens = fixedContextTokens == null,
       usesSampling = !npuOnly,
-      canChangeAccelerator = target !is ModelFileTarget.Compiled,
+      canChangeAccelerator = target !is ModelFileTarget.NpuOnly,
     )
   }
   // A file check can finish while this dialog is open. Its result must not replace a user's choice.
@@ -212,7 +214,7 @@ internal fun ModelImportSettingsDialog(
   }
   // What the file requires always applies, also when the user changed the setting before it was known.
   LaunchedEffect(target) {
-    if (target is ModelFileTarget.Compiled) values[ConfigKeys.COMPATIBLE_ACCELERATORS.id] = Accelerator.NPU.label
+    if (target is ModelFileTarget.NpuOnly) values[ConfigKeys.COMPATIBLE_ACCELERATORS.id] = Accelerator.NPU.label
     if (fixedContextTokens != null) values[ConfigKeys.DEFAULT_MAX_TOKENS.id] = fixedContextTokens.toFloat()
   }
   val interactionSource = remember { MutableInteractionSource() }
@@ -249,6 +251,11 @@ internal fun ModelImportSettingsDialog(
           if (target is ModelFileTarget.Compiled && !target.runsOn(SOC)) {
             WarningBanner(
               message = stringResource(R.string.import_other_chip_body, stringResource(target.npuNameResId), target.displayName),
+              title = stringResource(R.string.import_other_chip_title),
+            )
+          } else if (target is ModelFileTarget.UnnamedChip && !unnamedNpuCodeMayRunOn(sourceFileName, repositoryDeviceHint)) {
+            WarningBanner(
+              message = stringResource(R.string.import_other_npu_body, stringResource(npuLabelResId)),
               title = stringResource(R.string.import_other_chip_title),
             )
           }

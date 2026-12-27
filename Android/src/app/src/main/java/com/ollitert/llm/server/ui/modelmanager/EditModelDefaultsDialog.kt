@@ -111,7 +111,7 @@ internal fun EditModelDefaultsDialog(
       if (initialConfig.compatibleAcceleratorsList.isNotEmpty()) {
         put(ConfigKeys.COMPATIBLE_ACCELERATORS.id, initialConfig.compatibleAcceleratorsList.joinToString(","))
       }
-      if (target is ModelFileTarget.Compiled) put(ConfigKeys.COMPATIBLE_ACCELERATORS.id, Accelerator.NPU.label)
+      if (target is ModelFileTarget.NpuOnly) put(ConfigKeys.COMPATIBLE_ACCELERATORS.id, Accelerator.NPU.label)
     }
   }
 
@@ -121,7 +121,7 @@ internal fun EditModelDefaultsDialog(
       context, fileExtension,
       canChangeMaxTokens = fixedContextTokens == null,
       usesSampling = !npuOnly,
-      canChangeAccelerator = target !is ModelFileTarget.Compiled,
+      canChangeAccelerator = target !is ModelFileTarget.NpuOnly,
     ).filter { it.key != ConfigKeys.NAME && it.key != ConfigKeys.MODEL_TYPE }
   }
 
