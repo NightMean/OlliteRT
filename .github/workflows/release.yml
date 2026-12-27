@@ -32,7 +32,8 @@ concurrency:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  JDK_VERSION: '21'
+  # litertlm-android ships JDK 25 bytecode; unit tests in this workflow require JDK 25.
+  JDK_VERSION: '25'
   PYTHON_VERSION: '3.12'
   ARTIFACT_RETENTION_DAYS: '90'
 

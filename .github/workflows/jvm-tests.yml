@@ -42,11 +42,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Set up JDK 21
+      # litertlm-android ships JDK 25 bytecode; running JVM unit tests on JDK 21 fails with UnsupportedClassVersionError.
+      - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
       # Two caches: the downloads change only with the Gradle files, the task results with each commit.
       # Only main saves them, and all other runs read them.
