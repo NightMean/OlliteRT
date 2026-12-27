@@ -179,11 +179,14 @@ class InferenceRunner(
     presencePenalty: Double? = null,
     // No default: a caller that forgets the limit must not compile.
     maxOutputToken: Int?,
+    // False for the warmup, which is not a request of a client.
+    recordRequestMetrics: Boolean = true,
   ): LlmRunResult {
-    // Track input tokens (rough estimate: ~4 chars per token)
-    ServerMetrics.addTokensIn(estimateTokensLong(countedPrompt ?: prompt))
-    // Track request modality
-    ServerMetrics.recordModality(hasImages = images.isNotEmpty(), hasAudio = audioClips.isNotEmpty())
+    if (recordRequestMetrics) {
+      // Track input tokens (rough estimate: ~4 chars per token)
+      ServerMetrics.addTokensIn(estimateTokensLong(countedPrompt ?: prompt))
+      ServerMetrics.recordModality(hasImages = images.isNotEmpty(), hasAudio = audioClips.isNotEmpty())
+    }
 
     val supportImage = model.llmSupportImage && (images.isNotEmpty() || eagerVisionInit)
     val supportAudio = model.llmSupportAudio
@@ -281,11 +284,13 @@ class InferenceRunner(
         estimateTokensLongByLength(thinkingLen) +
         estimateTokensLong(convertedNativeCalls.joinToString("") { it.function.arguments })
       val maxCtx = model.maxContextTokens?.toLong() ?: 0L
-      ServerMetrics.addTokens(outputTokens)
-      ServerMetrics.recordLatency(result.totalMs)
-      ServerMetrics.recordTtfb(result.ttfbMs)
-      if (result.ttfbMs > 0) {
-        ServerMetrics.recordInferenceMetrics(inputTokens, outputTokens, result.ttfbMs, result.totalMs - result.ttfbMs, maxCtx)
+      if (recordRequestMetrics) {
+        ServerMetrics.addTokens(outputTokens)
+        ServerMetrics.recordLatency(result.totalMs)
+        ServerMetrics.recordTtfb(result.ttfbMs)
+        if (result.ttfbMs > 0) {
+          ServerMetrics.recordInferenceMetrics(inputTokens, outputTokens, result.ttfbMs, result.totalMs - result.ttfbMs, maxCtx)
+        }
       }
       emitDebugInferenceLog(inputTokens, outputTokens, result.ttfbMs, result.totalMs - result.ttfbMs, result.totalMs, model.name, prefs)
       logEvent("request_done id=$requestId endpoint=$endpoint totalMs=${result.totalMs} ttfbMs=${result.ttfbMs} outputChars=$outputLen")
@@ -579,7 +584,7 @@ class InferenceRunner(
   @WorkerThread
   fun warmUpModel(model: Model) {
     InferenceWarmupHelper.warmUpModel(context, model) { m, p, reqId, ep, timeout, eagerVision ->
-      runLlm(m, p, reqId, ep, timeoutSeconds = timeout, eagerVisionInit = eagerVision, maxOutputToken = null)
+      runLlm(m, p, reqId, ep, timeoutSeconds = timeout, eagerVisionInit = eagerVision, maxOutputToken = null, recordRequestMetrics = false)
     }
   }
 
