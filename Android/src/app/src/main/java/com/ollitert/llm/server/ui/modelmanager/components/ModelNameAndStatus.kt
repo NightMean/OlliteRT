@@ -138,7 +138,8 @@ internal fun ModelUpdateLabel(model: Model) {
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       modifier = Modifier
-        .padding(bottom = 2.dp)
+        // The text for a refused link is long enough to reach the action icons of the card.
+        .padding(top = if (model.downloadRefused) 8.dp else 0.dp, bottom = 2.dp)
         .then(
           if (model.updateInfo.isNotEmpty()) Modifier.clickable { showUpdateDialog = true }
           else Modifier
@@ -151,7 +152,8 @@ internal fun ModelUpdateLabel(model: Model) {
         modifier = Modifier.size(18.dp),
       )
       Text(
-        stringResource(R.string.update_available),
+        // With a refused link there is no Update button, so the label says why.
+        stringResource(if (model.downloadRefused) R.string.model_update_http_refused else R.string.update_available),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )

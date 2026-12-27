@@ -186,7 +186,7 @@ You can put a model list and `.litertlm` files on a computer or NAS in your netw
 
 `http://` works only for addresses in your own network, such as `192.168.x.x`, `10.x.x.x`, or Tailscale addresses. A host name also works when all its addresses are private. If OlliteRT refuses a name, use the IP address. All other addresses need `https://`.
 
-A model with an `http://` link on the internet stays in the list, but it is greyed out. OlliteRT does not add a list when all its models have such a link.
+A model with an `http://` link on the internet stays in the list, but it is greyed out. You can still stop and remove a download that already started. If the link of a new version is such a link, you can keep using the version on your phone, but you cannot update it. OlliteRT does not add a list when all its models have such a link.
 
 > [!NOTE]
 > The phone must be in the same network to refresh the list or download a model. Use HTTP only in a network you trust, because other devices in it can read or change the data.

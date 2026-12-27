@@ -204,6 +204,7 @@
   <string name="http_warning">Not encrypted. Use this only in a network you trust.</string>
   <string name="http_only_in_own_network">For security, http:// works only for devices in your own network, such as 192.168.x.x. Use https:// for internet addresses.</string>
   <string name="model_http_refused">Not available: its download link uses http:// on the internet. The list must use https://.</string>
+  <string name="model_update_http_refused">Update not available: its download link uses http:// on the internet. The list must use https://.</string>
   <string name="model_list_http_refused">No model in this list can be downloaded, because the links use http:// on the internet. They must use https://.</string>
   <string name="import_model_list_error_fetch">Could not reach this URL</string>
   <string name="import_model_list_error_too_large">File is too large (max %1$s)</string>
