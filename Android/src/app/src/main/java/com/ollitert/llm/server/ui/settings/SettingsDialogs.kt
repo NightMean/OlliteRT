@@ -91,16 +91,16 @@ internal fun SettingsDialogs(
   // Trim logs confirmation
   if (vm.showTrimLogsDialog) {
     val currentCount = RequestLogStore.entries.collectAsStateWithLifecycle().value.size
-    val toRemove = currentCount - vm.logMaxEntriesEntry.current
+    val limit = vm.logLimitAfterSave
     val cancelTrim = {
       vm.showTrimLogsDialog = false
       vm.leaveAfterSave = false
     }
     AlertDialog(
       onDismissRequest = cancelTrim,
-      title = { Text(stringResource(R.string.dialog_reduce_log_limit_title)) },
+      title = { Text(stringResource(R.string.dialog_remove_old_logs_title)) },
       text = {
-        Text(stringResource(R.string.dialog_reduce_log_limit_body, currentCount, vm.logMaxEntriesEntry.current, toRemove))
+        Text(stringResource(R.string.dialog_remove_old_logs_body, currentCount, limit, currentCount - limit))
       },
       confirmButton = {
         Button(

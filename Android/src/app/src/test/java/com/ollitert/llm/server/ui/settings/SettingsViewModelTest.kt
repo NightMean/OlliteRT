@@ -517,6 +517,27 @@ class SettingsViewModelTest {
   }
 
   @Test
+  fun trySaveWarnsWhenSwitchingLogSavingRemovesEntries() {
+    fun entryCount(count: Int) {
+      every { RequestLogStore.entries } returns mockk { every { value } returns List(count) { mockk() } }
+    }
+    entryCount(100)
+    vm.logMaxEntriesEntry.update(50)
+    assertTrue(vm.trySave(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.Success)
+    vm.logPersistenceEnabledEntry.update(true)
+    assertEquals(SettingsViewModel.SaveResult.NeedsTrimConfirmation(100, 50), vm.trySave(ServerStatus.STOPPED))
+
+    // While saving is off, the log keeps 100 entries, whatever the saved maximum is.
+    vm.logMaxEntriesEntry.update(500)
+    assertTrue(vm.trySave(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.Success)
+    entryCount(400)
+    vm.logPersistenceEnabledEntry.update(false)
+    assertEquals(SettingsViewModel.SaveResult.NeedsTrimConfirmation(400, 100), vm.trySave(ServerStatus.STOPPED))
+    vm.logMaxEntriesEntry.update(50)
+    assertEquals(SettingsViewModel.SaveResult.NeedsTrimConfirmation(400, 100), vm.trySave(ServerStatus.STOPPED))
+  }
+
+  @Test
   fun trySaveSkipsWarningWhenLogPersistenceDisabled() {
     every { RequestLogStore.entries } returns mockk { every { value } returns List(100) { mockk() } }
     vm.logPersistenceEnabledEntry.update(false)
@@ -536,6 +557,10 @@ class SettingsViewModelTest {
 
   @Test
   fun trySaveSkipsWarningWhenMaxNotChanged() {
+    vm.logPersistenceEnabledEntry.update(true)
+    vm.logMaxEntriesEntry.update(50)
+    assertTrue(vm.trySave(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.Success)
+
     every { RequestLogStore.entries } returns mockk { every { value } returns List(100) { mockk() } }
     val result = vm.trySave(ServerStatus.STOPPED)
     assertTrue(result is SettingsViewModel.SaveResult.Success)

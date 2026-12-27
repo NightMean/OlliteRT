@@ -136,8 +136,8 @@
   <string name="dialog_clear_logs_title">Delete All Activity Log Entries</string>
   <string name="dialog_clear_logs_body">This will permanently delete every Logs tab entry — both the current session and the on-device database. Verbose/debug logging and adb logcat output are not affected. This cannot be undone.</string>
   <string name="button_clear">Clear</string>
-  <string name="dialog_reduce_log_limit_title">Reduce Log Limit</string>
-  <string name="dialog_reduce_log_limit_body">You currently have %1$d logs. Reducing the limit to %2$d will remove the %3$d oldest entries after saving.</string>
+  <string name="dialog_remove_old_logs_title">Remove Old Logs?</string>
+  <string name="dialog_remove_old_logs_body">You currently have %1$d logs. With these settings, the log keeps only the newest %2$d. Saving removes the %3$d oldest entries from the Logs screen.</string>
   <string name="dialog_unsaved_changes_title">Unsaved Changes</string>
   <string name="dialog_unsaved_changes_body">You have unsaved changes. Would you like to save or discard them?</string>
   <string name="button_save">Save</string>

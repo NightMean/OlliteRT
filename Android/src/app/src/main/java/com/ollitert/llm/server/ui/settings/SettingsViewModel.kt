@@ -343,6 +343,10 @@ class SettingsViewModel @Inject constructor(
     data class NeedsTrimConfirmation(val currentCount: Int, val newMax: Int) : SaveResult()
   }
 
+  /** Number of entries that the log keeps after a save, for the question about removed logs. */
+  val logLimitAfterSave: Int
+    get() = logRetention.logLimit(logMaxEntriesEntry.current, logPersistenceEnabledEntry.current)
+
   /** Wrapper that warns if saving would trim existing logs. */
   fun trySave(serverStatus: ServerStatus): SaveResult {
     // Check first: a number that is not valid must not lead to a question about removed logs.
@@ -353,9 +357,10 @@ class SettingsViewModel @Inject constructor(
         newMaxEntries = logMaxEntriesEntry.current,
         maxEntriesChanged = logMaxEntriesEntry.isChanged,
         logPersistenceEnabled = logPersistenceEnabledEntry.current,
+        logPersistenceChanged = logPersistenceEnabledEntry.isChanged,
       )
     ) {
-      return SaveResult.NeedsTrimConfirmation(currentCount, logMaxEntriesEntry.current)
+      return SaveResult.NeedsTrimConfirmation(currentCount, logLimitAfterSave)
     }
     return save(serverStatus)
   }

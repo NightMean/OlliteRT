@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.ui.settings
 
+import com.ollitert.llm.server.data.prefs.DEFAULT_IN_MEMORY_LOG_CAP
 import com.ollitert.llm.server.data.repository.PreferencesRepository
 import com.ollitert.llm.server.data.repository.RequestLogRepository
 import com.ollitert.llm.server.data.repository.RequestLogStore
@@ -41,19 +42,24 @@ class LogRetentionCoordinator @Inject constructor(
     )
 
   /**
-   * True if applying [newMaxEntries] would trim existing in-memory logs.
-   * Returns false when persistence is disabled or [newMaxEntries] <= 0 (0 means unlimited,
-   * bounded only by the hard in-memory cap).
+   * Number of entries that the log keeps with these settings. The configured maximum applies only
+   * while saving is on. 0 means unlimited, bounded only by the hard in-memory cap.
    */
+  fun logLimit(maxEntries: Int, logPersistenceEnabled: Boolean): Int =
+    if (logPersistenceEnabled) maxEntries else DEFAULT_IN_MEMORY_LOG_CAP
+
+  /** True if these settings change the limit of the log and would remove existing in-memory entries. */
   fun wouldTrimLogs(
     newMaxEntries: Int,
     maxEntriesChanged: Boolean,
     logPersistenceEnabled: Boolean = true,
-  ): Boolean =
-    logPersistenceEnabled &&
-      maxEntriesChanged &&
-      newMaxEntries > 0 &&
-      newMaxEntries < RequestLogStore.entries.value.size
+    logPersistenceChanged: Boolean = false,
+  ): Boolean {
+    val limit = logLimit(newMaxEntries, logPersistenceEnabled)
+    return (maxEntriesChanged || logPersistenceChanged) &&
+      limit > 0 &&
+      limit < RequestLogStore.entries.value.size
+  }
 
   /**
    * Re-syncs the persistence layer after retention settings were persisted.
