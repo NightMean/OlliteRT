@@ -204,7 +204,8 @@ internal class ChatCompletionsHandler(
     logCompactionResult(sentCompaction, requestId, endpoint, logId, maxContext, logEvent, compactionLogUpdater(logId))
     // With schema injection, the runtime gets the tools and the history separately. The
     // token counts must include them.
-    val countedPrompt = if (useSchemaInjection) sentCompaction.prompt else prompt
+    val sentPrompt = if (useSchemaInjection) sentCompaction.prompt else prompt
+    val countedPrompt = if (suppressPerModelSystem) sentPrompt else promptToCount(context, model, sentPrompt)
     // Store context utilization data in the log entry for per-request display
     recordContextUtilization(logId, countedPrompt, maxContext)
     // Decode multimodal payloads once, reusing any already-decoded historical turns and

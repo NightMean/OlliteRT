@@ -419,6 +419,7 @@ class InferenceRunner(
     frequencyPenalty: Double? = null,
     presencePenalty: Double? = null,
     maxOutputToken: Int?,
+    countedPrompt: String = prompt,
   ): HttpResponse {
     val now = BridgeUtils.epochSeconds()
     val format = CompletionsFormat(model.name, now, stopSequences, json, includeUsage)
@@ -438,6 +439,7 @@ class InferenceRunner(
       frequencyPenalty = frequencyPenalty,
       presencePenalty = presencePenalty,
       maxOutputToken = maxOutputToken,
+      countedPrompt = countedPrompt,
     )
   }
 

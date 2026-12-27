@@ -126,7 +126,8 @@ internal class ResponsesHandler(
     logCompactionResult(sentCompaction, requestId, "/v1/responses", logId, maxContextResp, logEvent, compactionLogUpdater(logId))
     // With schema injection the runtime puts the tools and history into the prompt. The token counts
     // must include them.
-    val countedPrompt = sentCompaction.prompt
+    val countedPrompt =
+      if (suppressPerModelSystem) sentCompaction.prompt else promptToCount(context, model, sentCompaction.prompt)
     val (decodedImages, _) = try {
       modelLifecycle.decodeMediaPayloads(
         messages = mediaSourceMessages,

@@ -74,7 +74,8 @@ internal class CompletionsHandler(
     logCompactionResult(compactionResultCompl, requestId, "/v1/completions", logId, maxContextCompl, logEvent, compactionLogUpdater(logId))
     val prompt = compactionResultCompl.prompt
     // Store context utilization data in the log entry for per-request display
-    recordContextUtilization(logId, prompt, maxContextCompl)
+    val countedPrompt = promptToCount(context, model, prompt)
+    recordContextUtilization(logId, countedPrompt, maxContextCompl)
     val requestedIdCompl = BridgeUtils.resolveRequestedModelId(req.model)
     logEvent("request_start id=$requestId endpoint=/v1/completions bodyLength=${body.length} promptChars=${prompt.length} model=$requestedIdCompl resolved=${model.name}")
 
@@ -106,6 +107,7 @@ internal class CompletionsHandler(
       inferenceRunner.streamCompletions(
         model = model,
         prompt = prompt,
+        countedPrompt = countedPrompt,
         requestId = requestId,
         endpoint = "/v1/completions",
         timeoutSeconds = ServerPrefs.getTimeoutChatCompletions(context),
@@ -123,6 +125,7 @@ internal class CompletionsHandler(
       val result = inferenceRunner.runLlm(
         model = model,
         prompt = prompt,
+        countedPrompt = countedPrompt,
         requestId = requestId,
         endpoint = "/v1/completions",
         timeoutSeconds = ServerPrefs.getTimeoutChatCompletions(context),
@@ -137,7 +140,7 @@ internal class CompletionsHandler(
 
       val (answer, stopSequenceTriggered) = InferenceRunner.applyStopSequences(result.text, stopSeqs)
       val text = result.withThinking(answer)
-      val promptTokens = estimateTokens(prompt)
+      val promptTokens = estimateTokens(countedPrompt)
       val completionTokens = estimateTokens(text)
       val finishReasonCompl =
         if (stopSequenceTriggered) FinishReason.STOP else result.finishReason(answer, maxOutputTokens, model, promptTokens)

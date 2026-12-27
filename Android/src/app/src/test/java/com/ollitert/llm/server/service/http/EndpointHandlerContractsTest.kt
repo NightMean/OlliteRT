@@ -551,4 +551,40 @@ class EndpointHandlerContractsTest {
     val room = PromptCompactor.promptLimit(4096) * 4 - 2000
     assertEquals("$events", 2, events.count { it.startsWith("request_start") && "promptChars=$room " in it })
   }
+
+  @Test
+  fun tokenCountsIncludeTheCustomSystemPrompt() = runBlocking {
+    stubModelLifecycle(textOnlyModel().copy(configValues = mapOf(ConfigKeys.MAX_TOKENS.id to 1100)))
+    mockkObject(ServerPrefs)
+    every { ServerPrefs.isCustomPromptsEnabled(any()) } returns true
+    every { ServerPrefs.getSystemPrompt(any(), any()) } returns "s".repeat(4000)
+    coEvery {
+      inferenceRunner.runLlm(
+        any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+        any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+      )
+    } returns LlmRunResult(text = "ok", error = null, ttfbMs = 1L, totalMs = 2L, generatedChunks = 100)
+
+    suspend fun HttpResponse.usage(tokensKey: String) =
+      json.parseToJsonElement((this as HttpResponse.Json).body).jsonObject["usage"]!!.jsonObject[tokensKey]!!.jsonPrimitive.int
+
+    val generate = GenerateHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+      .handleGenerate("""{"prompt":"hello"}""")
+    val completions = CompletionsHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+      .handleCompletions("""{"prompt":"hello"}""")
+    val chat = ChatCompletionsHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+      .handleChatCompletion("""{"messages":[{"role":"user","content":"hello"}]}""")
+    val responsesHandler = ResponsesHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+    val responses = responsesHandler.handleResponses("""{"input":"hello"}""")
+    val responsesWithInstructions = responsesHandler.handleResponses("""{"instructions":"Be brief","input":"hello"}""")
+
+    val counts = listOf(
+      generate.usage("prompt_tokens"), completions.usage("prompt_tokens"), chat.usage("prompt_tokens"), responses.usage("input_tokens"),
+    )
+    assertTrue("$counts", counts.all { it in 1000..1010 })
+    // The answer filled the rest of the context, so it is cut off.
+    assertTrue((completions as HttpResponse.Json).body.contains("\"finish_reason\":\"length\""))
+    // The instructions of the request replace the Custom System Prompt.
+    assertTrue(responsesWithInstructions.usage("input_tokens") < 100)
+  }
 }

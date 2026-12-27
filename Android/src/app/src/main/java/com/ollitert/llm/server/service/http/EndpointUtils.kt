@@ -217,9 +217,15 @@ internal fun LlmRunResult.finishReason(
 internal fun resolvePenalty(prefs: RequestPrefsSnapshot, requested: Double?): Double? =
   requested?.takeUnless { prefs.ignoreClientSamplerParams }?.coerceIn(-2.0, 2.0)?.takeIf { it != 0.0 }
 
+private fun customSystemPrompt(context: Context, model: Model): String =
+  if (ServerPrefs.isCustomPromptsEnabled(context)) ServerPrefs.getSystemPrompt(context, model.prefsKey).ifBlank { "" } else ""
+
 /** The part of the context that the Custom System Prompt of [model] uses. The runtime gets it separately. */
-internal fun customSystemPromptChars(context: Context, model: Model): Int =
-  if (ServerPrefs.isCustomPromptsEnabled(context)) ServerPrefs.getSystemPrompt(context, model.prefsKey).ifBlank { "" }.length else 0
+internal fun customSystemPromptChars(context: Context, model: Model): Int = customSystemPrompt(context, model).length
+
+/** Everything that uses the context: the Custom System Prompt of [model] and [prompt]. Only for token counts. */
+internal fun promptToCount(context: Context, model: Model, prompt: String): String =
+  customSystemPrompt(context, model) + prompt
 
 internal fun recordContextUtilization(logId: String?, prompt: String, maxContext: Int?) {
   if (logId == null) return
