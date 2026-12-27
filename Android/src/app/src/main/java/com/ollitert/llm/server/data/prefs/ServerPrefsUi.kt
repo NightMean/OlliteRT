@@ -34,6 +34,8 @@ private const val DEFAULT_RESOLVE_CLIENT_HOSTNAMES = false
 private const val KEY_HIDE_HEALTH_LOGS = "hide_health_logs"
 private const val DEFAULT_HIDE_HEALTH_LOGS = false
 
+private const val KEY_ACCEPTED_NPU_LICENSE = "accepted_npu_license"
+
 // -- Keys: log persistence --------------------------------------------------
 private const val KEY_LOG_PERSISTENCE_ENABLED = "log_persistence_enabled"
 private const val KEY_LOG_MAX_ENTRIES = "log_max_entries"
@@ -55,6 +57,7 @@ internal val FORCE_STREAM_USAGE = BoolPref(KEY_FORCE_STREAM_USAGE, true)
 internal val COMPACT_IMAGE_DATA = BoolPref(KEY_COMPACT_IMAGE_DATA, DEFAULT_COMPACT_IMAGE_DATA)
 internal val RESOLVE_CLIENT_HOSTNAMES = BoolPref(KEY_RESOLVE_CLIENT_HOSTNAMES, DEFAULT_RESOLVE_CLIENT_HOSTNAMES)
 internal val HIDE_HEALTH_LOGS = BoolPref(KEY_HIDE_HEALTH_LOGS, DEFAULT_HIDE_HEALTH_LOGS)
+internal val ACCEPTED_NPU_LICENSE = StringPref(KEY_ACCEPTED_NPU_LICENSE, "")
 internal val LOG_PERSISTENCE_ENABLED = BoolPref(KEY_LOG_PERSISTENCE_ENABLED, DEFAULT_LOG_PERSISTENCE_ENABLED)
 internal val LOG_MAX_ENTRIES = IntPref(KEY_LOG_MAX_ENTRIES, DEFAULT_LOG_MAX_ENTRIES)
 internal val LOG_AUTO_DELETE_MINUTES = LongPref(KEY_LOG_AUTO_DELETE_MINUTES, DEFAULT_LOG_AUTO_DELETE_MINUTES.toLong())
@@ -95,6 +98,10 @@ fun ServerPrefs.setResolveClientHostnames(context: Context, enabled: Boolean) = 
 
 fun ServerPrefs.isHideHealthLogs(context: Context): Boolean = get(context, HIDE_HEALTH_LOGS)
 fun ServerPrefs.setHideHealthLogs(context: Context, enabled: Boolean) = set(context, HIDE_HEALTH_LOGS, enabled)
+
+/** Checksum of the NPU library licence that the user accepted, or an empty text. */
+fun ServerPrefs.getAcceptedNpuLicense(context: Context): String = get(context, ACCEPTED_NPU_LICENSE)
+fun ServerPrefs.setAcceptedNpuLicense(context: Context, licenseId: String) = set(context, ACCEPTED_NPU_LICENSE, licenseId)
 
   // ══════════════════════════════════════════════════════════════════════════
   // § Log Persistence

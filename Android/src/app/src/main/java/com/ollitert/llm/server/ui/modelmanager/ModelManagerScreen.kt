@@ -118,7 +118,7 @@ fun ModelManagerScreen(
   activeModelName: String? = null,
   lastError: String? = null,
   onStopServer: () -> Unit = {},
-  onSwitchModel: (String) -> Unit = {},
+  onSwitchModel: (Model) -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val showRecommendations by viewModel.showModelRecommendations.collectAsStateWithLifecycle()

@@ -86,6 +86,7 @@ import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.data.repository.RequestLogStore
+import com.ollitert.llm.server.runtime.npu.usesNpu
 import com.ollitert.llm.server.ui.common.ErrorAlertDialog
 import com.ollitert.llm.server.ui.common.LoadingBlockingOverlay
 import com.ollitert.llm.server.ui.common.MemoryWarningAlert
@@ -93,6 +94,7 @@ import com.ollitert.llm.server.ui.common.WifiWarningAlert
 import com.ollitert.llm.server.ui.common.checkNotificationPermissionAndStartDownload
 import com.ollitert.llm.server.ui.common.isMemoryLow
 import com.ollitert.llm.server.ui.common.isMemoryWarningSuppressed
+import com.ollitert.llm.server.ui.common.rememberNpuLicensePrompt
 import com.ollitert.llm.server.ui.common.suppressMemoryWarning
 import com.ollitert.llm.server.ui.modelmanager.DownloadGateCoordinator
 import com.ollitert.llm.server.ui.modelmanager.DownloadGateOutcome
@@ -231,7 +233,8 @@ fun DownloadAndTryButton(
       }
     }
 
-  val handleClickButton = {
+  val withNpuLicense = rememberNpuLicensePrompt()
+  val downloadOrStart = {
     scope.launch {
       if (needToDownloadFirst) {
         checkingToken = isHuggingFaceUrl(model.url)
@@ -271,6 +274,9 @@ fun DownloadAndTryButton(
       }
     }
   }
+
+  // Starting a model asks too, because an imported file or a changed licence comes without a download.
+  val handleClickButton = { withNpuLicense(needToDownloadFirst && model.usesNpu) { downloadOrStart() } }
 
   val checkMemoryAndClickDownloadButton = {
     if (needToDownloadFirst && isStorageLow(model)) {

@@ -51,6 +51,8 @@ import com.ollitert.llm.server.data.storage.deleteModelDirectory
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.runtime.LlmModelInstance
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
+import com.ollitert.llm.server.runtime.npu.NpuRuntime
+import com.ollitert.llm.server.runtime.npu.usesNpu
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -642,6 +644,8 @@ class ModelLifecycle(
       Log.w(TAG, "Failed to resolve path for fallback candidate '${model.name}'", e)
       false
     }
+    // Nobody may be there to accept the licence, so another model is a better choice.
+    fun needsUser(model: Model): Boolean = model.usesNpu && NpuRuntime.needsLicense(context)
 
     // Same precedence as pickModelByName: allowlist entries first, then imported models.
     for (entry in modelCatalogMerger.load()) {
@@ -655,6 +659,7 @@ class ModelLifecycle(
       resolveOnDiskVersion(candidate, externalDir)
       if (resolvesToDisk(candidate)) {
         ModelFactory.restoreInferenceConfig(context, candidate)
+        if (needsUser(candidate)) continue
         return candidate
       }
     }
@@ -671,6 +676,7 @@ class ModelLifecycle(
       }
       if (resolvesToDisk(candidate)) {
         ModelFactory.restoreInferenceConfig(context, candidate)
+        if (needsUser(candidate)) continue
         return candidate
       }
     }

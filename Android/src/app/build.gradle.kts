@@ -211,6 +211,8 @@ android {
       // Tests read these files directly. As inputs, a change to them makes Gradle run the tests again
       // instead of reusing an earlier result.
       it.inputs.dir(rootProject.file("fastlane/metadata")).withPathSensitivity(PathSensitivity.RELATIVE)
+      it.inputs.file(rootProject.file("gradle/libs.versions.toml")).withPathSensitivity(PathSensitivity.RELATIVE)
+      it.inputs.file(file("src/main/assets/qualcomm_npu_license.pdf")).withPathSensitivity(PathSensitivity.RELATIVE)
       it.inputs.dir(file("schemas")).withPathSensitivity(PathSensitivity.RELATIVE)
       it.inputs.file(rootProject.file("../../model_allowlists/v1/model_allowlist.json")).withPathSensitivity(PathSensitivity.RELATIVE)
     }

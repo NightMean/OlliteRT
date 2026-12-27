@@ -94,17 +94,31 @@ class ModelFileTargetTest {
     }
   }
 
-  @Test fun onlyMatchingGoogleChipIsSupported() {
+  @Test fun onlyMatchingChipIsSupported() {
     assertTrue(tensorG5.runsOn("tensor g5"))
     assertFalse(tensorG5.runsOn("tensor g6"))
     assertFalse(tensorG5.runsOn("unknown"))
     // OlliteRT has no NPU runtime for other chip makers, even when the chip is the same.
-    assertFalse(ModelFileTarget.Compiled("Qualcomm", "SM8750").runsOn("sm8750"))
+    assertFalse(ModelFileTarget.Compiled("MediaTek", "MT6991").runsOn("mt6991"))
+  }
+
+  @Test fun qualcommFileRunsOnChipsWithTheSameHexagonVersionAndEnoughMemory() {
+    fun runs(fileChip: String, phone: String) = ModelFileTarget.Compiled("Qualcomm", fileChip).runsOn(phone)
+    assertTrue(runs("SM8750", "sm8750"))
+    assertTrue(runs("QCS8275", "sm8650"))
+    assertFalse(runs("SM8650", "sm8750"))
+    assertTrue(runs("SM8635", "sm8550"))
+    assertFalse(runs("SM8550", "sm8635"))
+    // Older Hexagon versions have no LLM support, even when the chip is the same.
+    assertFalse(runs("SM8450", "sm8450"))
+    assertFalse(runs("SM8650", "tensor g5"))
   }
 
   @Test fun chipNamesAreReadable() {
     assertEquals("Tensor G5", tensorG5.displayName)
     assertEquals("Tensor G5", chipDisplayName("tensor g5"))
+    assertEquals("Snapdragon 8 Gen 3", chipDisplayName("sm8650"))
+    assertEquals("Snapdragon 8 Elite", ModelFileTarget.Compiled("Qualcomm", "SM8750").displayName)
     assertEquals("Qualcomm QCS8275", ModelFileTarget.Compiled("Qualcomm", "QCS8275").displayName)
     assertEquals("Intel LNL", ModelFileTarget.Compiled("IntelOpenVINO", "LNL").displayName)
     assertEquals("Apple Silicon", ModelFileTarget.Compiled("Apple", "APPLE_SILICON").displayName)

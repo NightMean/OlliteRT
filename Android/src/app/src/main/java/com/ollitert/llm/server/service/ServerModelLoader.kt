@@ -33,6 +33,8 @@ import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.llmSupportImage
 import com.ollitert.llm.server.data.model.llmSupportThinking
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
+import com.ollitert.llm.server.runtime.npu.NpuRuntime
+import com.ollitert.llm.server.runtime.npu.usesNpu
 import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.inference.ModelLifecycle
 import java.util.concurrent.CountDownLatch
@@ -80,6 +82,9 @@ internal class ServerModelLoader(
         throw IllegalStateException(context.getString(R.string.error_previous_model_still_unloading))
       }
       modelLifecycle.awaitIdleCleanup()
+      if (loadGeneration.get() != thisGeneration) return
+      // The engine also asks for the libraries, but a stop cannot end a download there.
+      if (model.usesNpu) NpuRuntime.libraryDir(context) { loadGeneration.get() != thisGeneration }
       if (loadGeneration.get() != thisGeneration) return
 
       val loadStart = SystemClock.elapsedRealtime()

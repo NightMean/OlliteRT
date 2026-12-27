@@ -23,4 +23,7 @@
     <cache-path
         name="log_exports"
         path="log_exports/" />
+    <cache-path
+        name="licenses"
+        path="licenses/" />
 </paths>

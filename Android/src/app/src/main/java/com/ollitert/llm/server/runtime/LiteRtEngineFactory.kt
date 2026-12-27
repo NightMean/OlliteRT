@@ -56,7 +56,10 @@ import com.ollitert.llm.server.data.prefs.configTopK
 import com.ollitert.llm.server.data.prefs.configTopP
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.configSpeculativeDecodingEnabled
+import com.ollitert.llm.server.runtime.npu.NpuRuntime
+import com.ollitert.llm.server.runtime.npu.usesNpu
 import java.io.File
+import java.io.IOException
 import kotlin.random.Random
 import com.ollitert.llm.server.data.prefs.isVerboseDebugEnabled
 private const val TAG = "OlliteRT.EngineFactory"
@@ -175,9 +178,10 @@ object LiteRtEngineFactory {
     val canFallbackToCpu: Boolean,
   )
 
-  fun resolveBackends(
+  private fun resolveBackends(
     context: Context,
     model: Model,
+    npuLibraryDir: String,
   ): BackendResolution {
     val accelerator = model.getStringConfigValue(key = ConfigKeys.ACCELERATOR, defaultValue = Accelerator.GPU.label)
 
@@ -224,7 +228,7 @@ object LiteRtEngineFactory {
       Accelerator.CPU.label -> Backend.CPU()
       Accelerator.GPU.label -> Backend.GPU()
       Accelerator.NPU.label,
-      Accelerator.TPU.label -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
+      Accelerator.TPU.label -> Backend.NPU(nativeLibraryDir = npuLibraryDir)
       else -> Backend.CPU()
     }
 
@@ -236,7 +240,7 @@ object LiteRtEngineFactory {
       Accelerator.CPU.label -> Backend.CPU()
       Accelerator.GPU.label -> Backend.GPU()
       Accelerator.NPU.label,
-      Accelerator.TPU.label -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
+      Accelerator.TPU.label -> Backend.NPU(nativeLibraryDir = npuLibraryDir)
       else -> Backend.GPU()
     }
 
@@ -276,7 +280,13 @@ object LiteRtEngineFactory {
     val temperature = model.getFloatConfigValue(key = ConfigKeys.TEMPERATURE, defaultValue = DEFAULT_TEMPERATURE)
     val seed = model.configValues.samplerSeedOrRandom()
 
-    val backendResolution = resolveBackends(context, model)
+    val npuLibraryDir = if (!model.usesNpu) "" else try {
+      NpuRuntime.libraryDir(context)
+    } catch (e: IOException) {
+      onDone(e.message.orEmpty())
+      return
+    }
+    val backendResolution = resolveBackends(context, model, npuLibraryDir)
     val preferredBackend = backendResolution.preferredBackend
     val visionBackend = backendResolution.visionBackend
     val canFallbackToCpu = backendResolution.canFallbackToCpu

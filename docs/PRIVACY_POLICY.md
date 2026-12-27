@@ -31,6 +31,7 @@ OlliteRT uses the following outbound connections.
 |:-----------|:-----|:------------|:----------------|
 | **Hugging Face and ModelScope browsing** | When you search or open a repository in Models | Search text, sort and page information, or the repository ID, revision, and file names, as needed. When you open a repository, the app reads a small part of each model file to check compatibility. The provider can redirect these reads to its storage service. If configured, the provider token is sent to the matching service. | Import models from local storage |
 | **Model downloads** | When you check access or download a file | Repository, revision, file path and, for resumed downloads, a byte range. The provider can redirect the file request to its storage service. A configured token is sent when the request uses the matching provider. | Import models from local storage |
+| **Qualcomm NPU libraries** | After you accept the license, when a model first uses the NPU of a Snapdragon device. Also after an app update that needs newer libraries. | HTTPS requests for parts of two library packages on `dl.google.com` and `repo1.maven.org`. The requested parts depend on the NPU generation of your device. | Do not accept the license. Use GPU / CPU models. |
 | **Provider token checks** | When you tap **Test** in Settings → Provider Tokens. OlliteRT also checks a saved Hugging Face token when an authenticated download access check returns HTTP 401. | The provider token, sent to that service's account endpoint | Skip the manual test. Remove the saved Hugging Face token to prevent automatic token checks. |
 | **GitHub update check** | Periodically (configurable) | HTTP request to GitHub Releases API | Disable in Settings → App Updates |
 | **Model source refresh** | Periodically (~24 hours) and on pull-to-refresh | HTTPS request (HTTP is possible for sources in your own network) to each enabled model source URL to fetch the model list JSON | Remove the source in Settings → Model Sources |
@@ -91,6 +92,7 @@ The app does **not** request: camera, microphone, location, contacts, phone, SMS
 | Hugging Face | Repository browsing, token checks, and model downloads | [Hugging Face privacy policy](https://huggingface.co/privacy) |
 | ModelScope | Repository browsing, token checks, and model downloads | [International privacy policy](https://modelscope.ai/protocol/Privacy-Policy), [China privacy policy](https://modelscope.cn/protocol/%E9%9A%90%E7%A7%81%E6%94%BF%E7%AD%96) |
 | GitHub | Update checks, release downloads | [docs.github.com/privacy](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) |
+| Google Maven and Maven Central | NPU libraries for Snapdragon devices | [Google privacy policy](https://policies.google.com/privacy), [Sonatype privacy policy](https://www.sonatype.com/privacy-policy) |
 
 If you add custom model sources, OlliteRT will make network requests to whatever URLs you configure. Review the privacy practices of any third-party model source you add.
 

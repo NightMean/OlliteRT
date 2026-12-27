@@ -56,7 +56,9 @@ import com.ollitert.llm.server.ui.common.DonateDialog
 import com.ollitert.llm.server.ui.common.EngagementPromptDialog
 import com.ollitert.llm.server.ui.common.GpuUnavailableDialog
 import com.ollitert.llm.server.runtime.GpuAvailability
+import com.ollitert.llm.server.runtime.npu.usesNpu
 import com.ollitert.llm.server.ui.common.openLink
+import com.ollitert.llm.server.ui.common.rememberNpuLicensePrompt
 import com.ollitert.llm.server.ui.gettingstarted.GettingStartedScreen
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerScreen
 import com.ollitert.llm.server.ui.modelmanager.HuggingFaceExploreScreen
@@ -198,6 +200,8 @@ fun OlliteRTNavHost(
     )
   }
 
+  val withNpuLicense = rememberNpuLicensePrompt()
+
   NavHost(
     navController = navController,
     startDestination = startDestination,
@@ -223,14 +227,16 @@ fun OlliteRTNavHost(
         viewModel = modelManagerViewModel,
         navigateUp = { navController.navigateUp() },
         onModelSelected = { model ->
-          // Track manual server starts for the engagement prompt (counter lives in prefs,
-          // observer lives at NavHost level so it fires regardless of which screen is active)
-          serverViewModel.incrementManualStartCount()
-          manualStartPending = true
-          serverViewModel.startServer(modelName = model.name)
-          if (!GpuAvailability.isOpenClAccessible &&
-              !serverViewModel.isGpuUnavailableServerStartDismissed()) {
-            showGpuServerStartDialog = true
+          withNpuLicense(model.usesNpu) {
+            // Track manual server starts for the engagement prompt (counter lives in prefs,
+            // observer lives at NavHost level so it fires regardless of which screen is active)
+            serverViewModel.incrementManualStartCount()
+            manualStartPending = true
+            serverViewModel.startServer(modelName = model.name)
+            if (!GpuAvailability.isOpenClAccessible &&
+                !serverViewModel.isGpuUnavailableServerStartDismissed()) {
+              showGpuServerStartDialog = true
+            }
           }
         },
         onBenchmarkClicked = { model ->
@@ -240,11 +246,13 @@ fun OlliteRTNavHost(
         activeModelName = activeModelName,
         lastError = lastError,
         onStopServer = { serverViewModel.stopServer() },
-        onSwitchModel = { modelName ->
-          // Track model switches the same way as fresh starts for the engagement prompt
-          serverViewModel.incrementManualStartCount()
-          manualStartPending = true
-          serverViewModel.switchModel(modelName)
+        onSwitchModel = { model ->
+          withNpuLicense(model.usesNpu) {
+            // Track model switches the same way as fresh starts for the engagement prompt
+            serverViewModel.incrementManualStartCount()
+            manualStartPending = true
+            serverViewModel.switchModel(model.name)
+          }
         },
         onNavigateToProviderTokens = { navController.navigate(OlliteRTRoute.ProviderTokens) { launchSingleTop = true } },
         onNavigateToRepositories = { navController.navigate(OlliteRTRoute.Repositories) { launchSingleTop = true } },

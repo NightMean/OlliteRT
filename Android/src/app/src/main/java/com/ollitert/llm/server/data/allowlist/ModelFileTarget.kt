@@ -16,6 +16,8 @@
 package com.ollitert.llm.server.data.allowlist
 
 import com.google.protobuf.CodedInputStream
+import com.ollitert.llm.server.common.hexagonNpuOf
+import com.ollitert.llm.server.common.snapdragonNameOf
 import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -223,25 +225,30 @@ private fun ByteArray.indexOf(pattern: ByteArray): Int =
   (0..size - pattern.size).firstOrNull { start -> pattern.indices.all { this[start + it] == pattern[it] } } ?: -1
 
 /**
- * OlliteRT can only use the NPU of Google Tensor chips, so a file for another chip maker does not
- * run even when it was compiled for this exact phone.
+ * OlliteRT can use the NPU of Google Tensor and Qualcomm chips, so a file for another chip maker does
+ * not run even when it was compiled for this exact phone. A file for a Qualcomm chip also runs on
+ * other chips with the same Hexagon version.
  */
-internal fun ModelFileTarget.Compiled.runsOn(soc: String): Boolean =
-  manufacturer.equals("Google", ignoreCase = true) && chip.chipKey() == soc.chipKey()
+internal fun ModelFileTarget.Compiled.runsOn(soc: String): Boolean = when (manufacturer.lowercase(Locale.ROOT)) {
+  "google" -> chip.chipKey() == soc.chipKey()
+  "qualcomm" -> hexagonNpuOf(chip)?.let { hexagonNpuOf(soc)?.canRunFilesFor(it) } == true
+  else -> false
+}
 
 /** Android reports "Tensor G5" where compiled files say "Tensor_G5". */
 private fun String.chipKey(): String = lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
 
-/** Chip name for people, such as "Tensor G5" or "Qualcomm QCS8275". */
+/** Chip name for people, such as "Tensor G5", "Snapdragon 8 Gen 3", or "Qualcomm QCS8275". */
 internal val ModelFileTarget.Compiled.displayName: String
   get() {
+    snapdragonNameOf(chip)?.let { return it }
     val name = chipDisplayName(chip)
     val maker = if (manufacturer == "IntelOpenVINO") "Intel" else manufacturer
     return if (maker == "Google" || name.startsWith(maker, ignoreCase = true)) name else "$maker $name"
   }
 
-/** Turns a chip ID such as "tensor g5", "Tensor_G5", or "sm8750" into "Tensor G5" or "SM8750". */
-internal fun chipDisplayName(id: String): String = id.split('_', ' ').filter { it.isNotEmpty() }.joinToString(" ") { word ->
+/** Turns a chip ID such as "tensor g5", "sm8650", or "mt6991" into "Tensor G5", "Snapdragon 8 Gen 3", or "MT6991". */
+internal fun chipDisplayName(id: String): String = snapdragonNameOf(id) ?: id.split('_', ' ').filter { it.isNotEmpty() }.joinToString(" ") { word ->
   if (word.length <= 3 || word.any { it.isDigit() }) word.uppercase(Locale.ROOT)
   else word.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) }
 }

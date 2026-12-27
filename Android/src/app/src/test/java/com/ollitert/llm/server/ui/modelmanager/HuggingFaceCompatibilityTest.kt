@@ -28,8 +28,16 @@ class HuggingFaceCompatibilityTest {
     assertTrue(mayWorkOnDevice("model.litertlm", 51, 0, ""))
   }
 
-  @Test fun onlyTensorChipNamesCanMatchThePhone() {
-    assertFalse(mayWorkOnDevice("MODEL_SM8550.litertlm", 1, 100, "Qualcomm SM8550"))
+  @Test fun qualcommChipNamesMatchPhonesWithTheSameHexagonVersion() {
+    assertTrue(mayWorkOnDevice("MODEL_SM8550.litertlm", 1, 100, "QTI sm8550 kalama qcom"))
+    assertTrue(mayWorkOnDevice("model_Qualcomm_QCS8275.litertlm", 1, 100, "QTI sm8650 pineapple qcom"))
+    assertFalse(mayWorkOnDevice("model_Qualcomm_QCS8275.litertlm", 1, 100, "QTI sm8750 sun qcom"))
+    assertFalse(mayWorkOnDevice("model_Qualcomm_QCS8275.litertlm", 1, 100, "Google tensor g5"))
+    assertFalse(mayWorkOnDevice("model_sm8650_uncompiled.litertlm", 1, 100, "QTI sm8650 pineapple qcom"))
+    assertFalse(mayWorkOnDevice("model_sm8450.litertlm", 1, 100, "QTI sm8450 taro qcom"))
+  }
+
+  @Test fun tensorChipNamesMustMatchThePhone() {
     assertFalse(mayWorkOnDevice("model_Google_Tensor_G5.litertlm", 1, 100, "Google tensor"))
     assertFalse(mayWorkOnDevice("model_Google_Tensor_G5.litertlm", 1, 100, "unknown"))
     assertTrue(mayWorkOnDevice("model_Google_Tensor_G5.litertlm", 1, 100, "Google tensor g5"))

@@ -83,7 +83,9 @@ import com.ollitert.llm.server.data.model.llmSupportSpeculativeDecoding
 import com.ollitert.llm.server.data.prefs.preferredAcceleratorOrder
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
 import com.ollitert.llm.server.ui.common.NumberInputState
+import com.ollitert.llm.server.runtime.npu.isNpuLabel
 import com.ollitert.llm.server.ui.common.SMALL_BUTTON_CONTENT_PADDING
+import com.ollitert.llm.server.ui.common.rememberNpuLicensePrompt
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.modelmanager.configValuesSaver
 import com.ollitert.llm.server.ui.theme.customColors
@@ -333,6 +335,8 @@ fun BenchmarkScreen(
     }
   }
 
+  val withNpuLicense = rememberNpuLicensePrompt()
+
   // Confirmation dialog for running benchmark.
   if (showRunBenchmarkConfirmationDialog) {
     AlertDialog(
@@ -350,14 +354,17 @@ fun BenchmarkScreen(
       confirmButton = {
         Button(
           onClick = {
-            viewModel.runBenchmark(
-              model = selectedModel,
-              accelerator = getStringConfigValue(values = values, key = ConfigKeys.ACCELERATOR),
-              prefillTokens = getIntConfigValue(values = values, key = ConfigKeys.PREFILL_TOKENS),
-              decodeTokens = getIntConfigValue(values = values, key = ConfigKeys.DECODE_TOKENS),
-              runCount = getIntConfigValue(values = values, key = ConfigKeys.NUMBER_OF_RUNS),
-              speculativeDecoding = getBoolConfigValue(values = values, key = ConfigKeys.ENABLE_SPECULATIVE_DECODING),
-            )
+            val accelerator = getStringConfigValue(values = values, key = ConfigKeys.ACCELERATOR)
+            withNpuLicense(isNpuLabel(accelerator)) {
+              viewModel.runBenchmark(
+                model = selectedModel,
+                accelerator = accelerator,
+                prefillTokens = getIntConfigValue(values = values, key = ConfigKeys.PREFILL_TOKENS),
+                decodeTokens = getIntConfigValue(values = values, key = ConfigKeys.DECODE_TOKENS),
+                runCount = getIntConfigValue(values = values, key = ConfigKeys.NUMBER_OF_RUNS),
+                speculativeDecoding = getBoolConfigValue(values = values, key = ConfigKeys.ENABLE_SPECULATIVE_DECODING),
+              )
+            }
             showRunBenchmarkConfirmationDialog = false
           },
           contentPadding = SMALL_BUTTON_CONTENT_PADDING,

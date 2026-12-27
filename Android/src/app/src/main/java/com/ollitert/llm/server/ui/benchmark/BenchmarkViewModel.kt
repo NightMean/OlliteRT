@@ -38,6 +38,7 @@ import com.ollitert.llm.server.proto.LlmBenchmarkResult
 import com.ollitert.llm.server.proto.LlmBenchmarkStats
 import com.ollitert.llm.server.runtime.CpuWeightCache
 import com.ollitert.llm.server.runtime.LiteRtEngineFactory
+import com.ollitert.llm.server.runtime.npu.NpuRuntime
 import com.ollitert.llm.server.runtime.speculativeDecodingConfig
 import com.ollitert.llm.server.proto.ValueSeries
 import com.ollitert.llm.server.data.repository.DefaultServerStateRepository
@@ -55,6 +56,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
@@ -213,7 +215,7 @@ constructor(
           when (accelerator.lowercase()) {
             "gpu" -> Backend.GPU()
             "npu",
-            "tpu" -> Backend.NPU(nativeLibraryDir = appContext.applicationInfo.nativeLibraryDir)
+            "tpu" -> Backend.NPU(nativeLibraryDir = NpuRuntime.libraryDir(appContext) { !isActive })
             else -> Backend.CPU()
           }
         val modelPath = model.getPath(context = appContext)
@@ -285,6 +287,8 @@ constructor(
       } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
       } catch (e: Exception) {
+        // A stopped library download exits the blocking code with an IOException.
+        ensureActive()
         Log.e(TAG, "Benchmark failed: ${e.message}", e)
         val rawMsg = cleanUpLiteRtErrorMessage(e.message ?: appContext.getString(R.string.error_unknown))
         val userMsg = when {

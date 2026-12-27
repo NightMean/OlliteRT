@@ -15,6 +15,7 @@
  */
 package com.ollitert.llm.server.ui.modelmanager
 
+import com.ollitert.llm.server.common.hexagonNpuOf
 import java.util.Locale
 
 internal fun isTooLargeForMemory(size: Long?, totalMemory: Long?): Boolean =
@@ -24,13 +25,16 @@ internal fun isTooLargeForMemory(size: Long?, totalMemory: Long?): Boolean =
 internal fun mayWorkOnDevice(path: String, size: Long?, totalMemory: Long?, device: String): Boolean {
   if (isTooLargeForMemory(size, totalMemory)) return false
   val tokens = path.substringAfterLast('/').lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+"))
-  // OlliteRT can only use the NPU of Google Tensor chips, so a file named after another chip does not
-  // run even on a phone that has that chip.
-  if (tokens.any { it in OTHER_HARDWARE || OTHER_CHIP.matches(it) }) return false
   // An uncompiled NPU file needs a compiler that OlliteRT does not include.
   if ("uncompiled" in tokens) return false
-  if (tokens.none { it in TENSOR_NAMES }) return true
   val deviceTokens = device.lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+"))
+  tokens.firstNotNullOfOrNull(::hexagonNpuOf)?.let { fileNpu ->
+    return deviceTokens.any { hexagonNpuOf(it)?.canRunFilesFor(fileNpu) == true }
+  }
+  // OlliteRT can only use the NPU of Google Tensor and newer Qualcomm chips, so a file named after
+  // another chip does not run even on a phone that has that chip.
+  if (tokens.any { it in OTHER_HARDWARE || OTHER_CHIP.matches(it) }) return false
+  if (tokens.none { it in TENSOR_NAMES }) return true
   val fileGeneration = tensorGeneration(tokens)
   return deviceTokens.any { it in TENSOR_NAMES } &&
     (fileGeneration == null || fileGeneration == tensorGeneration(deviceTokens))

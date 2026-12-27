@@ -140,7 +140,7 @@ fun ModelManagerDialogs(
   snackbarHostState: SnackbarHostState,
   serverStatus: ServerStatus,
   activeModelName: String?,
-  onSwitchModel: (String) -> Unit,
+  onSwitchModel: (Model) -> Unit,
   onExploreHuggingFace: () -> Unit,
   onExploreModelScope: () -> Unit,
 ) {
@@ -385,7 +385,7 @@ fun ModelManagerDialogs(
         Button(onClick = {
           state.showSwitchModelDialog = false
           state.pendingSwitchModel = null
-          onSwitchModel(switchModel.name)
+          onSwitchModel(switchModel)
         }) {
           Text(stringResource(R.string.button_switch))
         }

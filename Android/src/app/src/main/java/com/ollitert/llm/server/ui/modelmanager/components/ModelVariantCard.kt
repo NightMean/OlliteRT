@@ -361,7 +361,7 @@ private fun variantInfo(model: Model): VariantInfo {
       title = stringResource(R.string.variant_info_title, stringResource(npuLabelResId)),
       paragraphs = listOfNotNull(
         AnnotatedString(stringResource(if (isPixelDevice()) R.string.variant_info_tpu_what else R.string.variant_info_npu_what)),
-        AnnotatedString(stringResource(R.string.variant_info_npu_chip, chipDisplayName(SOC))),
+        AnnotatedString.fromHtml(stringResource(R.string.variant_info_npu_chip, chipDisplayName(SOC))),
         model.fixedContextTokens?.let { AnnotatedString.fromHtml(stringResource(R.string.variant_info_npu_context, it)) },
         npuSamplingLimitation(),
         AnnotatedString(stringResource(R.string.variant_info_npu_problems)),

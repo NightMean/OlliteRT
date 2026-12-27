@@ -221,6 +221,15 @@
   <string name="import_other_chip_title">Will not run on this device</string>
   <!-- %1$s is NPU or TPU, %2$s is a chip name, such as Tensor G5 -->
   <string name="import_other_chip_body">This model is made for the %1$s of the %2$s chip.</string>
+  <string name="npu_license_title">Accept Qualcomm\'s license?</string>
+  <!-- %1$s is a chip name, such as Snapdragon 8 Gen 3, %2$.0f is a size in megabytes, such as 9 -->
+  <string name="npu_license_body">This model runs on the NPU of your &lt;b>%1$s&lt;/b>. OlliteRT must download Qualcomm\'s NPU libraries for it (about %2$.0f MB).</string>
+  <string name="npu_license_read">Read the license (PDF)</string>
+  <string name="npu_license_accept">Accept</string>
+  <string name="npu_license_no_pdf_app">Install an app that can open PDF files to read the license.</string>
+  <string name="npu_license_copy_failed">Could not open the license. Free up storage and try again.</string>
+  <string name="error_npu_license_needed">Start this model from the Models screen to accept Qualcomm\'s license.</string>
+  <string name="error_npu_download_failed">NPU libraries could not be downloaded: %1$s</string>
   <string name="import_defaults_disclaimer">These are app defaults, not recommended values for this model. Adjust them now or later in the model\'s inference settings for best results.</string>
   <string name="import_defaults_context_from_file">Max tokens comes from the model file. The other values are app defaults, not recommended values for this model. You can change all values now or later in the model\'s inference settings.</string>
   <string name="import_context_below_suggestion">The model file suggests %1$,d max tokens. OlliteRT starts with %2$,d to save memory. You can enter a larger value.</string>
@@ -1322,7 +1331,7 @@
   <string name="variant_info_title">What is the %1$s?</string>
   <string name="variant_info_npu_what">The NPU (Neural Processing Unit) is a part of your device\'s processor that is built to run AI models. It can answer faster and use less battery than the GPU or CPU.</string>
   <string name="variant_info_tpu_what">The TPU (Tensor Processing Unit) is a part of your Pixel\'s processor that Google built to run AI models. It can answer faster and use less battery than the GPU or CPU.</string>
-  <string name="variant_info_npu_chip">This variant works only on devices with the %1$s chip.</string>
+  <string name="variant_info_npu_chip">This variant is made for the NPU of the &lt;b>%1$s&lt;/b> chip.</string>
   <string name="variant_info_npu_context">The &lt;b>context size is %1$,d tokens&lt;/b>. It is set by the model file and cannot be changed. For larger prompts, use the GPU / CPU variant.</string>
   <string name="variant_info_npu_problems">If the model does not load or the answers look wrong, use the GPU / CPU variant.</string>
   <string name="variant_info_gpu_cpu_title">What are the GPU and CPU?</string>
