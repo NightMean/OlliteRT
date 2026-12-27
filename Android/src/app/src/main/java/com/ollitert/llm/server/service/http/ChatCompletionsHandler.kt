@@ -150,11 +150,10 @@ internal class ChatCompletionsHandler(
       chatTemplate = null,
       maxContext = maxContext,
       truncateHistory = truncateHistory,
-      trimPrompts = trimPrompts,
+      // With schema injection, only the last input can be trimmed. That happens below.
+      trimPrompts = trimPrompts && !useSchemaInjection,
       interleaveImagePlaceholders = hasImageParts,
     )
-
-    logCompactionResult(compactionResult, requestId, endpoint, logId, maxContext, logEvent, compactionLogUpdater(logId))
 
     // Keep instruction-only requests usable while sending normal instructions separately.
     val schemaConversationMessages =
@@ -181,7 +180,7 @@ internal class ChatCompletionsHandler(
     val presencePenalty = resolvePenalty(prefs, req.presence_penalty)
     // Apply response_format JSON mode prompt injection
     val isJsonResponseFormat = req.response_format?.type == "json_object" || req.response_format?.type == "json_schema"
-    var schemaInputTrimmedChars = 0
+    var sentCompaction = compactionResult
     val prompt = if (useSchemaInjection) {
       val rawLastInput = SchemaInjectionBridge.buildLastUserInput(
         schemaConversationMessages,
@@ -195,7 +194,7 @@ internal class ChatCompletionsHandler(
         tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } +
         schemaInjectionMessages.sumOf { it.toString().length }
       val lastInput = compactionResult.trimmed(rawLastInput, maxContext, reservedChars, trimPrompts)
-      schemaInputTrimmedChars = rawLastInput.length - lastInput.length
+      sentCompaction = compactionResult.withTrimmedInput(rawLastInput, lastInput)
       val hasMedia = hasLastTurnImageParts || hasLastTurnAudioParts
       InferenceRunner.applyResponseFormat(
         PromptBuilder.withForcedCall(lastInput, tools, toolChoiceStr, hasMedia),
@@ -204,9 +203,10 @@ internal class ChatCompletionsHandler(
     } else {
       InferenceRunner.applyResponseFormat(compactionResult.prompt, req.response_format)
     }
+    logCompactionResult(sentCompaction, requestId, endpoint, logId, maxContext, logEvent, compactionLogUpdater(logId))
     // With schema injection, the runtime gets the tools and the history separately. The
     // token counts must include them.
-    val countedPrompt = if (useSchemaInjection) compactionResult.prompt else prompt
+    val countedPrompt = if (useSchemaInjection) sentCompaction.prompt else prompt
     // Store context utilization data in the log entry for per-request display
     recordContextUtilization(logId, countedPrompt, maxContext)
     // Decode multimodal payloads once, reusing any already-decoded historical turns and
@@ -221,13 +221,8 @@ internal class ChatCompletionsHandler(
     } catch (e: InvalidMediaException) {
       return ChatCompletionExecution(httpBadRequest(e.message.orEmpty()), requestId = requestId)
     }
-    val effectiveCompaction = if (useSchemaInjection) {
-      compactionResult.copy(trimmedChars = schemaInputTrimmedChars)
-    } else {
-      compactionResult
-    }
     val images = if (model.llmSupportImage) {
-      effectiveCompaction.remainingImages(decodedImages, sentText = prompt)
+      sentCompaction.remainingImages(decodedImages, sentText = prompt)
     } else {
       emptyList()
     }

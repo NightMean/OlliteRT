@@ -291,12 +291,35 @@ class PromptCompactorTest {
   @Test
   fun trimmedRespectsRemainingSchemaInjectionBudget() {
     val compaction = PromptCompactor.CompactionResult(prompt = "p", compacted = false, strategies = emptyList())
-    // maxContext = 100 -> promptLimit = 75 tokens -> 300 chars; reservedChars = 250 -> 50 chars left.
-    val rawInput = "X".repeat(120) + "END"
-    val trimmed = compaction.trimmed(rawInput, maxContext = 100, reservedChars = 250, trimPrompts = true)
-    assertEquals(50, trimmed.length)
+    // maxContext = 4096 -> promptLimit = 3072 tokens -> 12288 chars; reservedChars = 12000 -> 288 chars left.
+    val rawInput = "X".repeat(400) + "END"
+    val trimmed = compaction.trimmed(rawInput, maxContext = 4096, reservedChars = 12000, trimPrompts = true)
+    assertEquals(288, trimmed.length)
     assertTrue(trimmed.endsWith("END"))
     // When trimPrompts is false, input is untouched.
-    assertEquals(rawInput, compaction.trimmed(rawInput, maxContext = 100, reservedChars = 250, trimPrompts = false))
+    assertEquals(rawInput, compaction.trimmed(rawInput, maxContext = 4096, reservedChars = 12000, trimPrompts = false))
+  }
+
+  @Test
+  fun trimmingDoesNotCutTheUserMessageToAFewCharacters() {
+    val message = "Turn on the kitchen light"
+    val compaction = PromptCompactor.CompactionResult(prompt = "p", compacted = false, strategies = emptyList())
+    // Long tools leave 5 characters or none.
+    for (reservedChars in listOf(12283, 12300)) {
+      assertEquals(message, compaction.trimmed(message, maxContext = 4096, reservedChars = reservedChars, trimPrompts = true))
+    }
+
+    // The same with the system prompt in the text: 300 chars, and the system prompt leaves 10.
+    val result = PromptCompactor.compactChatPrompt(
+      messages = listOf(ChatMessage("system", ChatContent("s".repeat(280))), ChatMessage("user", ChatContent(message))),
+      tools = null,
+      toolChoice = null,
+      chatTemplate = null,
+      maxContext = 100,
+      truncateHistory = false,
+      trimPrompts = true,
+    )
+    assertTrue(result.prompt, result.prompt.endsWith("User: $message"))
+    assertTrue(result.prompt.length <= PromptCompactor.promptLimit(100) * 4)
   }
 }

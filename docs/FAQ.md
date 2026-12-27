@@ -215,7 +215,7 @@ There is no numeric prompt weight or guaranteed resolution for conflicting instr
 When a conversation exceeds the model's context window, OlliteRT can automatically reduce the prompt to fit. Two strategies are available in Settings → Context Management, both **disabled by default**:
 
 - **Truncate History** — drop older messages, keeping system prompts and the most recent messages
-- **Trim Prompt** — last resort, hard-cuts the prompt to fit the context window
+- **Trim Prompt** — last resort, hard-cuts the prompt to fit the context window. With Tool Schema Injection, if the tools and system prompts leave no room for the message, the message is sent complete and the request can fail with a context error
 
 When enabled, compaction happens transparently — the client doesn't need to handle it.
 

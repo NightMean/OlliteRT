@@ -93,10 +93,10 @@ internal class ResponsesHandler(
       chatTemplate = null,
       maxContext = maxContextResp,
       truncateHistory = truncateHistoryResp,
-      trimPrompts = trimPromptsResp,
+      // With schema injection, only the last input can be trimmed. That happens below.
+      trimPrompts = trimPromptsResp && !useSchemaInjectionResp,
       interleaveImagePlaceholders = hasImageParts,
     )
-    logCompactionResult(compactionResultResp, requestId, "/v1/responses", logId, maxContextResp, logEvent, compactionLogUpdater(logId))
     val schemaConversationMessages =
       if (useSchemaInjectionResp) SchemaInjectionBridge.conversationMessages(compactionResultResp.messages) else emptyList()
     val schemaInjectionMessagesResp =
@@ -106,10 +106,7 @@ internal class ResponsesHandler(
     val hasLastTurnImageParts = model.llmSupportImage && mediaSourceMessages.any { msg ->
       msg.content.parts.any { it.type == "image_url" }
     }
-    // With schema injection the runtime puts the tools and history into the prompt. The token counts
-    // must include them.
-    val countedPrompt = compactionResultResp.prompt
-    var schemaInputTrimmedChars = 0
+    var sentCompaction = compactionResultResp
     val prompt = if (useSchemaInjectionResp) {
       val rawLastInput = SchemaInjectionBridge.buildLastUserInput(
         schemaConversationMessages,
@@ -123,11 +120,15 @@ internal class ResponsesHandler(
         tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } +
         schemaInjectionMessagesResp.sumOf { it.toString().length }
       val lastInput = compactionResultResp.trimmed(rawLastInput, maxContextResp, reservedChars, trimPromptsResp)
-      schemaInputTrimmedChars = rawLastInput.length - lastInput.length
+      sentCompaction = compactionResultResp.withTrimmedInput(rawLastInput, lastInput)
       PromptBuilder.withForcedCall(lastInput, tools, toolChoiceStr, hasMedia = hasLastTurnImageParts)
     } else {
-      countedPrompt
+      compactionResultResp.prompt
     }
+    logCompactionResult(sentCompaction, requestId, "/v1/responses", logId, maxContextResp, logEvent, compactionLogUpdater(logId))
+    // With schema injection the runtime puts the tools and history into the prompt. The token counts
+    // must include them.
+    val countedPrompt = sentCompaction.prompt
     val (decodedImages, _) = try {
       modelLifecycle.decodeMediaPayloads(
         messages = mediaSourceMessages,
@@ -138,13 +139,8 @@ internal class ResponsesHandler(
     } catch (e: InvalidMediaException) {
       return httpBadRequest(e.message.orEmpty())
     }
-    val effectiveCompactionResp = if (useSchemaInjectionResp) {
-      compactionResultResp.copy(trimmedChars = schemaInputTrimmedChars)
-    } else {
-      compactionResultResp
-    }
     val images = if (model.llmSupportImage) {
-      effectiveCompactionResp.remainingImages(decodedImages, prompt)
+      sentCompaction.remainingImages(decodedImages, prompt)
     } else {
       emptyList()
     }

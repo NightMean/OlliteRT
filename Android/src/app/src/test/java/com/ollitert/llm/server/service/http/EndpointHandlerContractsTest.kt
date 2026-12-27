@@ -21,6 +21,7 @@ import android.util.Log
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
+import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
 import com.ollitert.llm.server.runtime.ConversationCacheTracker
@@ -130,6 +131,30 @@ class EndpointHandlerContractsTest {
     assertEquals(400, chatStatus("$question,$answer,${user(image)}"))
     assertEquals(400, chatStatus("${user(image)},$answer"))
     assertEquals(400, responsesStatus("$question,$answer,${user(inputImage)}"))
+  }
+
+  @Test
+  fun trimPromptReportsOnlyWhatItCutsWhenTheRuntimeGetsTheTools() = runBlocking {
+    stubModelLifecycle(textOnlyModel().copy(configValues = mapOf(ConfigKeys.MAX_TOKENS.id to 4096)))
+    val prefs = RequestPrefsSnapshot(autoTrimPrompts = true, schemaInjectionToolCalling = true)
+    suspend fun request(systemChars: Int, userText: String): List<String> {
+      val events = mutableListOf<String>()
+      val handler = ChatCompletionsHandler(context, json, inferenceRunner, modelLifecycle, { events += it }) { "r1" }
+      handler.handleChatCompletion(
+        """{"messages":[{"role":"system","content":"${"s".repeat(systemChars)}"},{"role":"user","content":"$userText"}],
+          "tools":[{"type":"function","function":{"name":"get_weather"}}]}""",
+        prefs = prefs,
+      )
+      return events
+    }
+
+    // The tools and the system prompt leave no room, so the short message goes out complete.
+    val complete = request(systemChars = 12300, userText = "Turn on the kitchen light")
+    assertTrue("$complete", complete.any { it.startsWith("request_start") && "promptChars=25 " in it })
+    assertFalse("$complete", complete.any { it.startsWith("prompt_compacted") })
+
+    val trimmed = request(systemChars = 11000, userText = "x".repeat(3000))
+    assertTrue("$trimmed", trimmed.any { it.startsWith("prompt_compacted") && "trimmed" in it })
   }
 
   @Test

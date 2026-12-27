@@ -36,6 +36,12 @@ import com.ollitert.llm.server.service.http.*
 object PromptCompactor {
 
   /**
+   * About 50 tokens, or two sentences. The model cannot understand a shorter rest of a message,
+   * so it would answer a question that the user did not ask.
+   */
+  private const val MIN_TRIMMED_CHARS = 200
+
+  /**
    * Result of a compaction attempt.
    * @param prompt The (possibly compacted) prompt string ready for inference.
    * @param compacted Whether any compaction strategy was applied.
@@ -54,30 +60,30 @@ object PromptCompactor {
      * Trims [input] (the text sent directly to the runtime under schema injection) to fit the
      * available character budget after subtracting [reservedChars] (system instruction, tool
      * schemas, and initial conversation messages sent separately to the runtime).
+     * If these leave less than [MIN_TRIMMED_CHARS], the text stays complete, and the runtime
+     * reports that the request is too long.
      */
-    fun trimmed(
-      input: String,
-      maxContext: Int? = null,
-      reservedChars: Int = 0,
-      trimPrompts: Boolean = trimmedChars > 0,
-    ): String {
-      if (input.isEmpty()) return input
-      if (maxContext != null) {
-        if (!trimPrompts) return input
-        val maxTotalChars = promptLimit(maxContext) * 4
-        val availableChars = (maxTotalChars - reservedChars.coerceAtLeast(0)).coerceAtLeast(1)
-        return if (input.length > availableChars) {
-          input.takeLast(availableChars).withoutHalfCharacter()
-        } else {
-          input
-        }
-      }
-      if (trimmedChars <= 0) return input
-      return if (trimmedChars < input.length) {
-        input.drop(trimmedChars).withoutHalfCharacter()
+    fun trimmed(input: String, maxContext: Int?, reservedChars: Int, trimPrompts: Boolean): String {
+      if (maxContext == null || !trimPrompts) return input
+      val availableChars = promptLimit(maxContext) * 4 - reservedChars
+      return if (input.length <= availableChars || availableChars < MIN_TRIMMED_CHARS) {
+        input
       } else {
-        input.takeLast(1).withoutHalfCharacter()
+        input.takeLast(availableChars).withoutHalfCharacter()
       }
+    }
+
+    /** The result for the logs, token counts and images after [trimmed] made [sentInput] from [input]. */
+    fun withTrimmedInput(input: String, sentInput: String): CompactionResult {
+      val removedChars = input.length - sentInput.length
+      if (removedChars == 0) return this
+      return copy(
+        // The prompt ends with the input. Tool results have other labels there, but about the same length.
+        prompt = prompt.dropLast(input.length) + sentInput,
+        compacted = true,
+        strategies = strategies + "trimmed",
+        trimmedChars = removedChars,
+      )
     }
 
     /**
@@ -230,8 +236,8 @@ object PromptCompactor {
           val sentinelFormatted = PromptBuilder.formatMessage("user", sentinel, chatTemplate)
           val exactPrefix = buildPrompt(prefixMsgs + ChatMessage("user", ChatContent(sentinel)))
             .removeSuffix(sentinelFormatted)
-          if (exactPrefix.isNotEmpty() && currentPrompt.startsWith(exactPrefix) && exactPrefix.length < maxChars) {
-            val availableForTail = maxChars - exactPrefix.length
+          val availableForTail = maxChars - exactPrefix.length
+          if (exactPrefix.isNotEmpty() && currentPrompt.startsWith(exactPrefix) && availableForTail >= MIN_TRIMMED_CHARS) {
             val tailSection = currentPrompt.substring(exactPrefix.length)
             exactPrefix + tailSection.takeLast(availableForTail).withoutHalfCharacter()
           } else {
