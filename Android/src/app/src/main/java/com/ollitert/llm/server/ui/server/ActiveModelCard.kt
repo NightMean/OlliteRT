@@ -53,6 +53,7 @@ import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.common.humanReadableSize
 import com.ollitert.llm.server.ui.common.TooltipIconButton
 import com.ollitert.llm.server.ui.common.formatModelError
+import com.ollitert.llm.server.ui.common.npuDownloadStatus
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import com.ollitert.llm.server.ui.theme.OlliteRTWarningYellow
 import java.util.Locale
@@ -154,7 +155,7 @@ internal fun ActiveModelCard(
           }
         } else if (isLoading) {
           Text(
-            text = if (modelSizeBytes > 0) {
+            text = npuDownloadStatus() ?: if (modelSizeBytes > 0) {
               stringResource(R.string.status_loading_elapsed_with_size, modelSizeBytes.humanReadableSize(), loadingElapsedSeconds)
             } else {
               stringResource(R.string.status_loading_elapsed, loadingElapsedSeconds)

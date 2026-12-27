@@ -94,7 +94,7 @@ import com.ollitert.llm.server.ui.common.WifiWarningAlert
 import com.ollitert.llm.server.ui.common.checkNotificationPermissionAndStartDownload
 import com.ollitert.llm.server.ui.common.isMemoryLow
 import com.ollitert.llm.server.ui.common.isMemoryWarningSuppressed
-import com.ollitert.llm.server.ui.common.rememberNpuLicensePrompt
+import com.ollitert.llm.server.ui.common.rememberNpuSetup
 import com.ollitert.llm.server.ui.common.suppressMemoryWarning
 import com.ollitert.llm.server.ui.modelmanager.DownloadGateCoordinator
 import com.ollitert.llm.server.ui.modelmanager.DownloadGateOutcome
@@ -233,7 +233,7 @@ fun DownloadAndTryButton(
       }
     }
 
-  val withNpuLicense = rememberNpuLicensePrompt()
+  val withNpuReady = rememberNpuSetup()
   val downloadOrStart = {
     scope.launch {
       if (needToDownloadFirst) {
@@ -276,7 +276,7 @@ fun DownloadAndTryButton(
   }
 
   // Starting a model asks too, because an imported file or a changed licence comes without a download.
-  val handleClickButton = { withNpuLicense(needToDownloadFirst && model.usesNpu) { downloadOrStart() } }
+  val handleClickButton = { withNpuReady(needToDownloadFirst && model.usesNpu) { downloadOrStart() } }
 
   val checkMemoryAndClickDownloadButton = {
     if (needToDownloadFirst && isStorageLow(model)) {

@@ -29,10 +29,16 @@ import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.getAcceptedNpuLicense
 import com.ollitert.llm.server.data.prefs.setAcceptedNpuLicense
 import com.ollitert.llm.server.data.repository.RequestLogStore
+import com.ollitert.llm.server.worker.isStorageFull
 import java.io.File
 import java.io.IOException
+import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 internal fun isNpuLabel(accelerator: String): Boolean =
   accelerator == Accelerator.NPU.label || accelerator == Accelerator.TPU.label
@@ -55,6 +61,9 @@ internal object NpuRuntime {
   private const val FOLDER = "npu-libs"
   const val LICENSE_ASSET = "qualcomm_npu_license.pdf"
 
+  /** Fewer attempts than at a server start, because the user waits and can try again. */
+  val INTERACTIVE_RETRY_DELAYS_MS = listOf(1_000L)
+
   private class Download(val id: String, val files: List<NpuLibraryFile>)
 
   /** What this phone must download, or null when the APK holds all the libraries that can help it. */
@@ -71,6 +80,28 @@ internal object NpuRuntime {
 
   val downloadBytes: Long get() = download?.files.orEmpty().sumOf { it.compressedSize.toLong() }
 
+  private val _downloadedBytes = MutableStateFlow<Long?>(null)
+
+  /** Progress towards [downloadBytes], or null while no download runs. */
+  val downloadedBytes: StateFlow<Long?> = _downloadedBytes.asStateFlow()
+
+  /** True when a model can use the NPU without a licence question or a download. */
+  fun isReady(context: Context): Boolean {
+    val download = download ?: return true
+    return !needsLicense(context) && store(context).find(download.id, download.files) != null
+  }
+
+  private fun store(
+    context: Context,
+    retryDelaysMs: List<Long> = STARTUP_RETRY_DELAYS_MS,
+    isCancelled: () -> Boolean = { false },
+  ) = NpuLibraryStore(
+    root = File(context.noBackupFilesDir, FOLDER),
+    retryDelaysMs = retryDelaysMs,
+    onProgress = { _downloadedBytes.value = it },
+    isCancelled = isCancelled,
+  )
+
   /** True when the user must accept a licence before a model can use the NPU of this phone. */
   fun needsLicense(context: Context): Boolean =
     download != null && ServerPrefs.getAcceptedNpuLicense(context) != QualcommNpuPackages.LICENSE_ID
@@ -85,22 +116,34 @@ internal object NpuRuntime {
    * @throws IOException with a text for the user
    */
   @Synchronized
-  fun libraryDir(context: Context, isCancelled: () -> Boolean = { false }): String {
+  fun libraryDir(
+    context: Context,
+    retryDelaysMs: List<Long> = STARTUP_RETRY_DELAYS_MS,
+    isCancelled: () -> Boolean = { false },
+  ): String {
     val download = download ?: return context.applicationInfo.nativeLibraryDir
     if (needsLicense(context)) throw IOException(context.getString(R.string.error_npu_license_needed))
-    val store = NpuLibraryStore(File(context.noBackupFilesDir, FOLDER), isCancelled = isCancelled)
+    val store = store(context, retryDelaysMs, isCancelled)
     store.find(download.id, download.files)?.let { return it.path }
 
     val size = "%.1f MB".format(Locale.US, downloadBytes / 1_000_000.0)
     Log.i(TAG, "Downloading ${download.id} ($size)")
     addEvent("Downloading NPU libraries ($size)")
+    _downloadedBytes.value = 0
     val folder = try {
       store.install(download.id, download.files)
     } catch (e: IOException) {
       Log.e(TAG, "NPU library download failed", e)
-      // Its own text contains "timeout", which gets the advice for slow chat requests.
-      val cause = if (e is SocketTimeoutException) "no answer from the server" else e.message ?: e.javaClass.simpleName
+      val cause = when {
+        isStorageFull(e) -> context.getString(R.string.download_error_disk_full)
+        e is SocketTimeoutException -> context.getString(R.string.download_error_timeout)
+        e is UnknownHostException -> context.getString(R.string.download_error_no_internet)
+        e is SocketException -> context.getString(R.string.download_error_connection_lost)
+        else -> e.message ?: e.javaClass.simpleName
+      }
       throw IOException(context.getString(R.string.error_npu_download_failed, cause), e)
+    } finally {
+      _downloadedBytes.value = null
     }
     addEvent("NPU libraries installed (LiteRT ${QualcommNpuPackages.LITERT_VERSION}, QNN ${QualcommNpuPackages.QNN_VERSION})")
     return folder.path

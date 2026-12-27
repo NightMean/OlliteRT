@@ -22,18 +22,23 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,7 +46,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.SOC
 import com.ollitert.llm.server.data.allowlist.chipDisplayName
@@ -49,21 +56,22 @@ import com.ollitert.llm.server.runtime.npu.NpuRuntime
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Returns a function that runs an action, but first asks the user to accept Qualcomm's licence when
- * the action uses the NPU and this device needs that. The action does not run when the user declines.
+ * Returns a function that runs an action. When the action uses the NPU and this device has no
+ * libraries for it, it first asks the user to accept Qualcomm's licence and downloads them. The
+ * action does not run when the user declines or stops the download.
  */
 @Composable
-internal fun rememberNpuLicensePrompt(): (usesNpu: Boolean, action: () -> Unit) -> Unit {
+internal fun rememberNpuSetup(): (usesNpu: Boolean, action: () -> Unit) -> Unit {
   val context = LocalContext.current
   var waitingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
   waitingAction?.let { action ->
-    NpuLicenseDialog(
-      onAccept = {
-        NpuRuntime.acceptLicense(context)
+    NpuSetupDialog(
+      onReady = {
         waitingAction = null
         action()
       },
@@ -71,7 +79,87 @@ internal fun rememberNpuLicensePrompt(): (usesNpu: Boolean, action: () -> Unit) 
     )
   }
   return remember(context) {
-    { usesNpu, action -> if (usesNpu && NpuRuntime.needsLicense(context)) waitingAction = action else action() }
+    { usesNpu, action -> if (usesNpu && !NpuRuntime.isReady(context)) waitingAction = action else action() }
+  }
+}
+
+@Composable
+private fun NpuSetupDialog(onReady: () -> Unit, onDismiss: () -> Unit) {
+  val context = LocalContext.current
+  // Accepted already when only the download is missing, for example after an app update.
+  var isAccepted by remember { mutableStateOf(!NpuRuntime.needsLicense(context)) }
+  if (isAccepted) {
+    NpuDownloadDialog(onReady = onReady, onDismiss = onDismiss)
+  } else {
+    NpuLicenseDialog(
+      onAccept = {
+        NpuRuntime.acceptLicense(context)
+        isAccepted = true
+      },
+      onDismiss = onDismiss,
+    )
+  }
+}
+
+@Composable
+private fun NpuDownloadDialog(onReady: () -> Unit, onDismiss: () -> Unit) {
+  val context = LocalContext.current
+  val currentOnReady by rememberUpdatedState(onReady)
+  var attempt by remember { mutableIntStateOf(0) }
+  var error by remember { mutableStateOf<String?>(null) }
+  // Closing the dialog cancels this effect, and that stops the download.
+  LaunchedEffect(attempt) {
+    error = null
+    error = downloadError(context)
+    if (error == null) currentOnReady()
+  }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    // A tap beside the dialog must not stop the download.
+    properties = DialogProperties(dismissOnClickOutside = false),
+    title = { Text(stringResource(if (error == null) R.string.npu_download_title else R.string.npu_download_failed_title)) },
+    text = {
+      error?.let { Text(it, style = MaterialTheme.typography.bodyMedium) } ?: NpuDownloadProgress()
+    },
+    confirmButton = {
+      if (error != null) Button(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+  )
+}
+
+/** Downloads the libraries when they are missing. Returns the text for the user when that fails. */
+private suspend fun downloadError(context: Context): String? = withContext(Dispatchers.IO) {
+  try {
+    NpuRuntime.libraryDir(context, NpuRuntime.INTERACTIVE_RETRY_DELAYS_MS) { !isActive }
+    null
+  } catch (e: IOException) {
+    e.message ?: e.javaClass.simpleName
+  }
+}
+
+@Composable
+private fun NpuDownloadProgress() {
+  val downloaded by NpuRuntime.downloadedBytes.collectAsStateWithLifecycle()
+  val bytes = downloaded ?: 0
+  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LinearProgressIndicator(
+      progress = { bytes.toFloat() / NpuRuntime.downloadBytes },
+      modifier = Modifier.fillMaxWidth(),
+    )
+    Text(
+      stringResource(R.string.npu_download_size, bytes / 1_000_000.0, NpuRuntime.downloadBytes / 1_000_000.0),
+      style = MaterialTheme.typography.bodyMedium,
+    )
+  }
+}
+
+/** Text for a model that waits for its NPU libraries, or null while no download runs. */
+@Composable
+internal fun npuDownloadStatus(): String? {
+  val downloaded by NpuRuntime.downloadedBytes.collectAsStateWithLifecycle()
+  return downloaded?.let {
+    stringResource(R.string.npu_download_status, it / 1_000_000.0, NpuRuntime.downloadBytes / 1_000_000.0)
   }
 }
 

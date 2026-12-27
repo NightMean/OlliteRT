@@ -38,7 +38,7 @@ internal data class NpuLibraryFile(
 private const val TEMPORARY_SUFFIX = ".tmp"
 
 /** One minute in total, because Wi-Fi can connect after the server starts when the phone restarts. */
-private val RETRY_DELAYS_MS = listOf(1_000L, 4_000L, 10_000L, 15_000L, 30_000L)
+internal val STARTUP_RETRY_DELAYS_MS = listOf(1_000L, 4_000L, 10_000L, 15_000L, 30_000L)
 private const val CANCEL_CHECK_MS = 500L
 
 /**
@@ -51,6 +51,9 @@ internal class NpuLibraryStore(
   private val root: File,
   private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
   private val sleep: (Long) -> Unit = Thread::sleep,
+  private val retryDelaysMs: List<Long> = STARTUP_RETRY_DELAYS_MS,
+  /** Receives the number of downloaded bytes of all files together. It goes back when a file starts again. */
+  private val onProgress: (Long) -> Unit = {},
   private val isCancelled: () -> Boolean = { false },
 ) {
   /** Returns the folder [id] when it holds all [files]. */
@@ -64,9 +67,11 @@ internal class NpuLibraryStore(
     delete(temporary)
     if (!temporary.mkdirs()) throw IOException("Could not create the library folder")
     try {
+      var finishedBytes = 0L
       for (file in files) {
         val output = File(temporary, file.name)
-        val content = downloadWithRetry(file)
+        val content = downloadWithRetry(file) { onProgress(finishedBytes + it) }
+        finishedBytes += file.compressedSize
         FileOutputStream(output).use {
           it.write(content)
           // find() checks only the size, so the content must be on the disk before the rename.
@@ -91,16 +96,16 @@ internal class NpuLibraryStore(
     if (folder.exists() && !folder.deleteRecursively()) throw IOException("Could not remove an old library folder")
   }
 
-  private fun downloadWithRetry(file: NpuLibraryFile): ByteArray {
-    for (delay in RETRY_DELAYS_MS) {
+  private fun downloadWithRetry(file: NpuLibraryFile, onProgress: (Int) -> Unit): ByteArray {
+    for (delay in retryDelaysMs) {
       try {
-        return download(file)
+        return download(file, onProgress)
       } catch (e: IOException) {
         if (isCancelled()) throw e
         waitFor(delay)
       }
     }
-    return download(file)
+    return download(file, onProgress)
   }
 
   private fun waitFor(delay: Long) {
@@ -122,7 +127,7 @@ internal class NpuLibraryStore(
     if (isCancelled()) throw IOException("The download was stopped")
   }
 
-  private fun download(file: NpuLibraryFile): ByteArray {
+  private fun download(file: NpuLibraryFile, onProgress: (Int) -> Unit): ByteArray {
     checkNotCancelled()
     val connection = open(URL(file.packageUrl))
     val compressed = try {
@@ -139,6 +144,7 @@ internal class NpuLibraryStore(
           val read = input.read(bytes, count, bytes.size - count)
           if (read < 0) throw IOException("${file.name}: the download ended early")
           count += read
+          onProgress(count)
         }
         bytes
       }

@@ -50,7 +50,7 @@ import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import java.io.File
 import com.ollitert.llm.server.runtime.npu.usesNpu
 import com.ollitert.llm.server.service.queueReloadAfterLoad
-import com.ollitert.llm.server.ui.common.rememberNpuLicensePrompt
+import com.ollitert.llm.server.ui.common.rememberNpuSetup
 import com.ollitert.llm.server.service.reload
 
 /** Inference settings of one model, including the defaults dialog of imported and discovered models. */
@@ -145,7 +145,7 @@ internal fun ModelSettings(
     }
   }
 
-  val withNpuLicense = rememberNpuLicensePrompt()
+  val withNpuReady = rememberNpuSetup()
   // The server can stop or change its model while the licence is open, so read its state again after that.
   val currentServerStatus by rememberUpdatedState(serverStatus)
   val currentActiveModelName by rememberUpdatedState(activeModelName)
@@ -169,7 +169,7 @@ internal fun ModelSettings(
       // in all cases the server has this model loaded (or is loading it) and needs a reload.
       fun isServerActive() = currentActiveModelName == model.name && currentServerStatus != ServerStatus.STOPPED
       // Ask before anything changes. A reload that needs the licence would stop a working server.
-      withNpuLicense(isServerActive() && usesNpu(newConfigValues)) {
+      withNpuReady(isServerActive() && usesNpu(newConfigValues)) {
         val isServerActiveForModel = isServerActive()
         // Persist system prompt for this model
         val oldSystemPrompt = modelManagerViewModel.getSystemPrompt(model.prefsKey)

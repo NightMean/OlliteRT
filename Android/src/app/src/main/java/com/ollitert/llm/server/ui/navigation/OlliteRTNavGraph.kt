@@ -58,7 +58,7 @@ import com.ollitert.llm.server.ui.common.GpuUnavailableDialog
 import com.ollitert.llm.server.runtime.GpuAvailability
 import com.ollitert.llm.server.runtime.npu.usesNpu
 import com.ollitert.llm.server.ui.common.openLink
-import com.ollitert.llm.server.ui.common.rememberNpuLicensePrompt
+import com.ollitert.llm.server.ui.common.rememberNpuSetup
 import com.ollitert.llm.server.ui.gettingstarted.GettingStartedScreen
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerScreen
 import com.ollitert.llm.server.ui.modelmanager.HuggingFaceExploreScreen
@@ -200,7 +200,7 @@ fun OlliteRTNavHost(
     )
   }
 
-  val withNpuLicense = rememberNpuLicensePrompt()
+  val withNpuReady = rememberNpuSetup()
 
   NavHost(
     navController = navController,
@@ -227,7 +227,7 @@ fun OlliteRTNavHost(
         viewModel = modelManagerViewModel,
         navigateUp = { navController.navigateUp() },
         onModelSelected = { model ->
-          withNpuLicense(model.usesNpu) {
+          withNpuReady(model.usesNpu) {
             // Track manual server starts for the engagement prompt (counter lives in prefs,
             // observer lives at NavHost level so it fires regardless of which screen is active)
             serverViewModel.incrementManualStartCount()
@@ -247,7 +247,7 @@ fun OlliteRTNavHost(
         lastError = lastError,
         onStopServer = { serverViewModel.stopServer() },
         onSwitchModel = { model ->
-          withNpuLicense(model.usesNpu) {
+          withNpuReady(model.usesNpu) {
             // Track model switches the same way as fresh starts for the engagement prompt
             serverViewModel.incrementManualStartCount()
             manualStartPending = true

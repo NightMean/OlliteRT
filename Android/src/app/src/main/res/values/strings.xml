@@ -227,11 +227,15 @@
   <!-- %1$s is a chip name, such as Snapdragon 8 Gen 3, %2$.0f is a size in megabytes, such as 9 -->
   <string name="npu_license_body">This model runs on the NPU of your &lt;b>%1$s&lt;/b>. OlliteRT must download Qualcomm\'s NPU libraries for it (about %2$.0f MB).</string>
   <string name="npu_license_read">Read the license (PDF)</string>
+  <string name="npu_download_title">Downloading NPU libraries</string>
+  <string name="npu_download_size">%1$.1f of %2$.1f MB</string>
+  <string name="npu_download_status">Downloading NPU libraries: %1$.1f of %2$.1f MB</string>
+  <string name="npu_download_failed_title">Download failed</string>
   <string name="npu_license_accept">Accept</string>
   <string name="npu_license_no_pdf_app">Install an app that can open PDF files to read the license.</string>
   <string name="npu_license_copy_failed">Could not open the license. Free up storage and try again.</string>
   <string name="error_npu_license_needed">Start this model from the Models screen to accept Qualcomm\'s license.</string>
-  <string name="error_npu_download_failed">NPU libraries could not be downloaded: %1$s</string>
+  <string name="error_npu_download_failed">The NPU libraries could not be downloaded. %1$s</string>
   <string name="import_defaults_disclaimer">These are app defaults, not recommended values for this model. Adjust them now or later in the model\'s inference settings for best results.</string>
   <string name="import_defaults_context_from_file">Max tokens comes from the model file. The other values are app defaults, not recommended values for this model. You can change all values now or later in the model\'s inference settings.</string>
   <string name="import_context_below_suggestion">The model file suggests %1$,d max tokens. OlliteRT starts with %2$,d to save memory. You can enter a larger value.</string>

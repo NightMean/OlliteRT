@@ -85,7 +85,7 @@ import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
 import com.ollitert.llm.server.ui.common.NumberInputState
 import com.ollitert.llm.server.runtime.npu.isNpuLabel
 import com.ollitert.llm.server.ui.common.SMALL_BUTTON_CONTENT_PADDING
-import com.ollitert.llm.server.ui.common.rememberNpuLicensePrompt
+import com.ollitert.llm.server.ui.common.rememberNpuSetup
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.modelmanager.configValuesSaver
 import com.ollitert.llm.server.ui.theme.customColors
@@ -335,7 +335,7 @@ fun BenchmarkScreen(
     }
   }
 
-  val withNpuLicense = rememberNpuLicensePrompt()
+  val withNpuReady = rememberNpuSetup()
 
   // Confirmation dialog for running benchmark.
   if (showRunBenchmarkConfirmationDialog) {
@@ -355,7 +355,7 @@ fun BenchmarkScreen(
         Button(
           onClick = {
             val accelerator = getStringConfigValue(values = values, key = ConfigKeys.ACCELERATOR)
-            withNpuLicense(isNpuLabel(accelerator)) {
+            withNpuReady(isNpuLabel(accelerator)) {
               viewModel.runBenchmark(
                 model = selectedModel,
                 accelerator = accelerator,

@@ -56,6 +56,7 @@ import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.ui.common.MarkdownText
 import com.ollitert.llm.server.ui.common.TooltipIconButton
 import com.ollitert.llm.server.ui.common.formatModelError
+import com.ollitert.llm.server.ui.common.npuDownloadStatus
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.theme.OlliteRTDeleteRed
 import com.ollitert.llm.server.ui.theme.customColors
@@ -251,7 +252,7 @@ internal fun ModelRunStatusText(model: Model, serverStatus: ServerStatus, active
     )
   } else if (serverStatus == ServerStatus.LOADING) {
     Text(
-      text = stringResource(R.string.model_loading_hint),
+      text = npuDownloadStatus() ?: stringResource(R.string.model_loading_hint),
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       textAlign = TextAlign.Center,
