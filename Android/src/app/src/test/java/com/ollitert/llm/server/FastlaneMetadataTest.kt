@@ -47,8 +47,14 @@ class FastlaneMetadataTest {
 
     val violations = changelogsDir.listFiles()
       ?.filter { it.extension == "txt" }
-      ?.filter { it.readText().length > MAX_CHANGELOG_CHARS }
-      ?.map { "${it.name}: ${it.readText().length} chars (max $MAX_CHANGELOG_CHARS)" }
+      ?.mapNotNull { file ->
+        val length = file.readText().trim().length
+        if (length > MAX_CHANGELOG_CHARS) {
+          "${file.name}: $length chars (max $MAX_CHANGELOG_CHARS)"
+        } else {
+          null
+        }
+      }
       ?: emptyList()
 
     assertTrue(

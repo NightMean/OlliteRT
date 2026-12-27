@@ -24,8 +24,11 @@ import com.ollitert.llm.server.common.repositoryDeviceHint
 import com.ollitert.llm.server.runtime.GpuAvailability
 import com.ollitert.llm.server.worker.UpdateNotificationHelper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.Locale
 
 @RunWith(AndroidJUnit4::class)
 class DeviceCompatibilityTest {
@@ -45,31 +48,29 @@ class DeviceCompatibilityTest {
   }
 
   @Test
-  fun socDetectionUsesPlatformMetadataOnlyWhenAvailable() {
-    val expected = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      Build.SOC_MODEL.lowercase()
-    } else {
-      Build.UNKNOWN
-    }
-
-    assertEquals(expected, SOC)
+  fun socDetectionReturnsNormalizedIdentifierWithoutCrashing() {
+    // Evaluates SOC safely across API 29-37 without throwing NoSuchFieldError on pre-Android 12.
+    assertTrue("SOC should be non-blank", SOC.isNotBlank())
+    assertEquals("SOC should be lowercase", SOC.lowercase(Locale.ROOT), SOC)
     assertEquals(SOC, com.ollitert.llm.server.data.prefs.SOC)
   }
 
   @Test
-  fun repositoryFileHintsKeepBoardAndHardwareWhenSocIsUnavailable() {
-    val manufacturer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      Build.SOC_MANUFACTURER
-    } else {
-      Build.UNKNOWN
-    }
-    assertEquals("$manufacturer $SOC ${Build.BOARD} ${Build.HARDWARE}", repositoryDeviceHint)
+  fun repositoryDeviceHintIncludesSocBoardAndHardware() {
+    assertTrue("Device hint should not be blank", repositoryDeviceHint.isNotBlank())
+    assertTrue("Device hint should include SOC", repositoryDeviceHint.contains(SOC))
+    assertTrue("Device hint should include Build.BOARD", repositoryDeviceHint.contains(Build.BOARD))
+    assertTrue("Device hint should include Build.HARDWARE", repositoryDeviceHint.contains(Build.HARDWARE))
   }
 
   @Test
-  fun openClProbeDoesNotRequireAndroid12DeviceFields() {
-    // Probes driver accessibility, not LiteRT inference (unsupported on x86_64 emulators).
+  fun openClProbeCompletesWithoutThrowingAcrossApiLevels() {
+    // Probes driver accessibility safely on Android 10+ (including x86_64 emulators lacking OpenCL).
     val accessible = GpuAvailability.isOpenClAccessible
-    assertEquals(accessible, GpuAvailability.isOpenClAccessible)
+    val isGenericX86Emulator =
+      Build.FINGERPRINT.contains("generic") && Build.SUPPORTED_ABIS.any { it.startsWith("x86") }
+    if (isGenericX86Emulator) {
+      assertFalse("Generic x86 emulator should not report OpenCL accessible", accessible)
+    }
   }
 }

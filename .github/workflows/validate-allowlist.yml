@@ -35,26 +35,35 @@ jobs:
           fi
           echo "✓ Valid JSON"
 
-          # 2. Has schemaVersion
+          # 2. Has schemaVersion (positive integer, not bool)
           SCHEMA_VERSION=$(python3 -c "
-          import json, sys
+          import json
           data = json.load(open('$FILE'))
-          print(data.get('schemaVersion', 'MISSING'))
+          sv = data.get('schemaVersion')
+          if sv is None:
+              print('MISSING')
+          elif not isinstance(sv, int) or isinstance(sv, bool) or sv < 1:
+              print('INVALID')
+          else:
+              print(sv)
           ")
           if [ "$SCHEMA_VERSION" = "MISSING" ]; then
             echo "::error::Missing 'schemaVersion' field"
             exit 1
+          elif [ "$SCHEMA_VERSION" = "INVALID" ]; then
+            echo "::error::'schemaVersion' must be a positive integer"
+            exit 1
           fi
           echo "✓ schemaVersion: $SCHEMA_VERSION"
 
-          # 2b. Has contentVersion (integer, >= 0)
+          # 2b. Has contentVersion (integer, >= 0, not bool)
           CONTENT_VERSION=$(python3 -c "
           import json
           data = json.load(open('$FILE'))
           cv = data.get('contentVersion')
           if cv is None:
               print('MISSING')
-          elif not isinstance(cv, int) or cv < 0:
+          elif not isinstance(cv, int) or isinstance(cv, bool) or cv < 0:
               print('INVALID')
           else:
               print(cv)
@@ -130,26 +139,87 @@ jobs:
           fi
           echo "✓ $MODEL_COUNT models found"
 
-          # 4. Validate each model's required fields and version range
+          # 4. Validate each model's required fields, types, and version range
           python3 -c "
           import json, sys
 
+          VALID_ACCELERATORS = {'cpu', 'gpu', 'npu', 'tpu'}
+          VALID_RUNTIME_TYPES = {'litert_lm', 'unknown'}
+
+          def is_int(v):
+              return isinstance(v, int) and not isinstance(v, bool)
+
+          def is_number(v):
+              return isinstance(v, (int, float)) and not isinstance(v, bool)
+
           def parse_semver(s):
-              parts = s.split('-')[0].split('.')
+              if not isinstance(s, str):
+                  raise ValueError('version must be a string')
+              core = s.split('-', 1)[0]
+              parts = core.split('.')
+              # Match SemVer.parse: require major.minor.patch non-negative integers.
+              if len(parts) != 3 or any(not p.isdigit() for p in parts):
+                  raise ValueError(f'expected major.minor.patch: {s}')
               return tuple(int(p) for p in parts)
 
           data = json.load(open('$FILE'))
           errors = []
           for i, model in enumerate(data.get('models', [])):
+              if not isinstance(model, dict):
+                  errors.append(f'model[{i}]: entry must be a JSON object')
+                  continue
               name = model.get('name', f'model[{i}]')
 
               for field in ['name', 'modelId', 'modelFile', 'description', 'sizeInBytes', 'defaultConfig']:
                   if field not in model:
                       errors.append(f'{name}: missing required field \"{field}\"')
 
+              for field in ['name', 'modelId', 'modelFile', 'description']:
+                  if field in model and (not isinstance(model[field], str) or not model[field].strip()):
+                      errors.append(f'{name}: \"{field}\" must be a non-empty string')
+
+              if 'sizeInBytes' in model:
+                  size = model['sizeInBytes']
+                  if not is_int(size) or size <= 0:
+                      errors.append(f'{name}: \"sizeInBytes\" must be a positive integer')
+
+              rt = model.get('runtimeType')
+              if rt is not None:
+                  if not isinstance(rt, str) or rt not in VALID_RUNTIME_TYPES:
+                      errors.append(f'{name}: invalid \"runtimeType\": {rt!r} (expected one of {sorted(VALID_RUNTIME_TYPES)})')
+
+              cfg = model.get('defaultConfig')
+              if cfg is not None:
+                  if not isinstance(cfg, dict):
+                      errors.append(f'{name}: \"defaultConfig\" must be an object')
+                  else:
+                      for int_field in ['topK', 'maxContextLength', 'maxTokens']:
+                          val = cfg.get(int_field)
+                          if val is not None and (not is_int(val) or val <= 0):
+                              errors.append(f'{name}: defaultConfig.{int_field} must be a positive integer')
+                      top_p = cfg.get('topP')
+                      if top_p is not None and (not is_number(top_p) or not (0.0 <= top_p <= 1.0)):
+                          errors.append(f'{name}: defaultConfig.topP must be a number between 0 and 1')
+                      temp = cfg.get('temperature')
+                      if temp is not None and (not is_number(temp) or temp < 0.0):
+                          errors.append(f'{name}: defaultConfig.temperature must be a non-negative number')
+                      accels = cfg.get('accelerators')
+                      if accels is not None:
+                          if not isinstance(accels, str) or not accels.strip():
+                              errors.append(f'{name}: defaultConfig.accelerators must be a non-empty string')
+                          else:
+                              tokens = [t.strip().lower() for t in accels.split(',') if t.strip()]
+                              bad = [t for t in tokens if t not in VALID_ACCELERATORS]
+                              if not tokens or bad:
+                                  errors.append(f'{name}: defaultConfig.accelerators has invalid entries: {accels!r}')
+                      vis_accel = cfg.get('visionAccelerator')
+                      if vis_accel is not None:
+                          if not isinstance(vis_accel, str) or vis_accel.strip().lower() not in VALID_ACCELERATORS:
+                              errors.append(f'{name}: defaultConfig.visionAccelerator is invalid: {vis_accel!r}')
+
               for field in ['minAppVersion', 'maxAppVersion']:
                   v = model.get(field)
-                  if v:
+                  if v is not None:
                       try:
                           parse_semver(v)
                       except (ValueError, IndexError):

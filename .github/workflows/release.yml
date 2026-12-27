@@ -138,20 +138,23 @@ jobs:
           VERSION="${TAG#v}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-          # Determine channel and Gradle task from tag pattern
+          # Determine channel and Gradle tasks from tag pattern
           if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "channel=stable" >> "$GITHUB_OUTPUT"
             echo "task=assembleStableRelease" >> "$GITHUB_OUTPUT"
+            echo "test_task=testStableDebugUnitTest" >> "$GITHUB_OUTPUT"
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
             echo "flavor=stable" >> "$GITHUB_OUTPUT"
           elif [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
             echo "channel=beta" >> "$GITHUB_OUTPUT"
             echo "task=assembleBetaRelease" >> "$GITHUB_OUTPUT"
+            echo "test_task=testBetaDebugUnitTest" >> "$GITHUB_OUTPUT"
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
             echo "flavor=beta" >> "$GITHUB_OUTPUT"
           elif [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]; then
             echo "channel=dev" >> "$GITHUB_OUTPUT"
             echo "task=assembleDevRelease" >> "$GITHUB_OUTPUT"
+            echo "test_task=testDevDebugUnitTest" >> "$GITHUB_OUTPUT"
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
             echo "flavor=dev" >> "$GITHUB_OUTPUT"
           else
@@ -208,6 +211,16 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 
+      - name: Run unit tests
+        env:
+          TEST_TASK: ${{ steps.tag.outputs.test_task }}
+          APP_VERSION: ${{ steps.tag.outputs.version }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          ./gradlew --no-daemon ":app:$TEST_TASK" \
+            -PAPP_VERSION_NAME="$APP_VERSION" \
+            -PAPP_VERSION_CODE="$VERSION_CODE"
+
       - name: Build signed APK
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/release.keystore
@@ -239,18 +252,20 @@ jobs:
           mkdir -p "$RELEASE_DIR"
 
           shopt -s nullglob
-          for APK in "$OUT_DIR"/*.apk; do
-            BASENAME=$(basename "$APK")
-            DEST="$RELEASE_DIR/OlliteRT-${TAG}-arm64-v8a.apk"
-            cp "$APK" "$DEST"
-            SIZE=$(stat -c%s "$DEST")
-            echo "$(basename "$DEST"): $(numfmt --to=iec-i --suffix=B $SIZE)"
-          done
-
-          if [ -z "$(ls -A "$RELEASE_DIR" 2>/dev/null)" ]; then
+          APKS=("$OUT_DIR"/*.apk)
+          if [ "${#APKS[@]}" -eq 0 ]; then
             echo "::error::No APK files found in $OUT_DIR — build or signing may have failed"
             exit 1
           fi
+          if [ "${#APKS[@]}" -gt 1 ]; then
+            echo "::error::Expected exactly 1 APK in $OUT_DIR, found ${#APKS[@]}: ${APKS[*]}"
+            exit 1
+          fi
+
+          DEST="$RELEASE_DIR/OlliteRT-${TAG}-arm64-v8a.apk"
+          cp "${APKS[0]}" "$DEST"
+          SIZE=$(stat -c%s "$DEST")
+          echo "$(basename "$DEST"): $(numfmt --to=iec-i --suffix=B $SIZE)"
 
           echo "dir=$RELEASE_DIR" >> "$GITHUB_OUTPUT"
 
@@ -369,6 +384,7 @@ jobs:
     if: ${{ github.event.inputs.build_only != 'true' && (github.event_name == 'push' || github.event.inputs.publish == 'true') && !contains(needs.release.outputs.tag, '-beta.') && !contains(needs.release.outputs.tag, '-dev.') }}
     permissions:
       contents: write
+      models: read
     concurrency:
       group: fastlane-changelog
       cancel-in-progress: false
@@ -447,5 +463,7 @@ jobs:
           else
             git commit -m "Add fastlane changelog for $TAG (versionCode $VERSION_CODE)"
             git pull --rebase origin main
+            # Direct push requires branch protection on main to permit github-actions[bot] pushes
+            # (or bypass). If blocked, this job fails without affecting the already-published release.
             git push origin main
           fi

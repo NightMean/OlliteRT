@@ -72,7 +72,7 @@ android {
   }
 
   // Release signing config: reads from keystore.properties (local dev) or
-  // environment variables (CI). Falls back to debug signing if neither is set.
+  // environment variables (CI). Release builds stay unsigned if neither is configured.
   signingConfigs {
     create("release") {
       val keystorePropsFile = rootProject.file("keystore.properties")
@@ -87,20 +87,35 @@ android {
           if (props.getProperty("keyPassword").isNullOrBlank()) "keyPassword" else null,
         )
         if (missing.isNotEmpty()) {
-          logger.warn("WARNING: keystore.properties is missing values: ${missing.joinToString()}. Release builds will use debug signing.")
+          logger.warn("WARNING: keystore.properties is missing values: ${missing.joinToString()}. Release builds will stay unsigned.")
         } else if (!file(ksFile).exists()) {
-          logger.warn("WARNING: Keystore file not found at $ksFile. Release builds will use debug signing.")
+          logger.warn("WARNING: Keystore file not found at $ksFile. Release builds will stay unsigned.")
         } else {
           storeFile = file(ksFile)
           storePassword = props.getProperty("storePassword")
           keyAlias = props.getProperty("keyAlias")
           keyPassword = props.getProperty("keyPassword")
         }
-      } else if (System.getenv("KEYSTORE_FILE") != null) {
-        storeFile = file(System.getenv("KEYSTORE_FILE"))
-        storePassword = System.getenv("STORE_PASSWORD")
-        keyAlias = System.getenv("KEY_ALIAS")
-        keyPassword = System.getenv("KEY_PASSWORD")
+      } else if (!System.getenv("KEYSTORE_FILE").isNullOrBlank()) {
+        val ksPath = System.getenv("KEYSTORE_FILE")
+        val envStorePassword = System.getenv("STORE_PASSWORD")
+        val envKeyAlias = System.getenv("KEY_ALIAS")
+        val envKeyPassword = System.getenv("KEY_PASSWORD")
+        val missing = listOfNotNull(
+          if (envStorePassword.isNullOrBlank()) "STORE_PASSWORD" else null,
+          if (envKeyAlias.isNullOrBlank()) "KEY_ALIAS" else null,
+          if (envKeyPassword.isNullOrBlank()) "KEY_PASSWORD" else null,
+        )
+        if (missing.isNotEmpty()) {
+          logger.warn("WARNING: Release signing environment variables missing: ${missing.joinToString()}. Release builds will stay unsigned.")
+        } else if (!file(ksPath).exists()) {
+          logger.warn("WARNING: Keystore file not found at $ksPath. Release builds will stay unsigned.")
+        } else {
+          storeFile = file(ksPath)
+          storePassword = envStorePassword
+          keyAlias = envKeyAlias
+          keyPassword = envKeyPassword
+        }
       }
     }
   }
@@ -171,7 +186,7 @@ android {
       if (releaseKeystore != null) {
         signingConfig = releaseKeystore
       } else {
-        logger.warn("WARNING: Release keystore not configured — release builds will fail. Create keystore.properties to fix.")
+        logger.warn("WARNING: Release keystore not configured — release builds will stay unsigned. Create keystore.properties or set signing env vars to sign.")
       }
     }
   }
@@ -197,16 +212,20 @@ android {
       // instead of reusing an earlier result.
       it.inputs.dir(rootProject.file("fastlane/metadata")).withPathSensitivity(PathSensitivity.RELATIVE)
       it.inputs.dir(file("schemas")).withPathSensitivity(PathSensitivity.RELATIVE)
+      it.inputs.file(rootProject.file("../../model_allowlists/v1/model_allowlist.json")).withPathSensitivity(PathSensitivity.RELATIVE)
     }
   }
 }
+
+val disableAbiSplits = project.hasProperty("DISABLE_ABI_SPLITS")
 
 androidComponents {
   onVariants { variant ->
     val flavor = variant.flavorName ?: "stable"
     val buildTypeName = variant.buildType ?: "debug"
+    val abiLabel = if (disableAbiSplits) "universal" else "arm64-v8a"
     variant.outputs.forEach { output ->
-      output.outputFileName.set("OlliteRT-${flavor}-${gitHash}-arm64-v8a-${buildTypeName}.apk")
+      output.outputFileName.set("OlliteRT-${flavor}-${gitHash}-${abiLabel}-${buildTypeName}.apk")
     }
   }
 }

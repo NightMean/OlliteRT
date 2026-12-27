@@ -61,12 +61,12 @@ class BuildConfigFlavorTest {
   fun versionNameIncludesChannelSuffix() {
     when (BuildConfig.CHANNEL) {
       "dev" -> assertTrue(
-        "Dev versionName should contain -dev suffix",
-        BuildConfig.VERSION_NAME.endsWith("-dev"),
+        "Dev versionName ('${BuildConfig.VERSION_NAME}') should have -dev or -dev.N suffix",
+        Regex("-dev(\\.\\d+)?$").containsMatchIn(BuildConfig.VERSION_NAME),
       )
       "beta" -> assertTrue(
-        "Beta versionName should contain -beta suffix",
-        BuildConfig.VERSION_NAME.endsWith("-beta"),
+        "Beta versionName ('${BuildConfig.VERSION_NAME}') should have -beta or -beta.N suffix",
+        Regex("-beta(\\.\\d+)?$").containsMatchIn(BuildConfig.VERSION_NAME),
       )
       "stable" -> assertTrue(
         "Prod versionName should not contain channel suffix",

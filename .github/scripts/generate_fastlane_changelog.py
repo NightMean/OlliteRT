@@ -5,8 +5,7 @@ Reads release notes from stdin, summarizes to <=500 chars via GPT-4o-mini,
 writes plain text to stdout. Falls back to simple strip+truncate if the API
 is unavailable.
 
-Uses GITHUB_TOKEN — available in every Actions workflow, no extra secrets.
-No special permission scope needed (no 'models: read' — that doesn't exist).
+Uses GITHUB_TOKEN — requires the 'models: read' permission on the Actions job.
 """
 import os
 import sys
@@ -15,7 +14,15 @@ import re
 import urllib.request
 import urllib.error
 
-MAX_CHARS = 500
+# Reserve 1 char for the trailing newline added by print() so the written file
+# never exceeds the 500-character Play Store / F-Droid limit.
+MAX_CHARS = 499
+
+# Strip only common HTML tags so model/protocol tokens like <think> or <tool_call> survive.
+HTML_TAG_RE = re.compile(
+    r'</?(?:br|p|div|span|a|b|i|em|strong|code|pre|ul|ol|li|details|summary|img|h[1-6]|table|tr|td|th|hr)\b[^>]*>',
+    flags=re.IGNORECASE,
+)
 
 
 def summarize_with_ai(release_body):
@@ -28,7 +35,7 @@ def summarize_with_ai(release_body):
     prompt = (
         "Summarize the following software release notes into a concise plain-text "
         "changelog for an app store listing. Rules:\n"
-        "- Maximum 500 characters total (HARD LIMIT — count carefully)\n"
+        "- Maximum 499 characters total (HARD LIMIT — count carefully)\n"
         "- Plain text only — no Markdown, no headers, no bold, no links\n"
         "- Use bullet points with a bullet character prefix\n"
         "- Focus on user-facing changes only\n"
@@ -65,8 +72,9 @@ def summarize_with_ai(release_body):
 
 def strip_markdown(text):
     """Remove Markdown formatting, returning plain text."""
-    # Remove HTML tags (e.g. <br>, <details>, <summary>)
-    text = re.sub(r'<[^>]+>', '', text)
+    # Remove common HTML tags (e.g. <br>, <details>, <summary>) while preserving
+    # model/protocol tokens such as <think> and <tool_call>.
+    text = HTML_TAG_RE.sub('', text)
     # Remove code blocks (triple backticks) before inline code
     text = re.sub(r'```[\s\S]*?```', '', text)
     # Remove inline code backticks
@@ -87,9 +95,10 @@ def strip_markdown(text):
     text = re.sub(r'\*{3}([^*]+)\*{3}', r'\1', text)
     text = re.sub(r'\*{2}([^*]+)\*{2}', r'\1', text)
     text = re.sub(r'\*([^*]+)\*', r'\1', text)
-    # Remove underscore bold/italic
-    text = re.sub(r'__([^_]+)__', r'\1', text)
-    text = re.sub(r'_([^_]+)_', r'\1', text)
+    # Remove underscore bold/italic only at word boundaries so snake_case
+    # identifiers (e.g. max_tokens, stream_options) are preserved.
+    text = re.sub(r'(?<!\w)__([^_\n]+)__(?!\w)', r'\1', text)
+    text = re.sub(r'(?<!\w)_([^_\n]+)_(?!\w)', r'\1', text)
     # Remove strikethrough
     text = re.sub(r'~~([^~]+)~~', r'\1', text)
     # Remove images: ![alt](url) -> alt (before links, since ![...] contains [...])
