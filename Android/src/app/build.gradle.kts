@@ -270,6 +270,7 @@ dependencies {
   implementation(libs.ktor.server.status.pages)
   implementation(libs.litertlm)
   implementation(libs.litert.npu.runtime.google.tensor)
+  implementation(libs.litert.npu.runtime.mediatek)
   implementation(libs.markdown.renderer.m3)
   implementation(libs.androidx.splashscreen)
   implementation(libs.protobuf.javalite)

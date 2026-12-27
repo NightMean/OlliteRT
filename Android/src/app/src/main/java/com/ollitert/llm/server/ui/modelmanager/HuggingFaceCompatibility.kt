@@ -15,6 +15,7 @@
  */
 package com.ollitert.llm.server.ui.modelmanager
 
+import com.ollitert.llm.server.common.hasMediaTekNpu
 import com.ollitert.llm.server.common.hexagonNpuOf
 import java.util.Locale
 
@@ -31,8 +32,8 @@ internal fun mayWorkOnDevice(path: String, size: Long?, totalMemory: Long?, devi
   tokens.firstNotNullOfOrNull(::hexagonNpuOf)?.let { fileNpu ->
     return deviceTokens.any { hexagonNpuOf(it)?.canRunFilesFor(fileNpu) == true }
   }
-  // OlliteRT can only use the NPU of Google Tensor and newer Qualcomm chips, so a file named after
-  // another chip does not run even on a phone that has that chip.
+  tokens.firstOrNull(::hasMediaTekNpu)?.let { return it in deviceTokens }
+  // OlliteRT cannot use the NPU of other chips, so a file named after one does not run even there.
   if (tokens.any { it in OTHER_HARDWARE || OTHER_CHIP.matches(it) }) return false
   if (tokens.none { it in TENSOR_NAMES }) return true
   val fileGeneration = tensorGeneration(tokens)
@@ -50,7 +51,7 @@ internal fun unnamedNpuCodeMayRunOn(path: String, device: String): Boolean {
   val fileGeneration = path.substringAfterLast('/').lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+"))
     .firstOrNull(TENSOR_GENERATION::matches)
   if (fileGeneration != null) return fileGeneration == tensorGeneration(deviceTokens)
-  return deviceTokens.any { it in TENSOR_NAMES || hexagonNpuOf(it) != null }
+  return deviceTokens.any { it in TENSOR_NAMES || hexagonNpuOf(it) != null || hasMediaTekNpu(it) }
 }
 
 /** True when the filename says that the file holds compiled NPU code. */

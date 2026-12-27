@@ -81,7 +81,8 @@ class RepositoryFileChecksTest {
     assertEquals(UnsupportedReason.OtherHardware, reason("model_aot_G5.litertlm", "QTI sm8650 pineapple qcom"))
     // Without a clue, only a phone with an NPU that OlliteRT supports can run it.
     assertNull(reason("model_aot.litertlm", "QTI sm8650 pineapple qcom"))
-    assertEquals(UnsupportedReason.OtherHardware, reason("model_aot.litertlm", "Mediatek mt6991"))
+    assertNull(reason("model_aot.litertlm", "Mediatek mt6991"))
+    assertEquals(UnsupportedReason.OtherHardware, reason("model_aot.litertlm", "Samsung s5e9965"))
   }
 
   @Test fun fileIsNotListedBeforeItsCheckIsDone() {

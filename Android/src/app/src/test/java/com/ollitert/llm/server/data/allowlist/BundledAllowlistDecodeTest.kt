@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.data.allowlist
 
 import com.ollitert.llm.server.common.SemVer
+import com.ollitert.llm.server.common.hasMediaTekNpu
 import com.ollitert.llm.server.common.hexagonNpuOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,7 +109,8 @@ class BundledAllowlistDecodeTest {
         // Phones look up their own chip name, so a key such as "tensor_g5" would hide the file.
         assertTrue(
           "SoC key '$socKey' of ${model.name} must be the name of a supported chip in lowercase",
-          socKey == socKey.lowercase() && (Regex("tensor g\\d").matches(socKey) || hexagonNpuOf(socKey) != null),
+          socKey == socKey.lowercase() &&
+            (Regex("tensor g\\d").matches(socKey) || hexagonNpuOf(socKey) != null || hasMediaTekNpu(socKey)),
         )
         socFile.modelFile?.let { fileName ->
           assertTrue(

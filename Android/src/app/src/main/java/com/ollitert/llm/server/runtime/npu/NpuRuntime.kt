@@ -19,6 +19,7 @@ import android.content.Context
 import android.util.Log
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.SOC
+import com.ollitert.llm.server.common.hasMediaTekNpu
 import com.ollitert.llm.server.common.hexagonNpuOf
 import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.EventCategory
@@ -35,6 +36,7 @@ import java.io.IOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.nio.file.Files
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,13 +54,14 @@ internal val Model.usesNpu: Boolean get() = usesNpu(configValues)
 /**
  * Provides the NPU libraries of this phone.
  *
- * The APK holds the libraries for Google Tensor chips. Qualcomm's libraries have their own licence,
- * so they are downloaded after the user accepts it. They get a folder of their own because LiteRT
- * uses the first dispatch library that it finds in a folder.
+ * The APK holds the libraries for Google Tensor and MediaTek chips. Qualcomm's libraries have their own
+ * licence, so they are downloaded after the user accepts it. Each chip maker gets a folder of its own
+ * because LiteRT uses the first dispatch library that it finds in a folder, in no fixed order.
  */
 internal object NpuRuntime {
   private const val TAG = "OlliteRT.NpuRuntime"
   private const val FOLDER = "npu-libs"
+  private const val BUNDLED_FOLDER = "npu-lib"
   const val LICENSE_ASSET = "qualcomm_npu_license.pdf"
 
   /** Fewer attempts than at a server start, because the user waits and can try again. */
@@ -121,7 +124,7 @@ internal object NpuRuntime {
     retryDelaysMs: List<Long> = STARTUP_RETRY_DELAYS_MS,
     isCancelled: () -> Boolean = { false },
   ): String {
-    val download = download ?: return context.applicationInfo.nativeLibraryDir
+    val download = download ?: return bundledLibraryDir(context)
     if (needsLicense(context)) throw IOException(context.getString(R.string.error_npu_license_needed))
     val store = store(context, retryDelaysMs, isCancelled)
     store.find(download.id, download.files)?.let { return it.path }
@@ -146,6 +149,19 @@ internal object NpuRuntime {
       _downloadedBytes.value = null
     }
     addEvent("NPU libraries installed (LiteRT ${QualcommNpuPackages.LITERT_VERSION}, QNN ${QualcommNpuPackages.QNN_VERSION})")
+    return folder.path
+  }
+
+  /**
+   * Returns a folder that holds only a link to the dispatch library of this phone's chip maker. The
+   * link is made again each time because the folder of the APK's libraries moves with an app update.
+   */
+  internal fun bundledLibraryDir(context: Context, soc: String = SOC): String {
+    val name = if (hasMediaTekNpu(soc)) "libLiteRtDispatch_MediaTek.so" else "libLiteRtDispatch_GoogleTensor.so"
+    val folder = File(context.codeCacheDir, BUNDLED_FOLDER)
+    folder.deleteRecursively()
+    Files.createDirectories(folder.toPath())
+    Files.createSymbolicLink(File(folder, name).toPath(), File(context.applicationInfo.nativeLibraryDir, name).toPath())
     return folder.path
   }
 

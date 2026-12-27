@@ -27,7 +27,7 @@ internal fun supportsRuntimeNotificationPermission(sdkInt: Int = Build.VERSION.S
 /** Platform SoC identifier in lowercase; unknown before Android 12, never guessed from board names. */
 val SOC: String by lazy {
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-    Build.SOC_MODEL.lowercase()
+    withoutMediaTekPackage(Build.SOC_MODEL.lowercase())
   } else {
     Build.UNKNOWN
   }

@@ -15,6 +15,8 @@
  */
 package com.ollitert.llm.server.ui.modelmanager
 
+import com.ollitert.llm.server.common.withoutMediaTekPackage
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,6 +37,14 @@ class HuggingFaceCompatibilityTest {
     assertFalse(mayWorkOnDevice("model_Qualcomm_QCS8275.litertlm", 1, 100, "Google tensor g5"))
     assertFalse(mayWorkOnDevice("model_sm8650_uncompiled.litertlm", 1, 100, "QTI sm8650 pineapple qcom"))
     assertFalse(mayWorkOnDevice("model_sm8450.litertlm", 1, 100, "QTI sm8450 taro qcom"))
+  }
+
+  @Test fun mediaTekChipNamesMustMatchThePhone() {
+    assertTrue(mayWorkOnDevice("model_MediaTek_MT6991.litertlm", 1, 100, "Mediatek mt6991 mt6991 mt6991"))
+    assertFalse(mayWorkOnDevice("model_MediaTek_MT6991.litertlm", 1, 100, "Mediatek mt6993 mt6993 mt6993"))
+    assertFalse(mayWorkOnDevice("model_mt6886.litertlm", 1, 100, "Mediatek mt6886 mt6886 mt6886"))
+    assertEquals("mt6983", withoutMediaTekPackage("mt6983z/tcza"))
+    assertEquals("sm8650", withoutMediaTekPackage("sm8650"))
   }
 
   /** A local import has only this check, so the filename must rule out every other chip. */

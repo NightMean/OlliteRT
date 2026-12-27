@@ -167,7 +167,7 @@ The heart of the app. Runs as an Android foreground service with a persistent no
 | File | Responsibility |
 |:-----|:---------------|
 | `ServerLlmModelHelper.kt` | Bridge to LiteRT LM SDK — model initialization, inference, cleanup, conversation management. Type aliases for inference callbacks |
-| `npu/NpuRuntime.kt` | Provides the NPU libraries of the device. Google Tensor libraries are in the APK. Qualcomm libraries are downloaded after the user accepts their license |
+| `npu/NpuRuntime.kt` | Provides the NPU libraries of the device. The libraries for Google Tensor and MediaTek chips are in the APK. Qualcomm libraries are downloaded after the user accepts their license |
 | `npu/NpuLibraryStore.kt` | Downloads single files out of published packages, checks them, and stores them |
 
 ### Data Layer (`data/`)

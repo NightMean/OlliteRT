@@ -39,19 +39,5 @@ private val HEXAGON_NPUS: Map<String, HexagonNpu> = listOf(
   HexagonNpu(version = 81, memoryMb = 8) to listOf("sm8845", "sm8850"),
 ).flatMap { (npu, chips) -> chips.map { it to npu } }.toMap()
 
-/** Names from product pages and phone settings. Few people know the part number of their chip. */
-private val SNAPDRAGON_NAMES = mapOf(
-  "sm7675" to "Snapdragon 7+ Gen 3",
-  "sm8550" to "Snapdragon 8 Gen 2",
-  "sm8635" to "Snapdragon 8s Gen 3",
-  "sm8650" to "Snapdragon 8 Gen 3",
-  "sm8750" to "Snapdragon 8 Elite",
-  "sm8845" to "Snapdragon 8 Gen 5",
-  "sm8850" to "Snapdragon 8 Elite Gen 5",
-)
-
-/** Returns a name such as "Snapdragon 8 Gen 3" for "SM8650", or null when the chip is not known. */
-internal fun snapdragonNameOf(chip: String): String? = SNAPDRAGON_NAMES[chip.lowercase(Locale.ROOT)]
-
 /** Returns the NPU of a chip such as "SM8650", or null when it is not a supported Qualcomm chip. */
 internal fun hexagonNpuOf(chip: String): HexagonNpu? = HEXAGON_NPUS[chip.lowercase(Locale.ROOT)]

@@ -106,8 +106,12 @@ class ModelFileTargetTest {
     assertTrue(tensorG5.runsOn("tensor g5"))
     assertFalse(tensorG5.runsOn("tensor g6"))
     assertFalse(tensorG5.runsOn("unknown"))
+    assertTrue(ModelFileTarget.Compiled("MediaTek", "MT6991").runsOn("mt6991"))
+    assertFalse(ModelFileTarget.Compiled("MediaTek", "MT6991").runsOn("mt6993"))
+    // LiteRT cannot use the NPU of this chip.
+    assertFalse(ModelFileTarget.Compiled("MediaTek", "MT6886").runsOn("mt6886"))
     // OlliteRT has no NPU runtime for other chip makers, even when the chip is the same.
-    assertFalse(ModelFileTarget.Compiled("MediaTek", "MT6991").runsOn("mt6991"))
+    assertFalse(ModelFileTarget.Compiled("Samsung", "E9965").runsOn("e9965"))
   }
 
   @Test fun qualcommFileRunsOnChipsWithTheSameHexagonVersionAndEnoughMemory() {
@@ -128,6 +132,8 @@ class ModelFileTargetTest {
     assertEquals("Snapdragon 8 Gen 3", chipDisplayName("sm8650"))
     assertEquals("Snapdragon 8 Elite", ModelFileTarget.Compiled("Qualcomm", "SM8750").displayName)
     assertEquals("Qualcomm QCS8275", ModelFileTarget.Compiled("Qualcomm", "QCS8275").displayName)
+    assertEquals("Dimensity 9400", ModelFileTarget.Compiled("MediaTek", "MT6991").displayName)
+    assertEquals("MediaTek MT6886", ModelFileTarget.Compiled("MediaTek", "MT6886").displayName)
     assertEquals("Intel LNL", ModelFileTarget.Compiled("IntelOpenVINO", "LNL").displayName)
     assertEquals("Apple Silicon", ModelFileTarget.Compiled("Apple", "APPLE_SILICON").displayName)
   }

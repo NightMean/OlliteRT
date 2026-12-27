@@ -48,11 +48,12 @@ private fun chipDetails(): String {
   // Android 11 and older do not report the chip, so give the names that can identify it.
   if (SOC == Build.UNKNOWN) return "unknown (board ${Build.BOARD}, hardware ${Build.HARDWARE})"
   val partNumber = SOC.uppercase(Locale.ROOT)
-  return snapdragonNameOf(SOC)?.let { "$partNumber ($it)" } ?: partNumber
+  return chipProductNameOf(SOC)?.let { "$partNumber ($it)" } ?: partNumber
 }
 
 private fun npuDetails(): String = when {
   hexagonNpuOf(SOC) != null -> "Hexagon V${hexagonNpuOf(SOC)?.version}"
   SOC.startsWith("tensor") -> "Google TPU"
+  hasMediaTekNpu(SOC) -> "MediaTek NPU"
   else -> "none that OlliteRT supports"
 }

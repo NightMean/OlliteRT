@@ -82,15 +82,15 @@ When a conversation exceeds the context window, OlliteRT can automatically compa
 
 ## Model Variants
 
-Some models have more than one version, such as **GPU / CPU** and **NPU**. They share one card. Tap **Download** to choose a version. If only one version works on your device, the download starts directly.
+Some models have more than one variant, such as **GPU / CPU** and **NPU**. They share one card. Tap **Download** to choose a variant. If only one variant works on your device, the download starts directly.
 
-- Each downloaded version has its own row with its own settings, and its own model name in the API.
-- The list shows the download size. Tap the info icon next to a version to see what it is and when to choose it.
-- An **NPU** badge on the card means that an NPU version runs on your device. An NPU file works only on the chip that it was made for, or on Snapdragon chips with the same NPU generation. Pixel devices show **TPU** instead, which is Google's name for the NPU.
-- An NPU file sets its own **context size**, which cannot be changed. It can be smaller than the context of the GPU / CPU version of the same model. The app shows the size before you download the file, and **Max Tokens** is locked in the settings of that version.
-- An NPU version does not use **Temperature**, **Top-K**, or **Top-P**, so these settings are disabled. This is a current limitation of LiteRT on Android and might be fixed in the future. See [LiteRT-LM issue 5240](https://github.com/google-ai-edge/LiteRT-LM/issues/5240).
-- On Snapdragon devices, OlliteRT asks you to accept a license from Qualcomm when you download your first NPU version. It downloads the NPU libraries (about 9 MB) when you first use that version. See [Qualcomm NPU Runtime](SDK_COMPATIBILITY.md#qualcomm-npu-runtime).
-- In the list of versions, tap **Show unsupported variants** to see those for other chips.
+- Each downloaded variant has its own row with its own settings, and its own model name in the API.
+- The list shows the download size. Tap the info icon next to a variant to see what it is and when to choose it.
+- An **NPU** badge on the card means that an NPU variant runs on your device. An NPU file works only on the chip that it was made for, or on Snapdragon chips with the same NPU generation. Pixel devices show **TPU** instead, which is Google's name for the NPU.
+- An NPU variant has a fixed **context size**, which can be smaller than the one of the GPU / CPU variant. The app shows it before you download the file.
+- An NPU variant is often faster, but its answers can be less accurate, and some settings are disabled. See [NPU Support](SDK_COMPATIBILITY.md#npu-support).
+- On Snapdragon devices, OlliteRT asks you to accept a license from Qualcomm when you download your first NPU variant. See [Qualcomm Snapdragon](SDK_COMPATIBILITY.md#qualcomm-snapdragon).
+- In the list of variants, tap **Show unsupported variants** to see those for other chips.
 
 ## Favorite Models
 
@@ -106,7 +106,7 @@ Tap the **+** button on the Models screen to explore Hugging Face or ModelScope,
 - A direct file link selects that file. If it is already imported, choose another file manually. When a provider is offline, you can manage saved files. Connect to the provider to import a variant.
 - Check the model card for device compatibility. Select the accelerators and capabilities that the file supports, then tap **Import Model**. The model appears on Models, where you can start its download when ready.
 - OlliteRT reads a small part of each file to find the chip it was made for, and compares the file size with your device's memory. If a file cannot be read, for example because its repository is gated, OlliteRT uses the filename instead. When the filename and size show no problem, the file is marked **Compatibility unknown**. Some NPU files do not name their chip. OlliteRT then uses the filename to decide, and also marks the file **Compatibility unknown**.
-- OlliteRT supports the NPU of Google Tensor chips and of [some Snapdragon chips](SDK_COMPATIBILITY.md#qualcomm-npu-runtime).
+- OlliteRT supports the NPU of Google Tensor chips, and of some Snapdragon and MediaTek chips. See [NPU Support](SDK_COMPATIBILITY.md#npu-support).
 - For an NPU file, OlliteRT also reads its context size and locks **Default max tokens** to it. This also works when you import a file from your device. If the file does not show its size, enter the size from the model card. A file that was made for an NPU cannot run on the GPU or CPU, so these accelerators are disabled.
 - Most GPU / CPU files contain a context size that their author suggests. The file list shows it, and the import form uses it for **Default max tokens**. OlliteRT starts with 4,096 tokens at most to save memory. You can enter a larger value.
 - Tap **Show unsupported variants** to see the files that need other hardware or more memory. You can still import them. These checks do not test whether a file will run.
