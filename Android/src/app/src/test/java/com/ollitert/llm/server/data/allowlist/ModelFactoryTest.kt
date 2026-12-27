@@ -18,6 +18,7 @@ package com.ollitert.llm.server.data.allowlist
 
 import com.ollitert.llm.server.data.model.isThinkingEnabled
 import com.ollitert.llm.server.data.model.maxContextTokens
+import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
 import org.junit.Assert.assertEquals
@@ -87,10 +88,25 @@ class ModelFactoryTest {
     )
   }
 
-  private fun importedLlmConfig(): LlmConfig = LlmConfig.newBuilder()
+  private fun importedLlmConfig(maxTokens: Int = 1_024): LlmConfig = LlmConfig.newBuilder()
     .addCompatibleAccelerators("CPU")
-    .setDefaultMaxTokens(1_024)
+    .setDefaultMaxTokens(maxTokens)
     .build()
+
+  @Test
+  fun modelWithoutAContextLimitKeepsItsMaxTokens() {
+    // The smallest size gives the model no limit to choose from, so its config is a text label.
+    val model = ModelFactory.buildImportedModel(
+      ImportedModel.newBuilder()
+        .setFileName("Tiny.litertlm")
+        .setLlmConfig(importedLlmConfig(maxTokens = MIN_MAX_TOKENS))
+        .build(),
+    )
+    assertEquals(MIN_MAX_TOKENS, model.maxContextTokens)
+
+    ModelFactory.applyInferenceConfig(model, mapOf("max_tokens" to 2_048))
+    assertEquals(2_048, model.maxContextTokens)
+  }
 
   @Test
   fun npuModelKeepsTheSavedThinkingSetting() {

@@ -18,6 +18,7 @@ package com.ollitert.llm.server.common
 
 import android.os.SystemClock
 import com.ollitert.llm.server.data.prefs.ConfigKeys
+import com.ollitert.llm.server.data.prefs.maxTokensInt
 import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -433,7 +434,7 @@ object ServerMetrics {
     val thinkingEnabled = configValues[ConfigKeys.ENABLE_THINKING.id] as? Boolean
     _inferenceSettings.value = FloatingInferenceSettings(
       temperature = (configValues[ConfigKeys.TEMPERATURE.id] as? Number)?.toDouble(),
-      maxTokens = (configValues[ConfigKeys.MAX_TOKENS.id] as? Number)?.toInt(),
+      maxTokens = configValues.maxTokensInt(),
       topK = (configValues[ConfigKeys.TOPK.id] as? Number)?.toInt(),
       topP = (configValues[ConfigKeys.TOPP.id] as? Number)?.toDouble(),
       thinkingEnabled = thinkingEnabled,

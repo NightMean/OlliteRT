@@ -171,7 +171,8 @@ fun InferenceSettingsSheet(
     }
     mapOf(
       "temp" to (range(ConfigKeys.TEMPERATURE) ?: (MIN_TEMPERATURE to MAX_TEMPERATURE)),
-      "maxTokens" to (range(ConfigKeys.MAX_TOKENS) ?: (MIN_MAX_TOKENS.toFloat() to MAX_MAX_TOKENS.toFloat())),
+      // A list can give a model without a context limit a larger default than the app offers.
+      "maxTokens" to (range(ConfigKeys.MAX_TOKENS) ?: (MIN_MAX_TOKENS.toFloat() to maxOf(MAX_MAX_TOKENS, maxTokens).toFloat())),
       "topK" to (range(ConfigKeys.TOPK) ?: (MIN_TOPK.toFloat() to MAX_TOPK.toFloat())),
       "topP" to (range(ConfigKeys.TOPP) ?: (MIN_TOPP to MAX_TOPP)),
     )
