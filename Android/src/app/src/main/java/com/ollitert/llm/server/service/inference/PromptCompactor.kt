@@ -50,9 +50,35 @@ object PromptCompactor {
     /** How many characters the trimming removed from the start. */
     val trimmedChars: Int = 0,
   ) {
-    /** Removes the same amount from [input], the part that goes to the runtime as text. */
-    fun trimmed(input: String): String =
-      if (trimmedChars < input.length) input.drop(trimmedChars).withoutHalfCharacter() else input
+    /**
+     * Trims [input] (the text sent directly to the runtime under schema injection) to fit the
+     * available character budget after subtracting [reservedChars] (system instruction, tool
+     * schemas, and initial conversation messages sent separately to the runtime).
+     */
+    fun trimmed(
+      input: String,
+      maxContext: Int? = null,
+      reservedChars: Int = 0,
+      trimPrompts: Boolean = trimmedChars > 0,
+    ): String {
+      if (input.isEmpty()) return input
+      if (maxContext != null) {
+        if (!trimPrompts) return input
+        val maxTotalChars = promptLimit(maxContext) * 4
+        val availableChars = (maxTotalChars - reservedChars.coerceAtLeast(0)).coerceAtLeast(1)
+        return if (input.length > availableChars) {
+          input.takeLast(availableChars).withoutHalfCharacter()
+        } else {
+          input
+        }
+      }
+      if (trimmedChars <= 0) return input
+      return if (trimmedChars < input.length) {
+        input.drop(trimmedChars).withoutHalfCharacter()
+      } else {
+        input.takeLast(1).withoutHalfCharacter()
+      }
+    }
 
     /**
      * Trimming also removes the marks that show where the first images belong. Without this,
@@ -62,7 +88,11 @@ object PromptCompactor {
     fun remainingImages(images: List<ByteArray>, sentText: String = prompt): List<ByteArray> {
       if (trimmedChars == 0) return images
       val marks = sentText.split(PromptBuilder.IMAGE_PLACEHOLDER).size - 1
-      return if (marks in 1 until images.size) images.takeLast(marks) else images
+      return when {
+        marks == 0 -> emptyList()
+        marks < images.size -> images.takeLast(marks)
+        else -> images
+      }
     }
   }
 
@@ -113,8 +143,8 @@ object PromptCompactor {
       PromptBuilder.buildChatPrompt(messages, chatTemplate, interleaveImagePlaceholders)
     }
 
-    // If no context limit is known, or prompt fits, return as-is
-    if (maxContext == null || estimateTokens(fullPrompt) <= maxContext) {
+    // If no context limit is known, or prompt fits within the generation headroom budget, return as-is.
+    if (maxContext == null || estimateTokens(fullPrompt) <= promptLimit(maxContext)) {
       return CompactionResult(fullPrompt, false, emptyList(), messages)
     }
 
@@ -187,9 +217,29 @@ object PromptCompactor {
       // If strategy 1 ran, currentMessages changed and its prompt is tailPrompt;
       // otherwise nothing changed and the already-built fullPrompt is still exact.
       val currentPrompt = tailPrompt ?: fullPrompt
+      val limitTokens = promptLimit(maxContext)
 
-      if (estimateTokens(currentPrompt) > maxContext) {
-        val trimmed = currentPrompt.takeLast(promptLimit(maxContext) * 4).withoutHalfCharacter()
+      if (estimateTokens(currentPrompt) > limitTokens) {
+        val maxChars = (limitTokens * 4).coerceAtLeast(1)
+        val prefixMsgs = currentMessages.takeWhile { it.role == "system" || it.role == "developer" }
+        val conversationMsgs = currentMessages.drop(prefixMsgs.size)
+        val trimmed = if ((hasTools || prefixMsgs.isNotEmpty()) && conversationMsgs.isNotEmpty()) {
+          // Preserve leading tool definitions and system/developer prompts when they leave
+          // room for conversation content; only trim the conversation tail.
+          val sentinel = "\u0000OLLITERT_SPLIT\u0000"
+          val sentinelFormatted = PromptBuilder.formatMessage("user", sentinel, chatTemplate)
+          val exactPrefix = buildPrompt(prefixMsgs + ChatMessage("user", ChatContent(sentinel)))
+            .removeSuffix(sentinelFormatted)
+          if (exactPrefix.isNotEmpty() && currentPrompt.startsWith(exactPrefix) && exactPrefix.length < maxChars) {
+            val availableForTail = maxChars - exactPrefix.length
+            val tailSection = currentPrompt.substring(exactPrefix.length)
+            exactPrefix + tailSection.takeLast(availableForTail).withoutHalfCharacter()
+          } else {
+            currentPrompt.takeLast(maxChars).withoutHalfCharacter()
+          }
+        } else {
+          currentPrompt.takeLast(maxChars).withoutHalfCharacter()
+        }
         strategies.add("trimmed")
         return CompactionResult(trimmed, true, strategies, currentMessages, currentPrompt.length - trimmed.length)
       }
@@ -214,7 +264,7 @@ object PromptCompactor {
     maxContext: Int?,
     trimPrompts: Boolean,
   ): CompactionResult {
-    if (maxContext == null || !trimPrompts || estimateTokens(prompt) <= maxContext) {
+    if (maxContext == null || !trimPrompts || estimateTokens(prompt) <= promptLimit(maxContext)) {
       return CompactionResult(prompt, false, emptyList())
     }
     val trimmed = prompt.takeLast(promptLimit(maxContext) * 4).withoutHalfCharacter()

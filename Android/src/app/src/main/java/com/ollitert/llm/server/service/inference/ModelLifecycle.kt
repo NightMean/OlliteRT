@@ -39,13 +39,16 @@ import com.ollitert.llm.server.data.allowlist.ModelCatalogMerger
 import com.ollitert.llm.server.data.allowlist.ModelFactory
 import com.ollitert.llm.server.data.repository.ImportedModelRecoveryException
 import com.ollitert.llm.server.data.repository.RequestLogStore
+import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.ServerPrefs
+import com.ollitert.llm.server.data.prefs.configSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.llmSupportImage
 import com.ollitert.llm.server.data.storage.isModelUpdateStagingDirectory
 import com.ollitert.llm.server.data.storage.ModelDownloadLocks
 import com.ollitert.llm.server.data.storage.deleteModelDirectory
 import com.ollitert.llm.server.proto.ImportedModel
+import com.ollitert.llm.server.runtime.LlmModelInstance
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +80,7 @@ class ModelLifecycle(
   private val readImportedModels: () -> List<ImportedModel> = { emptyList() },
 ) {
 
-  private val payloadDecoder = MultimodalPayloadDecoder(context) { defaultModel?.name }
+  private val payloadDecoder = MultimodalPayloadDecoder(context, activeModelName = { defaultModel?.name })
 
   companion object {
     private const val TAG = "OlliteRT.Lifecycle"
@@ -486,6 +489,13 @@ class ModelLifecycle(
         if (!isDestroyed && ownership == modelOwnership) {
           // The user can change settings during the load, which reads them at its start.
           ModelFactory.restoreInferenceConfig(context, model)
+          // Preserve actual loaded speculative decoding state if CPU fallback disabled it.
+          val loadedInstance = model.instance as? LlmModelInstance
+          if (loadedInstance != null && !loadedInstance.speculativeDecodingEnabled &&
+            model.configValues.configSpeculativeDecodingEnabled() == true
+          ) {
+            model.configValues = model.configValues + (ConfigKeys.ENABLE_SPECULATIVE_DECODING.id to false)
+          }
           defaultModel = model
           modelCache[model.name] = model
           keepAliveUnloadedRef.set(null to null)
@@ -810,6 +820,23 @@ class ModelLifecycle(
   /** See [MultimodalPayloadDecoder.replaceUnusableOldMedia]. */
   fun replaceUnusableOldMedia(messages: List<ChatMessage>, hasImages: Boolean, hasAudio: Boolean): List<ChatMessage> =
     payloadDecoder.replaceUnusableOldMedia(messages, hasImages, hasAudio)
+
+  /** See [MultimodalPayloadDecoder.prepareUnusableOldMedia]. */
+  internal fun prepareUnusableOldMedia(
+    messages: List<ChatMessage>,
+    hasImages: Boolean,
+    hasAudio: Boolean,
+  ): PreparedMultimodalMessages =
+    payloadDecoder.prepareUnusableOldMedia(messages, hasImages, hasAudio)
+
+  /** See [MultimodalPayloadDecoder.decodeMediaPayloads]. */
+  internal fun decodeMediaPayloads(
+    messages: List<ChatMessage>,
+    includeImages: Boolean,
+    includeAudio: Boolean,
+    prepared: PreparedMultimodalMessages? = null,
+  ): Pair<List<ByteArray>, List<ByteArray>> =
+    payloadDecoder.decodeMediaPayloads(messages, includeImages, includeAudio, prepared)
 
   /**
    * Decodes base64 audio data strings from `input_audio` content parts into raw byte arrays.

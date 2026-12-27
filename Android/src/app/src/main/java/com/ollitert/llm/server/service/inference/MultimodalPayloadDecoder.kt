@@ -31,6 +31,19 @@ import com.ollitert.llm.server.service.http.ContentPart
 /** An image or audio clip of the request cannot be used. The message is for the client. */
 internal class InvalidMediaException(message: String) : IllegalArgumentException(message)
 
+internal const val MAX_MEDIA_ITEMS_PER_REQUEST = 16
+internal const val MAX_REQUEST_MEDIA_BYTES = MAX_FILE_SIZE_BYTES
+
+/**
+ * Result of validating/sanitizing historical multimodal turns along with the already-decoded
+ * payloads, so valid historical media does not have to be base64-decoded a second time.
+ */
+internal data class PreparedMultimodalMessages(
+  val messages: List<ChatMessage>,
+  val decodedImages: Map<String, ByteArray> = emptyMap(),
+  val decodedAudio: Map<String, ByteArray> = emptyMap(),
+)
+
 /**
  * Decodes multimodal request payloads (base64 image data URIs and audio clips from
  * chat messages) into raw bytes for multimodal inference.
@@ -42,6 +55,9 @@ internal class MultimodalPayloadDecoder(
   private val context: Context,
   /** Resolves the active model name for diagnostic log events at decode time. */
   private val activeModelName: () -> String?,
+  private val maxMediaBytes: Long = MAX_REQUEST_MEDIA_BYTES,
+  private val maxMediaItems: Int = MAX_MEDIA_ITEMS_PER_REQUEST,
+  private val base64Decoder: (String) -> ByteArray = { Base64.decode(it, Base64.DEFAULT) },
 ) {
 
   /**
@@ -51,16 +67,68 @@ internal class MultimodalPayloadDecoder(
    * Expected format: `data:image/jpeg;base64,/9j/4AAQ...`
    */
   @Throws(InvalidMediaException::class)
-  fun decodeImageDataUris(messages: List<ChatMessage>): List<ByteArray> =
-    PromptBuilder.extractImageDataUris(messages).map { uri -> decodeMedia("image") { imageBytes(uri) } }
+  fun decodeImageDataUris(
+    messages: List<ChatMessage>,
+    cachedImages: Map<String, ByteArray> = emptyMap(),
+  ): List<ByteArray> = decodeMediaPayloads(
+    messages = messages,
+    includeImages = true,
+    includeAudio = false,
+    prepared = if (cachedImages.isEmpty()) null else PreparedMultimodalMessages(messages, decodedImages = cachedImages),
+  ).first
 
-  private fun imageBytes(uri: String): ByteArray {
+  /**
+   * Decodes both images and audio for [messages] in a single pass, reusing any valid payloads
+   * already decoded by [prepareUnusableOldMedia] and enforcing shared count and total-byte caps.
+   */
+  @Throws(InvalidMediaException::class)
+  fun decodeMediaPayloads(
+    messages: List<ChatMessage>,
+    includeImages: Boolean,
+    includeAudio: Boolean,
+    prepared: PreparedMultimodalMessages? = null,
+  ): Pair<List<ByteArray>, List<ByteArray>> {
+    val imageUris = if (includeImages) PromptBuilder.extractImageDataUris(messages) else emptyList()
+    val audioData = if (includeAudio) PromptBuilder.extractAudioData(messages) else emptyList()
+    val totalItems = imageUris.size + audioData.size
+    if (totalItems > maxMediaItems) {
+      throw InvalidMediaException(
+        "Too many media attachments ($totalItems). Maximum allowed per request: $maxMediaItems.",
+      )
+    }
+
+    var remainingBytes = maxMediaBytes
+    val images = imageUris.map { uri ->
+      decodeMedia("image") {
+        val bytes = prepared?.decodedImages?.get(uri) ?: imageBytes(uri, remainingBytes)
+        consumeMediaBudget(bytes.size.toLong(), remainingBytes)
+        remainingBytes -= bytes.size.toLong()
+        bytes
+      }
+    }
+    val audioClips = audioData.map { data ->
+      decodeMedia("audio") {
+        val bytes = prepared?.decodedAudio?.get(data) ?: audioBytes(data, remainingBytes)
+        consumeMediaBudget(bytes.size.toLong(), remainingBytes)
+        remainingBytes -= bytes.size.toLong()
+        bytes
+      }
+    }
+    return images to audioClips
+  }
+
+  private fun imageBytes(uri: String, maxAllowedBytes: Long): ByteArray {
     val trimmed = uri.trim()
     // The decoder skips characters that are not base64, so a link would become random bytes.
     if (!trimmed.startsWith("data:", ignoreCase = true) && ':' in trimmed) {
       throw InvalidMediaException("Image links are not supported. Send the image as a base64 data URI (data:image/jpeg;base64,...)")
     }
-    return Base64.decode(toStandardBase64(trimmed.substringAfter(',')), Base64.DEFAULT).also(::requireData)
+    val payload = trimmed.substringAfter(',')
+    checkEncodedSizeEstimate(payload, maxAllowedBytes)
+    return base64Decoder(toStandardBase64(payload)).also { bytes ->
+      requireData(bytes)
+      consumeMediaBudget(bytes.size.toLong(), maxAllowedBytes)
+    }
   }
 
   /**
@@ -68,12 +136,58 @@ internal class MultimodalPayloadDecoder(
    * then ensures each clip is mono PCM (required by the LiteRT audio API).
    */
   @Throws(InvalidMediaException::class)
-  fun decodeAudioData(dataStrings: List<String>): List<ByteArray> =
-    dataStrings.map { data -> decodeMedia("audio") { audioBytes(data) } }
+  fun decodeAudioData(
+    dataStrings: List<String>,
+    cachedAudio: Map<String, ByteArray> = emptyMap(),
+  ): List<ByteArray> {
+    if (dataStrings.size > maxMediaItems) {
+      throw InvalidMediaException(
+        "Too many media attachments (${dataStrings.size}). Maximum allowed per request: $maxMediaItems.",
+      )
+    }
+    var remainingBytes = maxMediaBytes
+    return dataStrings.map { data ->
+      decodeMedia("audio") {
+        val bytes = cachedAudio[data] ?: audioBytes(data, remainingBytes)
+        consumeMediaBudget(bytes.size.toLong(), remainingBytes)
+        remainingBytes -= bytes.size.toLong()
+        bytes
+      }
+    }
+  }
 
-  private fun audioBytes(data: String): ByteArray {
-    val bytes = Base64.decode(toStandardBase64(data), Base64.DEFAULT)
-    return AudioPreprocessor.ensureMono(bytes, AudioPreprocessor.detectFormat(bytes)).also(::requireData)
+  private fun audioBytes(data: String, maxAllowedBytes: Long): ByteArray {
+    checkEncodedSizeEstimate(data, maxAllowedBytes)
+    val bytes = base64Decoder(toStandardBase64(data))
+    consumeMediaBudget(bytes.size.toLong(), maxAllowedBytes)
+    return AudioPreprocessor.ensureMono(bytes, AudioPreprocessor.detectFormat(bytes)).also { mono ->
+      requireData(mono)
+      consumeMediaBudget(mono.size.toLong(), maxAllowedBytes)
+    }
+  }
+
+  /** Rejects oversized base64 payloads before allocating the decoded ByteArray. */
+  private fun checkEncodedSizeEstimate(base64: String, maxAllowedBytes: Long) {
+    // Count only significant base64 symbols (ignoring MIME whitespace and '=' padding)
+    // so wrapped base64 near the limit is never falsely rejected while giant payloads fail fast.
+    var significant = 0L
+    for (ch in base64) {
+      if (!ch.isWhitespace() && ch != '=') significant++
+    }
+    val estimatedBytes = (significant * 3L) / 4L
+    if (estimatedBytes > maxAllowedBytes) {
+      throw InvalidMediaException(
+        "Media payload exceeds ${maxMediaBytes / 1_000_000}MB per-request limit.",
+      )
+    }
+  }
+
+  private fun consumeMediaBudget(sizeBytes: Long, remainingBytes: Long) {
+    if (sizeBytes > remainingBytes) {
+      throw InvalidMediaException(
+        "Total media payload exceeds ${maxMediaBytes / 1_000_000}MB per-request limit.",
+      )
+    }
   }
 
   private fun toStandardBase64(data: String): String =
@@ -82,17 +196,39 @@ internal class MultimodalPayloadDecoder(
   private fun requireData(bytes: ByteArray) = require(bytes.isNotEmpty()) { "no data" }
 
   /**
-   * Replaces unusable images and audio of earlier turns with a note. Clients send the complete
-   * history with each request, so an error for old media would end the conversation.
+   * Replaces unusable images and audio of earlier turns with a note, caching valid decoded
+   * payloads so subsequent decoding in the same request avoids base64-decoding them again.
    */
-  fun replaceUnusableOldMedia(messages: List<ChatMessage>, hasImages: Boolean, hasAudio: Boolean): List<ChatMessage> {
+  fun prepareUnusableOldMedia(
+    messages: List<ChatMessage>,
+    hasImages: Boolean,
+    hasAudio: Boolean,
+  ): PreparedMultimodalMessages {
     val lastAnswer = messages.indexOfLast { it.role == "assistant" }
-    return messages.mapIndexed { index, message ->
+    val decodedImages = mutableMapOf<String, ByteArray>()
+    val decodedAudio = mutableMapOf<String, ByteArray>()
+    var cachedBytes = 0L
+
+    val sanitized = messages.mapIndexed { index, message ->
       if (index > lastAnswer) return@mapIndexed message
       val parts = message.content.parts.map { part ->
         val isUsable = try {
-          if (hasImages && part.type == "image_url") imageBytes(part.image_url?.url.orEmpty())
-          if (hasAudio && part.type == "input_audio") audioBytes(part.input_audio?.data.orEmpty())
+          if (hasImages && part.type == "image_url") {
+            val uri = part.image_url?.url.orEmpty()
+            val bytes = decodedImages[uri] ?: imageBytes(uri, maxMediaBytes)
+            if (uri !in decodedImages && cachedBytes + bytes.size <= maxMediaBytes) {
+              decodedImages[uri] = bytes
+              cachedBytes += bytes.size
+            }
+          }
+          if (hasAudio && part.type == "input_audio") {
+            val data = part.input_audio?.data.orEmpty()
+            val bytes = decodedAudio[data] ?: audioBytes(data, maxMediaBytes)
+            if (data !in decodedAudio && cachedBytes + bytes.size <= maxMediaBytes) {
+              decodedAudio[data] = bytes
+              cachedBytes += bytes.size
+            }
+          }
           true
         } catch (e: IllegalArgumentException) {
           Log.w(TAG, "Unusable ${part.type} in an earlier message", e)
@@ -104,7 +240,15 @@ internal class MultimodalPayloadDecoder(
       val text = parts.filter { it.type == "text" }.mapNotNull { it.text }.joinToString(" ")
       message.copy(content = ChatContent(text = text, parts = parts))
     }
+    return PreparedMultimodalMessages(sanitized, decodedImages, decodedAudio)
   }
+
+  /**
+   * Replaces unusable images and audio of earlier turns with a note. Clients send the complete
+   * history with each request, so an error for old media would end the conversation.
+   */
+  fun replaceUnusableOldMedia(messages: List<ChatMessage>, hasImages: Boolean, hasAudio: Boolean): List<ChatMessage> =
+    prepareUnusableOldMedia(messages, hasImages, hasAudio).messages
 
   /** Without an error, the model would answer as if the client had not sent the [kind]. */
   private fun decodeMedia(kind: String, decode: () -> ByteArray): ByteArray = try {

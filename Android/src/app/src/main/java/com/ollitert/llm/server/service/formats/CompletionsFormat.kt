@@ -35,7 +35,7 @@ internal class CompletionsFormat(
   override val sourceTag = "executeStreaming_completions"
   override val bufferAllTokens = false
 
-  override suspend fun emitHeader(writer: SseWriter) {
+  override suspend fun emitHeader(writer: SseWriter, promptTokens: Int) {
   }
   override suspend fun emitThinkingDelta(writer: SseWriter, text: String) {
     writer.emit(ResponseRenderer.buildCompletionStreamChunk(cmplId, modelName, now, text))

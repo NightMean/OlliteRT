@@ -71,9 +71,43 @@ class UnsupportedParamValidationTest {
   }
 
   @Test
+  fun `best_of equal to 0 returns error`() {
+    val error = validateBestOfParam(0)!!
+    assertEquals("best_of", error.first)
+    assertTrue(error.second.contains("must be >= 1"))
+  }
+
+  @Test
+  fun `best_of negative returns error`() {
+    val error = validateBestOfParam(-2)!!
+    assertEquals("best_of", error.first)
+    assertTrue(error.second.contains("must be >= 1"))
+  }
+
+  @Test
   fun `best_of greater than 1 returns error`() {
     val error = validateBestOfParam(2)!!
     assertEquals("best_of", error.first)
     assertTrue(error.second.contains("best_of"))
+  }
+
+  // ── max_tokens / max_completion_tokens / max_output_tokens ─────────────
+
+  @Test
+  fun `max tokens null or positive is valid`() {
+    assertNull(validateMaxTokensParam("max_tokens", null))
+    assertNull(validateMaxTokensParam("max_tokens", 1))
+    assertNull(validateMaxTokensParam("max_output_tokens", 256))
+  }
+
+  @Test
+  fun `max tokens zero or negative returns error`() {
+    for (param in listOf("max_tokens", "max_completion_tokens", "max_output_tokens")) {
+      for (bad in listOf(0, -1, -100)) {
+        val error = validateMaxTokensParam(param, bad)!!
+        assertEquals(param, error.first)
+        assertTrue(error.second.contains("must be >= 1"))
+      }
+    }
   }
 }

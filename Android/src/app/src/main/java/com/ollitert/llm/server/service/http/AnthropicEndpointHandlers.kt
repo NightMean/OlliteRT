@@ -42,7 +42,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class AnthropicEndpointHandlers(
   private val json: Json,
   private val endpointHandlers: EndpointHandlers,
-  private val nextRequestId: () -> String,
+  @Suppress("unused") private val nextRequestId: () -> String,
 ) {
 
   /** Non-streaming `POST /v1/messages` handler. Streaming branch added in P6+. */
@@ -69,7 +69,6 @@ class AnthropicEndpointHandlers(
     }
     ServerMetrics.incrementMessagesRequests()
 
-    val requestId = nextRequestId()
     val execution = endpointHandlers.runChatCompletion(
       req = convertedReq,
       logId = logId,
@@ -93,7 +92,7 @@ class AnthropicEndpointHandlers(
           json,
           response,
           anthropicReq.model ?: "local",
-          requestId,
+          execution.requestId.ifBlank { null },
           execution.matchedStopSequence,
         )
         captureResponse(reshaped.body)
@@ -107,13 +106,16 @@ class AnthropicEndpointHandlers(
 
   /**
    * Map the Anthropic `thinking` config to the per-request override threaded into
-   * the inference runner. `{type:"enabled"}` forces thinking on, `{type:"disabled"}`
-   * forces it off, missing or any other type leaves the model's persisted setting
-   * in charge.
+   * the inference runner. `{type:"disabled"}` forces thinking off; `{type:"enabled"}`
+   * or any non-disabled config with a positive `budget_tokens` forces thinking on
+   * (consistent with [resolveThinkingBudget]); `{type:"adaptive"}` without a budget
+   * or an absent config leaves the model's persisted setting in charge.
    */
-  private fun resolveThinkingOverride(config: AnthropicThinkingConfig?): Boolean? = when (config?.type) {
-    "enabled" -> true
-    "disabled" -> false
+  internal fun resolveThinkingOverride(config: AnthropicThinkingConfig?): Boolean? = when {
+    config == null -> null
+    config.type == "disabled" -> false
+    config.type == "enabled" -> true
+    config.budget_tokens != null && config.budget_tokens > 0 -> true
     else -> null
   }
 
@@ -121,7 +123,7 @@ class AnthropicEndpointHandlers(
    * Extract the reasoning token budget for the native thinking channel. A budget
    * implies enabled thinking for this turn; null keeps model-default behavior.
    */
-  private fun resolveThinkingBudget(config: AnthropicThinkingConfig?): Int? {
+  internal fun resolveThinkingBudget(config: AnthropicThinkingConfig?): Int? {
     if (config == null || config.type == "disabled") return null
     return config.budget_tokens?.takeIf { it > 0 }
   }
@@ -159,16 +161,35 @@ class AnthropicEndpointHandlers(
 
     val tools = converted.tools.orEmpty()
     val toolChoiceStr = PromptBuilder.resolveToolChoice(converted.tool_choice)
+    val imageCount = converted.messages.sumOf { msg ->
+      msg.content.parts.count { it.type == "image_url" }
+    }
     val prompt = if (tools.isNotEmpty() && toolChoiceStr != "none") {
-      PromptBuilder.buildToolAwarePrompt(converted.messages, tools, toolChoiceStr, chatTemplate = null)
+      PromptBuilder.buildToolAwarePrompt(
+        converted.messages,
+        tools,
+        toolChoiceStr,
+        chatTemplate = null,
+        interleaveImagePlaceholders = true,
+      )
     } else {
-      PromptBuilder.buildChatPrompt(converted.messages, chatTemplate = null)
+      PromptBuilder.buildChatPrompt(
+        converted.messages,
+        chatTemplate = null,
+        interleaveImagePlaceholders = true,
+      )
     }
 
-    val tokens = estimateTokens(prompt)
+    val textTokens = estimateTokens(prompt.replace(PromptBuilder.IMAGE_PLACEHOLDER, ""))
+    // Vision encoders (e.g. SigLIP/Gemma) expand each image to roughly 256 tokens.
+    val tokens = textTokens + imageCount * ESTIMATED_TOKENS_PER_IMAGE
     val responseJson = """{"input_tokens":$tokens}"""
     captureResponse(responseJson)
     return httpOkJson(responseJson)
+  }
+
+  companion object {
+    private const val ESTIMATED_TOKENS_PER_IMAGE = 256
   }
 }
 
@@ -183,7 +204,7 @@ internal fun reshapeAnthropicJsonResponse(
   json: Json,
   response: HttpResponse.Json,
   requestedModelId: String,
-  requestId: String,
+  requestId: String?,
   matchedStopSequence: String?,
 ): HttpResponse.Json {
   if (response.statusCode == 200) {

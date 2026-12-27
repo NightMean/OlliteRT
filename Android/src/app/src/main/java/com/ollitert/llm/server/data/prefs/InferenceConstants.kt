@@ -22,7 +22,7 @@ import com.ollitert.llm.server.data.model.Accelerator
 const val MIN_MAX_TOKENS = 100
 const val MAX_MAX_TOKENS = 32768
 const val DEFAULT_MAX_TOKEN = 1024
-const val MIN_TOPK = 5
+const val MIN_TOPK = 1
 const val MAX_TOPK = 100
 const val DEFAULT_TOPK = 64
 const val MIN_TOPP = 0.0f

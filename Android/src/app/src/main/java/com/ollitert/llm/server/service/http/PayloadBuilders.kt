@@ -385,9 +385,16 @@ object PayloadBuilders {
     usage = Usage(0, 0),
   )
 
-  fun chatResponseWithText(modelName: String, text: String, promptLen: Int = 0, finishReason: String = FinishReason.STOP, timings: InferenceTimings? = null): ChatResponse {
+  fun chatResponseWithText(
+    modelName: String,
+    text: String,
+    promptLen: Int = 0,
+    finishReason: String = FinishReason.STOP,
+    timings: InferenceTimings? = null,
+    completionTokensOverride: Int? = null,
+  ): ChatResponse {
     val promptTokens = estimateTokensByLength(promptLen)
-    val completionTokens = estimateTokens(text)
+    val completionTokens = completionTokensOverride ?: estimateTokens(text)
     return ChatResponse(
       id = BridgeUtils.generateChatCompletionId(), created = BridgeUtils.epochSeconds(), model = modelName,
       choices = listOf(ChatChoice(0, ChatMessage("assistant", ChatContent(text)), finish_reason = finishReason)),

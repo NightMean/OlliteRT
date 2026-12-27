@@ -28,6 +28,7 @@ import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -209,6 +210,8 @@ class AudioTranscriptionHandlerTest {
       logId = any(),
       configSnapshot = any(),
       prefs = any(),
+      suppressPerModelSystem = any(),
+      enableThinkingOverride = any(),
       maxOutputToken = any(),
     ) } returns LlmRunResult("Hello world", null)
 
@@ -222,6 +225,60 @@ class AudioTranscriptionHandlerTest {
     assertEquals(200, result.statusCode)
     val json = (result as HttpResponse.Json).body
     assertTrue(json.contains("Hello world"))
+    coVerify(exactly = 1) {
+      inferenceRunner.runLlm(
+        model = any(),
+        prompt = any(),
+        requestId = any(),
+        endpoint = "/v1/audio/transcriptions",
+        timeoutSeconds = any(),
+        images = any(),
+        audioClips = any(),
+        eagerVisionInit = any(),
+        logId = any(),
+        configSnapshot = any(),
+        prefs = any(),
+        suppressPerModelSystem = true,
+        enableThinkingOverride = false,
+        maxOutputToken = null,
+      )
+    }
+  }
+
+  @Test
+  fun verboseJsonReportsActualWavDurationInsteadOfInferenceTime() = runBlocking {
+    // 16000 Hz, 1 channel, 16-bit PCM: 32000 bytes = 1.0s audio duration.
+    val oneSecondWav = buildMinimalWav(sampleCount = 16000)
+    // Make inference wall-clock appear to take 9.5 seconds to prove duration comes from WAV header.
+    every { SystemClock.elapsedRealtime() } returnsMany listOf(1000L, 1000L, 1000L, 1000L, 10500L, 10500L)
+    coEvery { inferenceRunner.runLlm(
+      model = any(),
+      prompt = any(),
+      requestId = any(),
+      endpoint = any(),
+      timeoutSeconds = any(),
+      images = any(),
+      audioClips = any(),
+      eagerVisionInit = any(),
+      logId = any(),
+      configSnapshot = any(),
+      prefs = any(),
+      suppressPerModelSystem = any(),
+      enableThinkingOverride = any(),
+      maxOutputToken = any(),
+    ) } returns LlmRunResult("One second of speech", null)
+
+    val result = handler.handle(
+      fileBytes = oneSecondWav,
+      fields = mapOf("response_format" to "verbose_json", "language" to "en"),
+      contentLength = oneSecondWav.size.toLong(),
+      model = audioModel(),
+      prefs = RequestPrefsSnapshot(),
+    )
+    assertEquals(200, result.statusCode)
+    val body = (result as HttpResponse.Json).body
+    assertTrue("Expected WAV duration 1.0 in verbose_json, got: $body", body.contains(""""duration":1.0"""))
+    assertFalse("Must not report 9.5s inference wall time as audio duration", body.contains("9.5"))
   }
 
   // ── Successful transcription strips thinking tags ─────────────────────────
@@ -241,6 +298,8 @@ class AudioTranscriptionHandlerTest {
       logId = any(),
       configSnapshot = any(),
       prefs = any(),
+      suppressPerModelSystem = any(),
+      enableThinkingOverride = any(),
       maxOutputToken = any(),
     ) } returns LlmRunResult("<think>internal reasoning</think>Actual output", null)
 
@@ -274,6 +333,8 @@ class AudioTranscriptionHandlerTest {
       logId = any(),
       configSnapshot = any(),
       prefs = any(),
+      suppressPerModelSystem = any(),
+      enableThinkingOverride = any(),
       maxOutputToken = any(),
     ) } returns LlmRunResult("Plain text output", null)
 
@@ -311,6 +372,8 @@ class AudioTranscriptionHandlerTest {
       logId = any(),
       configSnapshot = any(),
       prefs = any(),
+      suppressPerModelSystem = any(),
+      enableThinkingOverride = any(),
       maxOutputToken = any(),
     ) } returns LlmRunResult(null, "timeout")
 
@@ -335,8 +398,8 @@ class AudioTranscriptionHandlerTest {
     )
   }
 
-  private fun buildMinimalWav(): ByteArray {
-    val dataSize = 2
+  private fun buildMinimalWav(sampleCount: Int = 1): ByteArray {
+    val dataSize = sampleCount * 2
     val fileSize = 36 + dataSize
     val buffer = java.nio.ByteBuffer.allocate(44 + dataSize)
       .order(java.nio.ByteOrder.LITTLE_ENDIAN)
@@ -353,7 +416,7 @@ class AudioTranscriptionHandlerTest {
     buffer.putShort(16) // bits per sample
     buffer.put("data".toByteArray())
     buffer.putInt(dataSize)
-    buffer.putShort(0)
+    repeat(sampleCount) { buffer.putShort(0) }
     return buffer.array()
   }
 }

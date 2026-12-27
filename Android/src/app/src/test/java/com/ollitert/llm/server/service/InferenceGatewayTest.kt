@@ -197,6 +197,7 @@ class InferenceGatewayTest {
 
   @Test
   fun emptyPartialDoesNotCountAsTtfb() = runBlocking {
+    var now = 100L
     val result = InferenceGateway.execute(
       prompt = "x",
       timeoutSeconds = 5,
@@ -204,15 +205,86 @@ class InferenceGatewayTest {
       inferenceLock = lock,
       resetConversation = {},
       runInference = { _, onPartial, _ ->
+        now = 120L
         onPartial("", false, null)
+        now = 250L
         onPartial("tok", false, null)
+        now = 300L
         onPartial("", true, null)
       },
       cancelInference = {},
-      elapsedMs = { tick() },
+      elapsedMs = { now },
     )
     assertEquals("tok", result.output)
-    assertTrue(result.ttfbMs > 0)
+    // TTFB must be measured at the first non-empty token (250 - 100 = 150), not the empty partial (120 - 100 = 20).
+    assertEquals(150L, result.ttfbMs)
+    assertEquals(200L, result.totalMs)
+  }
+
+  @Test
+  fun thinkingTokenSetsBlockingTtfbBeforeTextArrives() = runBlocking {
+    var now = 1000L
+    val result = InferenceGateway.execute(
+      prompt = "think",
+      timeoutSeconds = 5,
+      executor = directExecutor,
+      inferenceLock = lock,
+      resetConversation = {},
+      runInference = { _, onPartial, _ ->
+        now = 1040L
+        onPartial("", false, "reasoning")
+        now = 1200L
+        onPartial("answer", false, null)
+        now = 1250L
+        onPartial("", true, null)
+      },
+      cancelInference = {},
+      elapsedMs = { now },
+    )
+    assertEquals("answer", result.output)
+    assertEquals("reasoning", result.thinking)
+    assertEquals(40L, result.ttfbMs)
+    assertEquals(250L, result.totalMs)
+    assertEquals(2, result.generatedChunks)
+  }
+
+  @Test
+  fun blockingCancellationPreservesPartialOutputAndIgnoresLateCallbacks() = runBlocking {
+    val threadPool = Executors.newSingleThreadExecutor()
+    val controlRef = AtomicReference<InferenceGateway.InferenceControl>()
+    val firstTokenSent = CountDownLatch(1)
+    val cancelDone = CountDownLatch(1)
+    try {
+      val deferred = async(Dispatchers.Default) {
+        InferenceGateway.execute(
+          prompt = "partial",
+          timeoutSeconds = 30,
+          executor = threadPool,
+          inferenceLock = lock,
+          resetConversation = {},
+          runInference = { _, onPartial, _ ->
+            onPartial("", false, "plan ")
+            onPartial("half", false, null)
+            firstTokenSent.countDown()
+            // Simulate a late callback arriving after cancellation has been requested.
+            cancelDone.await(5, TimeUnit.SECONDS)
+            onPartial("LATE", false, "LATE_THOUGHT")
+          },
+          cancelInference = { cancelDone.countDown() },
+          elapsedMs = { tick() },
+          onExecutionReady = { controlRef.set(it) },
+        )
+      }
+      assertTrue(firstTokenSent.await(5, TimeUnit.SECONDS))
+      assertTrue(controlRef.get().cancel(InferenceGateway.CancellationReason.EXTERNAL))
+      val result = withTimeout(5_000) { deferred.await() }
+      assertNull("output must be null on cancellation", result.output)
+      assertEquals("cancelled", result.error)
+      assertEquals("<think>plan </think>half", result.partialOutput)
+    } finally {
+      cancelDone.countDown()
+      threadPool.shutdownNow()
+    }
   }
 
   @Test
@@ -618,23 +690,18 @@ class InferenceGatewayTest {
 
   @Test
   fun concurrentErrorAndTimeoutFirstErrorWins() = runBlocking {
-    val threadPool = Executors.newSingleThreadExecutor()
-    try {
-      val result = InferenceGateway.execute(
-        prompt = "race",
-        timeoutSeconds = 0,
-        executor = threadPool,
-        inferenceLock = lock,
-        resetConversation = {},
-        runInference = { _, _, onError -> onError("inference_failed") },
-        cancelInference = {},
-        elapsedMs = { tick() },
-      )
-      // The time limit is over when the wait starts, but the error came first.
-      assertEquals("inference_failed", result.error)
-    } finally {
-      threadPool.shutdownNow()
-    }
+    val result = InferenceGateway.execute(
+      prompt = "race",
+      timeoutSeconds = 0,
+      executor = directExecutor,
+      inferenceLock = lock,
+      resetConversation = {},
+      runInference = { _, _, onError -> onError("inference_failed") },
+      cancelInference = {},
+      elapsedMs = { tick() },
+    )
+    // The time limit is already expired when the wait starts, but the synchronous error settled first.
+    assertEquals("inference_failed", result.error)
   }
 
   @Test

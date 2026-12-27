@@ -258,5 +258,45 @@ class PromptCompactorTest {
     val trimmed = PromptCompactor.CompactionResult("text $mark question", true, listOf("trimmed"), trimmedChars = 10)
     assertEquals(images.takeLast(1), trimmed.remainingImages(images))
     assertEquals(images, trimmed.copy(trimmedChars = 0).remainingImages(images))
+    // When all image placeholders were trimmed away (marks == 0), no stale images should survive.
+    val allRemoved = PromptCompactor.CompactionResult("question without marks", true, listOf("trimmed"), trimmedChars = 20)
+    assertTrue(allRemoved.remainingImages(images).isEmpty())
+    assertTrue(trimmed.remainingImages(images, sentText = "plain text without marks").isEmpty())
+  }
+
+  @Test
+  fun compactChatPromptTriggersAtPromptLimitAndPreservesSystemPrefixWhenTrimming() {
+    // maxContext = 100 -> promptLimit = 75 tokens (300 chars).
+    // Prompt of ~360 chars (90 tokens) is between promptLimit (75) and maxContext (100).
+    val messages = listOf(
+      ChatMessage("system", ChatContent("KEEP_THIS_SYSTEM_PREFIX")),
+      ChatMessage("user", ChatContent("A".repeat(320) + "TAIL_MARKER")),
+    )
+    val result = PromptCompactor.compactChatPrompt(
+      messages = messages,
+      tools = null,
+      toolChoice = null,
+      chatTemplate = null,
+      maxContext = 100,
+      truncateHistory = false,
+      trimPrompts = true,
+    )
+    assertTrue("Expected compaction above promptLimit(100)=75", result.compacted)
+    assertTrue(result.strategies.contains("trimmed"))
+    assertTrue("System prefix must survive trimming: ${result.prompt}", result.prompt.startsWith("System: KEEP_THIS_SYSTEM_PREFIX"))
+    assertTrue("Most recent tail must survive trimming: ${result.prompt}", result.prompt.endsWith("TAIL_MARKER"))
+    assertTrue(result.prompt.length <= PromptCompactor.promptLimit(100) * 4)
+  }
+
+  @Test
+  fun trimmedRespectsRemainingSchemaInjectionBudget() {
+    val compaction = PromptCompactor.CompactionResult(prompt = "p", compacted = false, strategies = emptyList())
+    // maxContext = 100 -> promptLimit = 75 tokens -> 300 chars; reservedChars = 250 -> 50 chars left.
+    val rawInput = "X".repeat(120) + "END"
+    val trimmed = compaction.trimmed(rawInput, maxContext = 100, reservedChars = 250, trimPrompts = true)
+    assertEquals(50, trimmed.length)
+    assertTrue(trimmed.endsWith("END"))
+    // When trimPrompts is false, input is untouched.
+    assertEquals(rawInput, compaction.trimmed(rawInput, maxContext = 100, reservedChars = 250, trimPrompts = false))
   }
 }

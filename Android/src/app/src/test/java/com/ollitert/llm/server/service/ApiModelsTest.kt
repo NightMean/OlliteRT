@@ -247,10 +247,12 @@ class ApiModelsTest {
   }
 
   @Test
-  fun completionIdPrefixFormat() {
-    val id = "cmpl-${java.util.UUID.randomUUID()}"
-    assertTrue(id.startsWith("cmpl-"))
-    assertTrue(id.length > "cmpl-".length + 30)
+  fun completionIdGeneratorProducesUniquePrefixedIds() {
+    val id1 = BridgeUtils.generateCompletionId()
+    val id2 = BridgeUtils.generateCompletionId()
+    assertTrue(id1.startsWith("cmpl-"))
+    assertTrue(id1.length > "cmpl-".length + 30)
+    assertTrue("Consecutive completion IDs should be unique", id1 != id2)
   }
 
   // ── ChatMessage with tool_call_id and name ──────────────────────
@@ -452,7 +454,7 @@ class ApiModelsTest {
     assertTrue(parts.all { it.input_audio == null })
   }
 
-  // ── ChatContent null serialization (API-4 / API-5) ──────────────────
+  // ── ChatContent null serialization ───────────────────────────────────────
 
   @Test
   fun chatMessageEmptyContentSerializesAsNull() {

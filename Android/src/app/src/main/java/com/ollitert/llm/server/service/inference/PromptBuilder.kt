@@ -181,6 +181,22 @@ $toolSchemas"""
   }
 
   /**
+   * Validates [toolChoice] against [tools]. Returns a client-facing error message when
+   * `tool_choice` requires a tool or names a specific function that is not present in [tools],
+   * or null when valid.
+   */
+  fun validateToolChoice(tools: List<ToolSpec>, toolChoice: String?): String? {
+    if (toolChoice == null || toolChoice == "auto" || toolChoice == "none") return null
+    if (toolChoice == "required") {
+      return if (tools.isEmpty()) "tool_choice required but tools empty" else null
+    }
+    if (tools.none { it.function.name == toolChoice }) {
+      return "tool_choice function '$toolChoice' is not defined in tools"
+    }
+    return null
+  }
+
+  /**
    * Extracts base64-encoded image data URIs from all messages.
    *
    * The API is stateless — clients resend the full conversation history (including all
@@ -213,7 +229,7 @@ $toolSchemas"""
    * Image placeholders are placed before text because LiteRT vision models expect to process
    * the image content before the text that references it (image-first ordering).
    */
-  private fun extractChatContent(msg: ChatMessage, interleaveImagePlaceholders: Boolean): String {
+  internal fun extractChatContent(msg: ChatMessage, interleaveImagePlaceholders: Boolean): String {
     if (!interleaveImagePlaceholders || msg.content.parts.isEmpty()) return msg.content.text
     val imageCount = msg.content.parts.count { it.type == "image_url" }
     if (imageCount == 0) return msg.content.text
@@ -229,7 +245,7 @@ $toolSchemas"""
   private fun formatJsonElement(element: JsonElement): String =
     json.encodeToString(JsonElement.serializer(), element)
 
-  private fun formatMessage(role: String, content: String, template: String?): String {
+  internal fun formatMessage(role: String, content: String, template: String?): String {
     if (template.isNullOrBlank()) return "${formatRole(role)}: $content"
     return template
       .replace("{role}", role)

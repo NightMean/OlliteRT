@@ -34,8 +34,11 @@ internal sealed interface StreamingFormat {
   // determine if it's a tool call or plain text before sending anything to the client.
   val bufferAllTokens: Boolean
   val stopSequences: List<String>?
+  // When true (e.g. JSON response_format on OpenAI chat), thinking tokens are still counted
+  // for usage/timings but are not emitted into delta.content so the stream stays valid JSON.
+  val suppressThinkingOutput: Boolean get() = false
 
-  suspend fun emitHeader(writer: SseWriter)
+  suspend fun emitHeader(writer: SseWriter, promptTokens: Int = 0)
   suspend fun emitThinkingDelta(writer: SseWriter, text: String)
   suspend fun emitContentDelta(writer: SseWriter, text: String)
   suspend fun emitThinkingClose(writer: SseWriter)

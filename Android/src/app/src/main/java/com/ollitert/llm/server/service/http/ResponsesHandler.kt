@@ -17,6 +17,8 @@
 package com.ollitert.llm.server.service.http
 
 import android.content.Context
+import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.data.model.*
 import com.ollitert.llm.server.data.allowlist.*
 import com.ollitert.llm.server.data.storage.*
@@ -49,29 +51,45 @@ internal class ResponsesHandler(
     } catch (e: IllegalArgumentException) {
       return httpBadRequest("Invalid JSON: ${e.message}")
     }
+    validateMaxTokensParam("max_output_tokens", req.max_output_tokens)?.let { (param, msg) ->
+      logEvent("request_rejected id=$requestId endpoint=/v1/responses param=$param value=${req.max_output_tokens}")
+      return httpBadRequest(msg)
+    }
     val (messages, tools) = try {
       ResponsesConverter.toChatMessages(req) to ResponsesConverter.toToolSpecs(req.tools)
     } catch (e: IllegalArgumentException) {
       return httpBadRequest(e.message ?: "Invalid request")
     }
     val toolChoiceStr = PromptBuilder.resolveToolChoice(req.tool_choice)
-    if (tools.isEmpty() && toolChoiceStr == "required") {
-      return httpBadRequest("tool_choice required but tools empty")
+    PromptBuilder.validateToolChoice(tools, toolChoiceStr)?.let { errMsg ->
+      logEvent("request_rejected id=$requestId endpoint=/v1/responses param=tool_choice value=$toolChoiceStr")
+      return httpBadRequest(errMsg)
     }
     val requestedId = BridgeUtils.resolveRequestedModelId(req.model)
     val model = when (val sel = modelLifecycle.selectModel(req.model)) {
       is ModelLifecycle.ModelSelection.Ok -> sel.model
       is ModelLifecycle.ModelSelection.Error -> return sel.toHttpResponse()
     }
+    val requestHasImages = messages.any { msg -> msg.content.parts.any { it.type == "image_url" } }
+    if (requestHasImages && !model.llmSupportImage) {
+      return httpBadRequest("Model '${model.name}' does not support image input.")
+    }
+    val requestHasAudio = messages.any { msg -> msg.content.parts.any { it.type == "input_audio" } }
+    if (requestHasAudio && !model.llmSupportAudio) {
+      return httpBadRequest("Model '${model.name}' does not support audio input.")
+    }
     // Build prompt with progressive compaction if context window is exceeded
     if (req.messages != null && req.input != null) {
       logEvent("request_warning id=$requestId endpoint=/v1/responses detail=input_ignored_when_messages_present")
     }
+    val suppressPerModelSystem = !req.instructions.isNullOrBlank()
     val trimPromptsResp = prefs.autoTrimPrompts
     val maxContextResp = model.maxContextTokens
     val hasTools = tools.isNotEmpty() && toolChoiceStr != "none"
     val useSchemaInjectionResp = hasTools && prefs.schemaInjectionToolCalling
-    val usableMessages = modelLifecycle.replaceUnusableOldMedia(messages, model.llmSupportImage, hasAudio = false)
+    val truncateHistoryResp = prefs.autoTruncateHistory || (useSchemaInjectionResp && trimPromptsResp)
+    val preparedMedia = modelLifecycle.prepareUnusableOldMedia(messages, model.llmSupportImage, hasAudio = false)
+    val usableMessages = preparedMedia.messages
     val hasImageParts = model.llmSupportImage && usableMessages.any { message ->
       message.content.parts.any { it.type == "image_url" }
     }
@@ -81,30 +99,61 @@ internal class ResponsesHandler(
       toolChoice = toolChoiceStr,
       chatTemplate = null,
       maxContext = maxContextResp,
-      truncateHistory = prefs.autoTruncateHistory,
+      truncateHistory = truncateHistoryResp,
       trimPrompts = trimPromptsResp,
       interleaveImagePlaceholders = hasImageParts,
     )
     logCompactionResult(compactionResultResp, requestId, "/v1/responses", logId, maxContextResp, logEvent, compactionLogUpdater(logId))
-    // With schema injection the runtime puts the tools into the prompt. The token counts
+    val schemaConversationMessages =
+      if (useSchemaInjectionResp) SchemaInjectionBridge.conversationMessages(compactionResultResp.messages) else emptyList()
+    val schemaInjectionMessagesResp =
+      if (useSchemaInjectionResp) SchemaInjectionBridge.buildInitialMessages(schemaConversationMessages) else emptyList()
+    val mediaSourceMessages =
+      if (useSchemaInjectionResp) SchemaInjectionBridge.lastTurnMessages(schemaConversationMessages) else compactionResultResp.messages
+    val hasLastTurnImageParts = model.llmSupportImage && mediaSourceMessages.any { msg ->
+      msg.content.parts.any { it.type == "image_url" }
+    }
+    // With schema injection the runtime puts the tools and history into the prompt. The token counts
     // must include them.
     val countedPrompt = compactionResultResp.prompt
+    var schemaInputTrimmedChars = 0
     val prompt = if (useSchemaInjectionResp) {
-      val conversation = compactionResultResp.trimmed(
-        PromptBuilder.buildChatPrompt(compactionResultResp.messages, chatTemplate = null, interleaveImagePlaceholders = hasImageParts),
+      val rawLastInput = SchemaInjectionBridge.buildLastUserInput(
+        schemaConversationMessages,
+        interleaveImagePlaceholders = hasLastTurnImageParts,
       )
-      PromptBuilder.withForcedCall(conversation, tools, toolChoiceStr, hasMedia = hasImageParts)
+      val perModelSystemChars = if (!suppressPerModelSystem && ServerPrefs.isCustomPromptsEnabled(context)) {
+        ServerPrefs.getSystemPrompt(context, model.prefsKey).length
+      } else 0
+      val reservedChars = perModelSystemChars +
+        compactionResultResp.messages.filter { SchemaInjectionBridge.isInstruction(it) }.sumOf { it.content.text.length } +
+        tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } +
+        schemaInjectionMessagesResp.sumOf { it.toString().length }
+      val lastInput = compactionResultResp.trimmed(rawLastInput, maxContextResp, reservedChars, trimPromptsResp)
+      schemaInputTrimmedChars = rawLastInput.length - lastInput.length
+      PromptBuilder.withForcedCall(lastInput, tools, toolChoiceStr, hasMedia = hasLastTurnImageParts)
     } else {
       countedPrompt
     }
-    val images = try {
-      if (model.llmSupportImage) {
-        compactionResultResp.remainingImages(modelLifecycle.decodeImageDataUris(compactionResultResp.messages), prompt)
-      } else {
-        emptyList()
-      }
+    val (decodedImages, _) = try {
+      modelLifecycle.decodeMediaPayloads(
+        messages = mediaSourceMessages,
+        includeImages = model.llmSupportImage,
+        includeAudio = false,
+        prepared = preparedMedia,
+      )
     } catch (e: InvalidMediaException) {
       return httpBadRequest(e.message.orEmpty())
+    }
+    val effectiveCompactionResp = if (useSchemaInjectionResp) {
+      compactionResultResp.copy(trimmedChars = schemaInputTrimmedChars)
+    } else {
+      compactionResultResp
+    }
+    val images = if (model.llmSupportImage) {
+      effectiveCompactionResp.remainingImages(decodedImages, prompt)
+    } else {
+      emptyList()
     }
     // Store context utilization data in the log entry for per-request display
     recordContextUtilization(logId, countedPrompt, maxContextResp)
@@ -116,6 +165,24 @@ internal class ResponsesHandler(
     }
 
     val schemaInjectionProvidersResp = if (useSchemaInjectionResp) SchemaInjectionBridge.toolSpecsToProviders(tools) else emptyList()
+    val prepareConversation: (() -> ConversationPreparation)? = if (useSchemaInjectionResp) {
+      {
+        val perModelSystemPrompt = if (!suppressPerModelSystem && ServerPrefs.isCustomPromptsEnabled(context)) {
+          ServerPrefs.getSystemPrompt(context, model.prefsKey)
+        } else {
+          ""
+        }
+        val sysInstruction = SchemaInjectionBridge.systemInstructionText(perModelSystemPrompt, compactionResultResp.messages)
+          ?.let { Contents.of(listOf(Content.Text(it))) }
+        ConversationPreparation(
+          incrementalUserText = null,
+          cacheGeneration = null,
+          systemInstruction = sysInstruction,
+        )
+      }
+    } else {
+      null
+    }
 
     val sampler = resolveSamplerOverrides(model, prefs, req.temperature, req.top_p, req.top_k, req.max_output_tokens, req.seed?.toSamplerSeed(), logId)
 
@@ -136,6 +203,9 @@ internal class ResponsesHandler(
         tools = if (hasTools) tools else null,
         prefs = prefs,
         schemaInjectionProviders = schemaInjectionProvidersResp,
+        schemaInjectionMessages = schemaInjectionMessagesResp,
+        suppressPerModelSystem = suppressPerModelSystem,
+        prepareConversation = prepareConversation,
         maxOutputToken = maxOutputTokens,
       )
     } else {
@@ -152,9 +222,12 @@ internal class ResponsesHandler(
         configSnapshot = sampler,
         prefs = prefs,
         schemaInjectionProviders = schemaInjectionProvidersResp,
+        schemaInjectionMessages = schemaInjectionMessagesResp,
         onNativeToolCalls = if (useSchemaInjectionResp) {
           { calls -> schemaInjectionToolCallsResp = calls }
         } else null,
+        suppressPerModelSystem = suppressPerModelSystem,
+        prepareConversation = prepareConversation,
         maxOutputToken = maxOutputTokens,
       )
       val answer = result.text ?: return handleBlockingInferenceError(result.error, logId, context)
@@ -169,15 +242,21 @@ internal class ResponsesHandler(
         }
         if (toolCalls.isNotEmpty()) {
           if (logId != null) RequestLogStore.update(logId) { it.copy(hasToolCalls = true) }
-          // Text before a native call is an answer. Text with a parsed call contains the call itself.
-          val answerText = if (schemaInjectionToolCallsResp.isNotEmpty()) text else ""
+          // Text before a native call is an answer. Text with a parsed call contains the call itself,
+          // so drop the raw call text but preserve any native thinking block.
+          val answerText = when {
+            schemaInjectionToolCallsResp.isNotEmpty() -> text
+            !result.thinking.isNullOrEmpty() -> "<think>${result.thinking}</think>"
+            else -> ""
+          }
           val responseJson = json.encodeToString(PayloadBuilders.responsesResponseWithToolCalls(model.name, toolCalls, promptLen = countedPrompt.length, text = answerText))
           captureResponse(responseJson)
           return httpOkJson(responseJson)
         }
       }
 
-      val reachedMaxTokens = result.finishReason(answer, maxOutputTokens, model) == FinishReason.LENGTH
+      val promptTokens = estimateTokens(countedPrompt)
+      val reachedMaxTokens = result.finishReason(answer, maxOutputTokens, model, promptTokens) == FinishReason.LENGTH
       val responseJson = json.encodeToString(
         PayloadBuilders.responsesResponseWithText(model.name, text, promptLen = countedPrompt.length, reachedMaxTokens = reachedMaxTokens),
       )

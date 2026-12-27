@@ -44,6 +44,8 @@ data class InferenceResult(
   val ttfbMs: Long,
   /** Text and thinking pieces from the runtime. Normally one piece is one token. */
   val generatedChunks: Int = 0,
+  /** Partial text/thinking accumulated before cancellation, when available. */
+  val partialOutput: String? = null,
 )
 
 typealias InferenceFn = (
@@ -368,6 +370,7 @@ object InferenceGateway {
     postCancelSettlementTimeoutMs: Long = POST_CANCEL_SETTLEMENT_TIMEOUT_MS,
     startLimitMs: Long = INFERENCE_START_LIMIT_MS,
   ): InferenceResult {
+    val bufferLock = Any()
     val sb = StringBuilder()
     val thinkingSb = StringBuilder()
     val startMs = elapsedMs()
@@ -407,17 +410,24 @@ object InferenceGateway {
               runInference(
                 prompt,
                 { partial, done, thought ->
-                  if (partial.isNotEmpty() || !thought.isNullOrEmpty()) generatedChunks++
-                  if (partial.isNotEmpty()) {
-                    if (firstTokenMs == null) {
-                      firstTokenMs = elapsedMs() - startMs
+                  fun recordChunk() {
+                    synchronized(bufferLock) {
+                      if (partial.isNotEmpty() || !thought.isNullOrEmpty()) {
+                        generatedChunks++
+                        if (firstTokenMs == null) {
+                          firstTokenMs = elapsedMs() - startMs
+                        }
+                      }
+                      if (partial.isNotEmpty()) sb.append(partial)
+                      if (!thought.isNullOrEmpty()) thinkingSb.append(thought)
                     }
-                    sb.append(partial)
                   }
-                  if (!thought.isNullOrEmpty()) {
-                    thinkingSb.append(thought)
+                  if (done) {
+                    if (execution.acceptsCallbacks()) recordChunk()
+                    execution.complete(ExecutionOutcome.Success)
+                  } else if (execution.acceptsCallbacks()) {
+                    recordChunk()
                   }
-                  if (done) execution.complete(ExecutionOutcome.Success)
                 },
                 { message -> execution.complete(ExecutionOutcome.Error(message)) },
               )
@@ -470,8 +480,18 @@ object InferenceGateway {
     }
     if (execution.isSettled()) runtimeHealth.markSettled(runtimeOwner)
     val totalMs = elapsedMs() - startMs
-    val thinkingResult = thinkingSb.toString().takeIf { it.isNotEmpty() }
-    val finalError = when (val outcome = execution.awaitTerminal(0)) {
+    val outcome = execution.awaitTerminal(0)
+    var capturedOutput = ""
+    var capturedThinking: String? = null
+    var capturedFirstTokenMs: Long? = null
+    var capturedChunks = 0
+    synchronized(bufferLock) {
+      capturedOutput = sb.toString()
+      capturedThinking = thinkingSb.toString().takeIf { it.isNotEmpty() }
+      capturedFirstTokenMs = firstTokenMs
+      capturedChunks = generatedChunks
+    }
+    val finalError = when (outcome) {
       ExecutionOutcome.Success -> null
       ExecutionOutcome.Stopped -> null
       ExecutionOutcome.Timeout -> "timeout"
@@ -481,16 +501,30 @@ object InferenceGateway {
       }
       is ExecutionOutcome.Error -> outcome.message
     }
+    val partialOnCancel = if (
+      outcome is ExecutionOutcome.Cancelled &&
+      (capturedOutput.isNotEmpty() || !capturedThinking.isNullOrEmpty())
+    ) {
+      buildString {
+        if (!capturedThinking.isNullOrEmpty()) {
+          append("<think>"); append(capturedThinking); append("</think>")
+        }
+        append(capturedOutput)
+      }
+    } else {
+      null
+    }
     // On error, discard all accumulated tokens — SDK errors may leave the output buffer
-    // in a corrupted/incomplete state. The streaming path (executeStreaming) preserves
-    // partial output because tokens are already delivered to the client via onToken callbacks.
+    // in a corrupted/incomplete state. Cancelled runs keep a separate partialOutput so
+    // the "keep partial response" logging setting works for blocking requests too.
     return InferenceResult(
-      output = if (finalError != null) null else sb.toString(),
-      thinking = if (finalError != null) null else thinkingResult,
+      output = if (finalError != null) null else capturedOutput,
+      thinking = if (finalError != null) null else capturedThinking,
       error = finalError,
       totalMs = totalMs,
-      ttfbMs = firstTokenMs ?: -1,
-      generatedChunks = generatedChunks,
+      ttfbMs = capturedFirstTokenMs ?: -1,
+      generatedChunks = capturedChunks,
+      partialOutput = partialOnCancel,
     )
   }
 

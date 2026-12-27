@@ -538,4 +538,17 @@ class ResponseRendererTest {
     assertTrue("should not contain function field", !result.contains(""""function":{"name":"""))
   }
 
+  @Test
+  fun chatStreamToolCallChunksOmitRoleWhenIncludeRoleIsFalse() {
+    val toolCalls = listOf(
+      ToolCall(id = "call-1", function = ToolCallFunction(name = "fn", arguments = "{}")),
+    )
+    val withoutRole = ResponseRenderer.buildChatStreamToolCallChunks("c1", "m", 1000L, toolCalls, includeRole = false)
+    assertTrue("Expected tool_calls delta without role", !withoutRole.contains(""""role":"assistant""""))
+    assertTrue("Expected tool_calls entry", withoutRole.contains(""""name":"fn""""))
+
+    val withRole = ResponseRenderer.buildChatStreamToolCallChunks("c1", "m", 1000L, toolCalls, includeRole = true)
+    assertTrue("Expected role in first tool_calls delta when includeRole=true", withRole.contains(""""role":"assistant","content":null,"""))
+  }
+
 }

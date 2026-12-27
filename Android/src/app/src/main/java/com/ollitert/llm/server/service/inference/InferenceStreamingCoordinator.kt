@@ -47,6 +47,9 @@ import java.util.concurrent.atomic.AtomicReference
 import com.ollitert.llm.server.data.prefs.isStreamLogsPreview
 private const val TAG = "OlliteRT.InferenceStream"
 private const val WATCHDOG_INTERVAL_MS = 1_000L
+// Bounded buffer between native callback thread and SSE writer coroutine to prevent
+// unbounded memory growth when a remote client stops draining the socket.
+private const val STREAM_EVENT_CHANNEL_CAPACITY = 4096
 
 internal class InferenceStreamingCoordinator(
   private val context: Context,
@@ -154,7 +157,7 @@ internal class InferenceStreamingCoordinator(
     val keepPartial = prefs?.keepPartialResponse ?: ServerPrefs.isKeepPartialResponse(context)
 
     return HttpResponse.Sse { writer ->
-      val channel = Channel<StreamEvent>(Channel.UNLIMITED)
+      val channel = Channel<StreamEvent>(STREAM_EVENT_CHANNEL_CAPACITY)
       channelRef.set(channel)
       val state = StreamState(
         context,
@@ -167,13 +170,14 @@ internal class InferenceStreamingCoordinator(
         inferenceControl,
         onConversationFinished,
         onLogEvent = { msg -> logEvent(msg) },
+        enableThinking = session.enableThinking,
       )
 
       val capturedNativeToolCalls = session.capturedNativeToolCalls
 
       if (format.emitsHeaderEarly && !writer.isCancelled) {
         try {
-          format.emitHeader(writer)
+          format.emitHeader(writer, format.estimateInputTokensInt(countedPrompt))
           state.headerWritten = true
         } catch (e: Exception) {
           Log.w(TAG, "Pre-emit header failed for $requestId", e)
@@ -237,11 +241,23 @@ internal class InferenceStreamingCoordinator(
           cancelInference = { ServerLlmModelHelper.stopResponse(model) },
           recoverConversation = session::recoverConversation,
           onToken = { partial, done, thought ->
-            channel.trySend(StreamEvent.Token(partial, done, thought))
+            val sendResult = channel.trySend(StreamEvent.Token(partial, done, thought))
+            if (sendResult.isFailure && !sendResult.isClosed) {
+              Log.w(TAG, "Stream event buffer overflow for $requestId; cancelling stalled stream")
+              channel.close()
+              inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
+            }
           },
           onError = { error ->
             // A cancel closes the channel and has its own ending. Its error can arrive before the close.
-            if (!cancellationBridge.cancellationWasAccepted()) channel.trySend(StreamEvent.Error(error))
+            if (!cancellationBridge.cancellationWasAccepted()) {
+              val sendResult = channel.trySend(StreamEvent.Error(error))
+              if (sendResult.isFailure && !sendResult.isClosed) {
+                Log.w(TAG, "Stream error dropped due to full buffer for $requestId; closing stalled stream")
+                channel.close()
+                inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
+              }
+            }
           },
           onInferenceFinished = {
             state.markMetricsCompleted()

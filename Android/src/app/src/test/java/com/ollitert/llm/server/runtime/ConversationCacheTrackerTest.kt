@@ -54,9 +54,41 @@ class ConversationCacheTrackerTest {
   }
 
   @Test
-  fun discardCachedTurnsRemovesEntry() {
-    val claim = ConversationCacheTracker.claimCachedTurns("test-model")
-    ConversationCacheTracker.discardCachedTurns("test-model", claim.generation)
+  fun discardCachedTurnsRemovesMatchingGenerationAndIgnoresStaleGeneration() {
+    val firstClaim = ConversationCacheTracker.claimCachedTurns("test-model")
+    val secondClaim = ConversationCacheTracker.claimCachedTurns("test-model")
+    val entry = ConversationCacheTracker.ConversationCacheEntry(
+      turns = listOf(ConversationCacheTracker.ConversationTurn("user", "hi")),
+      toolsHash = 7,
+    )
+    ConversationCacheTracker.publishCachedTurns("test-model", secondClaim.generation, entry)
+    assertEquals(entry, ConversationCacheTracker.getCachedTurns("test-model"))
+
+    // Stale generation discard must NOT wipe the newer generation's cached entry.
+    ConversationCacheTracker.discardCachedTurns("test-model", firstClaim.generation)
+    assertEquals(entry, ConversationCacheTracker.getCachedTurns("test-model"))
+
+    // Matching generation discard removes the entry.
+    ConversationCacheTracker.discardCachedTurns("test-model", secondClaim.generation)
     assertNull(ConversationCacheTracker.getCachedTurns("test-model"))
+  }
+
+  @Test
+  fun publishCachedTurnsIgnoresStaleGeneration() {
+    val firstClaim = ConversationCacheTracker.claimCachedTurns("test-model")
+    val secondClaim = ConversationCacheTracker.claimCachedTurns("test-model")
+    val staleEntry = ConversationCacheTracker.ConversationCacheEntry(
+      turns = listOf(ConversationCacheTracker.ConversationTurn("user", "stale")),
+      toolsHash = 1,
+    )
+    val freshEntry = ConversationCacheTracker.ConversationCacheEntry(
+      turns = listOf(ConversationCacheTracker.ConversationTurn("user", "fresh")),
+      toolsHash = 2,
+    )
+
+    ConversationCacheTracker.publishCachedTurns("test-model", secondClaim.generation, freshEntry)
+    ConversationCacheTracker.publishCachedTurns("test-model", firstClaim.generation, staleEntry)
+
+    assertEquals(freshEntry, ConversationCacheTracker.getCachedTurns("test-model"))
   }
 }

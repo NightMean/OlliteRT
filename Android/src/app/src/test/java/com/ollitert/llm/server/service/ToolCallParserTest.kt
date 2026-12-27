@@ -179,10 +179,16 @@ Let me know if you need more."""
   }
 
   @Test
-  fun returnsNullForJsonWithNameButNoArguments() {
-    val output = """{"name": "get_weather"}"""
-    val result = ToolCallParser.parse(output, tools)
-    assertNull(result)
+  fun parsesJsonWithOmittedOrNullArgumentsAsEmptyObject() {
+    val omitted = ToolCallParser.parse("""{"name": "get_weather"}""", tools)
+    assertNotNull(omitted)
+    assertEquals("get_weather", omitted!!.function.name)
+    assertEquals("{}", omitted.function.arguments)
+
+    val nullArgs = ToolCallParser.parse("""{"name": "get_weather", "arguments": null}""", tools)
+    assertNotNull(nullArgs)
+    assertEquals("get_weather", nullArgs!!.function.name)
+    assertEquals("{}", nullArgs.function.arguments)
   }
 
   @Test
@@ -255,13 +261,41 @@ Let me know if you need more."""
   }
 
   @Test
-  fun parseAllReturnsEachDifferentJsonObject() {
+  fun parseAllPreservesIdenticalParallelJsonCalls() {
     val weather = """{"name": "get_weather", "arguments": {"location": "Boston"}}"""
     val search = """{"name": "search_docs", "arguments": {"query": "forecast"}}"""
 
-    val calls = ToolCallParser.parseAll("$weather\n$search\n```json\n$weather\n```", tools)
+    val calls = ToolCallParser.parseAll("$weather\n$search\n$weather", tools)
 
-    assertEquals(listOf("get_weather", "search_docs"), calls.map { it.function.name })
+    assertEquals(listOf("get_weather", "search_docs", "get_weather"), calls.map { it.function.name })
+    assertEquals(3, calls.map { it.id }.toSet().size)
+  }
+
+  @Test
+  fun parsesBareJsonWithGemmaQuoteDelimitersContainingUnescapedQuotesAndBraces() {
+    val jsTools = listOf(
+      ToolSpec(function = ToolFunctionDef(name = "run_js", description = "Execute JS")),
+    )
+    val output = """{"name": "run_js", "arguments": {data:<|"|>{"x": "a } \"b\""}<|"|>}}"""
+    val result = ToolCallParser.parse(output, jsTools)
+    assertNotNull(result)
+    assertEquals("run_js", result!!.function.name)
+    assertTrue(result.function.arguments.contains("a }"))
+  }
+
+  @Test
+  fun parsesXmlAndArrayCallsUsingConsistentGemmaNormalization() {
+    val xmlOutput = """<tool_call>{name: "get_weather", arguments: {location: <|"|>New "York"<|"|>}}</tool_call>"""
+    val xmlResult = ToolCallParser.parse(xmlOutput, tools)
+    assertNotNull(xmlResult)
+    assertEquals("get_weather", xmlResult!!.function.name)
+    assertTrue(xmlResult.function.arguments.contains("New"))
+
+    val arrayOutput = """[{name: "get_weather", arguments: {location: <|"|>Boston [MA]<|"|>}}, {name: "search_docs", arguments: {query: <|"|>rain<|"|>}}]"""
+    val arrayResults = ToolCallParser.parseAll(arrayOutput, tools)
+    assertEquals(2, arrayResults.size)
+    assertEquals("get_weather", arrayResults[0].function.name)
+    assertEquals("search_docs", arrayResults[1].function.name)
   }
 
   @Test

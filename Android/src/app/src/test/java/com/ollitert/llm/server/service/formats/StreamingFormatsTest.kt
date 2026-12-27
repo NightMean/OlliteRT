@@ -389,4 +389,90 @@ class StreamingFormatsTest {
     val text = format.buildAssistantText("Visible reply", "Hidden internal reasoning")
     assertEquals("Visible reply", text)
   }
+
+  @Test
+  fun anthropicMessagesFormat_messageStartReportsInputTokens() = runBlocking {
+    val (sw, writer) = createWriter()
+    val format = AnthropicMessagesFormat(
+      modelName = "claude-3-opus",
+      requestModelId = "claude-3-opus",
+      stopSequences = null,
+      tools = null,
+      hasSchemaInjection = false,
+      estimatedInputTokens = 19,
+    )
+    format.emitHeader(writer, promptTokens = 42)
+    assertTrue(sw.toString().contains(""""input_tokens":42"""))
+
+    val (sw2, writer2) = createWriter()
+    format.emitHeader(writer2, promptTokens = 0)
+    assertTrue(sw2.toString().contains(""""input_tokens":19"""))
+  }
+
+  @Test
+  fun chatCompletionsFormat_schemaInjectionToolCallsDoNotDuplicateAssistantRole() = runBlocking {
+    val (sw, writer) = createWriter()
+    val tools = listOf(ToolSpec(function = ToolFunctionDef("lookup")))
+    val format = ChatCompletionsFormat(
+      modelName = "test-model",
+      now = 1000L,
+      stopSequences = null,
+      tools = tools,
+      json = json,
+      includeUsage = false,
+      hasSchemaInjection = true,
+    )
+    assertFalse(format.bufferAllTokens)
+    format.emitHeader(writer)
+    format.emitCompletion(
+      writer = writer,
+      fullText = "",
+      fullThinking = "",
+      promptTokens = 5,
+      completionTokens = 3,
+      ttfbMs = 10L,
+      totalLatencyMs = 20L,
+      reachedMaxTokens = false,
+      nativeToolCalls = listOf(ToolCall("call-1", function = ToolCallFunction("lookup", """{"q":"a"}"""))),
+    )
+
+    val sse = sw.toString()
+    val roleCount = Regex(""""role":"assistant"""").findAll(sse).count()
+    assertEquals("role=assistant must appear only once across header + tool call chunks: $sse", 1, roleCount)
+    assertTrue(sse.contains(""""name":"lookup""""))
+  }
+
+  @Test
+  fun chatCompletionsFormat_suppressThinkingOutputOmitsThinkTagsFromBufferedAndAssistantText() = runBlocking {
+    val (sw, writer) = createWriter()
+    val tools = listOf(ToolSpec(function = ToolFunctionDef("lookup")))
+    val format = ChatCompletionsFormat(
+      modelName = "test-model",
+      now = 1000L,
+      stopSequences = null,
+      tools = tools,
+      json = json,
+      includeUsage = false,
+      hasSchemaInjection = false,
+      suppressThinkingOutput = true,
+    )
+    assertTrue(format.bufferAllTokens)
+    assertTrue(format.suppressThinkingOutput)
+    format.emitCompletion(
+      writer = writer,
+      fullText = """{"ok":true}""",
+      fullThinking = "secret reasoning",
+      promptTokens = 5,
+      completionTokens = 10,
+      ttfbMs = 10L,
+      totalLatencyMs = 20L,
+      reachedMaxTokens = false,
+    )
+
+    val sse = sw.toString()
+    assertFalse("JSON stream must not include <think> tags: $sse", sse.contains("<think>"))
+    assertFalse("JSON stream must not leak thinking text: $sse", sse.contains("secret reasoning"))
+    assertTrue(sse.contains("""\"ok\":true"""))
+    assertEquals("""{"ok":true}""", format.buildAssistantText("""{"ok":true}""", "secret reasoning"))
+  }
 }

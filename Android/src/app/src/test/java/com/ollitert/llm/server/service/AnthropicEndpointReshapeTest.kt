@@ -171,4 +171,63 @@ class AnthropicEndpointReshapeTest {
     assertEquals("stop_sequence", root["stop_reason"]!!.jsonPrimitive.content)
     assertEquals("END", root["stop_sequence"]!!.jsonPrimitive.content)
   }
+
+  @Test
+  fun messagesDoesNotDoubleInvokeNextRequestIdAndUsesExecutionRequestId() = runTest {
+    val endpointHandlers = mockk<EndpointHandlers>()
+    val oai =
+      """{"id":"chatcmpl-1","model":"resolved","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}"""
+    coEvery {
+      endpointHandlers.runChatCompletion(
+        req = any(),
+        captureResponse = any(),
+        logId = any(),
+        prefs = any(),
+        suppressPerModelSystem = any(),
+        bodyLength = any(),
+        endpoint = any(),
+        useAnthropicStream = any(),
+        enableThinkingOverride = any(),
+        thinkingBudgetTokens = any(),
+      )
+    } returns ChatCompletionExecution(HttpResponse.Json(200, oai), requestId = "req-42")
+    var outerIdCalls = 0
+    val handler = AnthropicEndpointHandlers(json, endpointHandlers) {
+      outerIdCalls++
+      "outer-id"
+    }
+
+    val response = handler.handleMessages(
+      body = """{"model":"local","max_tokens":64,"messages":[{"role":"user","content":"hello"}]}""",
+    ) as HttpResponse.Json
+
+    assertEquals(0, outerIdCalls)
+    val root = json.parseToJsonElement(response.body).jsonObject
+    assertEquals("msg_req-42", root["id"]!!.jsonPrimitive.content)
+  }
+
+  @Test
+  fun resolveThinkingOverrideEnablesThinkingWhenPositiveBudgetPresentAndNotDisabled() {
+    val handler = AnthropicEndpointHandlers(json, mockk(relaxed = true)) { "id" }
+    assertEquals(true, handler.resolveThinkingOverride(AnthropicThinkingConfig(type = "adaptive", budget_tokens = 2048)))
+    assertEquals(true, handler.resolveThinkingOverride(AnthropicThinkingConfig(type = "enabled", budget_tokens = null)))
+    assertEquals(false, handler.resolveThinkingOverride(AnthropicThinkingConfig(type = "disabled", budget_tokens = 2048)))
+    assertEquals(null, handler.resolveThinkingOverride(AnthropicThinkingConfig(type = "adaptive", budget_tokens = null)))
+    assertEquals(null, handler.resolveThinkingOverride(null))
+  }
+
+  @Test
+  fun countTokensIncludesImageTokenEstimate() = runTest {
+    val handler = AnthropicEndpointHandlers(json, mockk(relaxed = true)) { "id" }
+    val textOnly = handler.handleCountTokens(
+      body = """{"model":"local","messages":[{"role":"user","content":"describe"}]}""",
+    ) as HttpResponse.Json
+    val withImage = handler.handleCountTokens(
+      body = """{"model":"local","messages":[{"role":"user","content":[{"type":"text","text":"describe"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}]}]}""",
+    ) as HttpResponse.Json
+
+    val textTokens = json.parseToJsonElement(textOnly.body).jsonObject["input_tokens"]!!.jsonPrimitive.content.toInt()
+    val imageTokens = json.parseToJsonElement(withImage.body).jsonObject["input_tokens"]!!.jsonPrimitive.content.toInt()
+    assertEquals(textTokens + 256, imageTokens)
+  }
 }

@@ -32,6 +32,7 @@ internal class ChatCompletionsFormat(
   private val json: Json,
   private val includeUsage: Boolean,
   private val hasSchemaInjection: Boolean = false,
+  override val suppressThinkingOutput: Boolean = false,
 ) : StreamingFormat {
   private val chatId = BridgeUtils.generateChatCompletionId()
   override val sourceTag = "executeStreaming_chat"
@@ -40,7 +41,10 @@ internal class ChatCompletionsFormat(
   // so text can stream progressively without risk of emitting partial tool call JSON.
   override val bufferAllTokens = tools != null && !hasSchemaInjection
 
-  override suspend fun emitHeader(writer: SseWriter) {
+  private var headerEmitted = false
+
+  override suspend fun emitHeader(writer: SseWriter, promptTokens: Int) {
+    headerEmitted = true
     writer.emit(ResponseRenderer.buildChatStreamFirstChunk(chatId, modelName, now))
   }
   override suspend fun emitThinkingDelta(writer: SseWriter, text: String) {
@@ -82,11 +86,21 @@ internal class ChatCompletionsFormat(
       if (tools != null) ToolCallParser.parseAll(fullText, tools) else emptyList()
     }
     if (parsedToolCalls.isNotEmpty()) {
-      writer.emit(ResponseRenderer.buildChatStreamToolCallChunks(chatId, modelName, now, parsedToolCalls))
+      // Skip duplicating "role":"assistant" when the streaming header was already emitted
+      // (e.g. schema-injection tool calling where !bufferAllTokens).
+      writer.emit(
+        ResponseRenderer.buildChatStreamToolCallChunks(
+          chatId,
+          modelName,
+          now,
+          parsedToolCalls,
+          includeRole = !headerEmitted,
+        ),
+      )
     } else {
       if (bufferAllTokens) {
         writer.emit(ResponseRenderer.buildChatStreamFirstChunk(chatId, modelName, now))
-        if (fullThinking.isNotEmpty()) {
+        if (fullThinking.isNotEmpty() && !suppressThinkingOutput) {
           writer.emit(ResponseRenderer.buildChatStreamDeltaChunk(chatId, modelName, now, "<think>$fullThinking</think>"))
         }
         if (fullText.isNotEmpty()) {
@@ -105,6 +119,9 @@ internal class ChatCompletionsFormat(
     writer.finish()
     return parsedToolCalls
   }
+  override fun buildAssistantText(fullText: CharSequence, fullThinking: CharSequence): String =
+    if (suppressThinkingOutput) fullText.toString() else super.buildAssistantText(fullText, fullThinking)
+
   override fun buildLogResponseJson(
     combinedText: String,
     promptLen: Int,

@@ -26,7 +26,7 @@ import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 
 internal data class ConversationPreparation(
   val incrementalUserText: String?,
-  val cacheGeneration: Long,
+  val cacheGeneration: Long?,
   val systemInstruction: Contents? = null,
 )
 

@@ -50,6 +50,8 @@ data class LlmModelInstance(
   var conversation: Conversation,
   /** Replaces the model's own template in every conversation. See [ChatTemplateCompatibility]. */
   val chatTemplate: String? = null,
+  /** Actual speculative decoding state active on [engine] (may be false after CPU fallback). */
+  val speculativeDecodingEnabled: Boolean = false,
 )
 
 /**
@@ -277,7 +279,7 @@ object ServerLlmModelHelper {
     images: List<ByteArray> = listOf(),
     audioClips: List<ByteArray> = listOf(),
     coroutineScope: CoroutineScope? = null,
-    extraContext: Map<String, String>? = null,
+    extraContext: Map<String, Any>? = null,
     onNativeToolCalls: ((List<com.google.ai.edge.litertlm.ToolCall>) -> Unit)? = null,
     incrementalUserText: String? = null,
     conversationCacheGeneration: Long? = null,

@@ -118,27 +118,47 @@ object AudioPreprocessor {
     val channels: Int,
     val sampleRate: Int,
     val bitsPerSample: Int,
-  )
+    val dataSize: Int = 0,
+  ) {
+    /** Audio duration in seconds computed from PCM parameters and data chunk byte length. */
+    val durationSeconds: Double?
+      get() {
+        val bytesPerSample = bitsPerSample / 8
+        val bytesPerSecond = sampleRate.toLong() * channels.toLong() * bytesPerSample.toLong()
+        if (bytesPerSecond <= 0L || dataSize <= 0) return null
+        return dataSize.toDouble() / bytesPerSecond.toDouble()
+      }
+  }
 
   fun inspectWav(bytes: ByteArray): WavInfo? {
     if (bytes.size < 44) return null
+    var channels: Int? = null
+    var sampleRate: Int? = null
+    var bitsPerSample: Int? = null
+    var dataSize = 0
     var pos = 12
     while (pos + 8 <= bytes.size) {
       val id = String(bytes, pos, 4, Charsets.ISO_8859_1)
       val chunkSize = readInt32LE(bytes, pos + 4).let { if (it < 0) Int.MAX_VALUE else it }
-      if (id == "fmt " && chunkSize >= 16 && pos + 8 + 16 <= bytes.size) {
-        val fmtOffset = pos + 8
-        return WavInfo(
-          channels = readInt16LE(bytes, fmtOffset + 2),
-          sampleRate = readInt32LE(bytes, fmtOffset + 4),
-          bitsPerSample = readInt16LE(bytes, fmtOffset + 14),
-        )
+      when (id) {
+        "fmt " -> if (chunkSize >= 16 && pos + 8 + 16 <= bytes.size) {
+          val fmtOffset = pos + 8
+          channels = readInt16LE(bytes, fmtOffset + 2)
+          sampleRate = readInt32LE(bytes, fmtOffset + 4)
+          bitsPerSample = readInt16LE(bytes, fmtOffset + 14)
+        }
+        "data" -> {
+          dataSize = minOf(chunkSize, bytes.size - (pos + 8)).coerceAtLeast(0)
+        }
       }
       if (chunkSize > bytes.size - pos - 8) break
       // RIFF chunks are padded to even byte boundaries
       pos += 8 + chunkSize + (chunkSize and 1)
     }
-    return null
+    val ch = channels ?: return null
+    val sr = sampleRate ?: return null
+    val bps = bitsPerSample ?: return null
+    return WavInfo(channels = ch, sampleRate = sr, bitsPerSample = bps, dataSize = dataSize)
   }
 
   /**
@@ -269,8 +289,11 @@ object AudioPreprocessor {
     val samplePairs = dataSize / 4 // each stereo frame = 2 × 16-bit = 4 bytes
     val monoDataSize = samplePairs * 2 // each mono frame = 1 × 16-bit = 2 bytes
 
-    // Output is a copy of the original with the data section shrunk by half
-    val shrinkBy = dataSize - monoDataSize
+    // Account for any 1-byte RIFF even-boundary pad after an odd-sized data chunk when
+    // additional chunks follow; monoDataSize is always even so no pad byte is needed in output.
+    val srcAfterData = minOf(bytes.size, dataOffset + dataSize + (dataSize and 1))
+    val dstAfterData = dataOffset + monoDataSize
+    val shrinkBy = srcAfterData - dstAfterData
     val output = ByteArray(bytes.size - shrinkBy)
 
     // Copy everything up to and including the data chunk header (8 bytes before dataOffset)
@@ -288,17 +311,18 @@ object AudioPreprocessor {
     }
 
     // Copy any bytes that follow the data chunk (there usually aren't any, but be safe)
-    val srcAfterData = dataOffset + dataSize
-    val dstAfterData = dataOffset + monoDataSize
     if (srcAfterData < bytes.size) {
       System.arraycopy(bytes, srcAfterData, output, dstAfterData, bytes.size - srcAfterData)
     }
 
+    // When fmt appears after data in the RIFF container, shrinking data shifts fmt earlier in output.
+    val outFmtOffset = if (fmtOffset > dataOffset) fmtOffset - shrinkBy else fmtOffset
+
     // Patch fmt chunk: channels=1, blockAlign=stereoBlockAlign/2, byteRate=sampleRate*blockAlign/2
-    writeInt16LE(output, fmtOffset + 2, 1) // channels
+    writeInt16LE(output, outFmtOffset + 2, 1) // channels
     val monoBlockAlign = stereoBlockAlign / 2
-    writeInt16LE(output, fmtOffset + 12, monoBlockAlign) // blockAlign
-    writeInt32LE(output, fmtOffset + 8, sampleRate * monoBlockAlign) // byteRate
+    writeInt16LE(output, outFmtOffset + 12, monoBlockAlign) // blockAlign
+    writeInt32LE(output, outFmtOffset + 8, sampleRate * monoBlockAlign) // byteRate
 
     // Patch data chunk size (4 bytes LE immediately before dataOffset)
     writeInt32LE(output, dataOffset - 4, monoDataSize)

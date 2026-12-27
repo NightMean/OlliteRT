@@ -328,6 +328,7 @@ object LiteRtEngineFactory {
     try {
       model.instance = initEngineWithConversation(
         engineConfig = engineConfigFor(preferredBackend, visionBackend, audioBackend, enableSpeculativeDecoding),
+        speculativeDecodingEnabled = enableSpeculativeDecoding,
         enableConversationConstrainedDecoding = enableConversationConstrainedDecoding,
         topK = topK,
         topP = topP,
@@ -370,13 +371,15 @@ object LiteRtEngineFactory {
           return
         }
         try {
+          val fallbackSpeculativeDecoding = enableSpeculativeDecoding && preferredBackend is Backend.CPU
           model.instance = initEngineWithConversation(
             // CPU fallback also forces the vision and audio backends to CPU — a GPU that
             // just failed for one part is unlikely to succeed for the others.
             engineConfig = engineConfigFor(
               Backend.CPU(), Backend.CPU(), Backend.CPU(),
-              speculativeDecoding = enableSpeculativeDecoding && preferredBackend is Backend.CPU,
+              speculativeDecoding = fallbackSpeculativeDecoding,
             ),
+            speculativeDecodingEnabled = fallbackSpeculativeDecoding,
             enableConversationConstrainedDecoding = enableConversationConstrainedDecoding,
             topK = topK,
             topP = topP,
@@ -388,7 +391,12 @@ object LiteRtEngineFactory {
           )
           model.loadedContextTokens = maxTokens
           model.loadedAccelerator = Accelerator.CPU.label
-          Log.i(TAG, "CPU fallback successful for '${model.name}'")
+          if (enableSpeculativeDecoding && !fallbackSpeculativeDecoding) {
+            // Keep in-memory model config and live metrics consistent when CPU fallback disables MTP.
+            model.configValues = model.configValues + (ConfigKeys.ENABLE_SPECULATIVE_DECODING.id to false)
+            ServerMetrics.setSpeculativeDecodingEnabled(false)
+          }
+          Log.i(TAG, "CPU fallback successful for '${model.name}' (speculative_decoding=$fallbackSpeculativeDecoding)")
           RequestLogStore.addEvent(
             "Model loaded on CPU (GPU unavailable on this device)",
             level = LogLevel.INFO,
@@ -434,6 +442,7 @@ object LiteRtEngineFactory {
   @OptIn(ExperimentalApi::class)
   private fun initEngineWithConversation(
     engineConfig: EngineConfig,
+    speculativeDecodingEnabled: Boolean,
     enableConversationConstrainedDecoding: Boolean,
     topK: Int,
     topP: Float,
@@ -478,7 +487,7 @@ object LiteRtEngineFactory {
       )
       val (conversation, chatTemplate) =
         ChatTemplateCompatibility.createConversation(File(engineConfig.modelPath), create = ::newConversation)
-      LlmModelInstance(initializedEngine, conversation, chatTemplate)
+      LlmModelInstance(initializedEngine, conversation, chatTemplate, speculativeDecodingEnabled)
     } catch (failure: Throwable) {
       try { engine?.close() } catch (closeEx: Exception) {
         Log.w(TAG, "Engine.close() failed during init cleanup", closeEx)

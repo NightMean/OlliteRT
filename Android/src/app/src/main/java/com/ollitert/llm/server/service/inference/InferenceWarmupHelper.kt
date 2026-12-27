@@ -83,7 +83,8 @@ internal object InferenceWarmupHelper {
     logEvent: (String) -> Unit,
   ): LlmRunResult {
     val keepPartial = prefs?.keepPartialResponse ?: ServerPrefs.isKeepPartialResponse(context)
-    val partial = if (keepPartial && !result.output.isNullOrEmpty()) result.output else null
+    val rawPartial = result.partialOutput ?: result.output
+    val partial = if (keepPartial && !rawPartial.isNullOrEmpty()) rawPartial else null
     if (logId != null) {
       RequestLogStore.update(logId) {
         it.copy(
@@ -95,7 +96,7 @@ internal object InferenceWarmupHelper {
         )
       }
     }
-    logEvent("request_cancelled id=$requestId endpoint=$endpoint streaming=false $logSuffix outputChars=${result.output?.length ?: 0}")
+    logEvent("request_cancelled id=$requestId endpoint=$endpoint streaming=false $logSuffix outputChars=${rawPartial?.length ?: 0}")
     return LlmRunResult(text = null, error = returnMessage)
   }
 }

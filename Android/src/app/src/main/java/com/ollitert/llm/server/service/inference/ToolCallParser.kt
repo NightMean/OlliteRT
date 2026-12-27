@@ -25,12 +25,14 @@ import android.util.Log
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
 private const val TAG = "OlliteRT.ToolCallParser"
+private const val GEMMA_QUOTE = "<|\"|>"
 
 /**
  * Parses tool/function call patterns from raw model text output.
@@ -67,6 +69,8 @@ object ToolCallParser {
   private val stringOrUnquotedKeyRegex =
     Regex(""""[^"\\]*+(?:\\.[^"\\]*+)*+"|([\{,]\s*)([a-zA-Z_][\w-]*)\s*:""")
 
+  private val gemmaQuoteRegex = Regex("""<\|"\|>([\s\S]*?)<\|"\|>""")
+
   /**
    * Normalizes Gemma 4 pseudo-JSON argument strings, resolving `<|"|>` quote tokens
    * and unquoted dictionary keys (Issue #2418).
@@ -77,12 +81,11 @@ object ToolCallParser {
    * with properly escaped inner quotes and ensures object keys are quoted.
    */
   internal fun normalizeGemmaArgs(rawArgs: String): String {
-    if (rawArgs.isEmpty() || rawArgs == "{}") return "{}"
     var normalized = rawArgs.trim()
+    if (normalized.isEmpty() || normalized == "{}") return "{}"
 
     // 1. Convert <|"|>(content)<|"|> to JSON-escaped string literals
-    if (normalized.contains("<|\"|>")) {
-      val gemmaQuoteRegex = Regex("""<\|"\|>([\s\S]*?)<\|"\|>""")
+    if (normalized.contains(GEMMA_QUOTE)) {
       normalized = gemmaQuoteRegex.replace(normalized) { match ->
         val inner = match.groupValues[1]
         val escaped = inner
@@ -140,22 +143,20 @@ object ToolCallParser {
 
   /**
    * Patterns 1, 4 and 5: every JSON object in the text, bare or in a `tool_call` or `function`
-   * wrapper. Small models often repeat the same object, for example as a code block, so an
-   * equal second call is dropped.
+   * wrapper. Preserves identical parallel calls (each receives its own call ID).
    */
   private fun parseJsonCalls(text: String, toolNames: Set<String>): List<ToolCall> =
     jsonObjectsIn(text).mapNotNull { jsonStr ->
-      val normalized = if (jsonStr.contains("<|\"|>")) normalizeGemmaArgs(jsonStr) else jsonStr
-      val obj = parseJsonObjectSafe(normalized) ?: return@mapNotNull null
+      val obj = parseJsonObjectNormalized(jsonStr) ?: return@mapNotNull null
       val call = obj["tool_call"] as? JsonObject ?: obj["function"] as? JsonObject ?: obj
       extractCall(call, toolNames)
-    }.distinctBy { it.function.name to it.function.arguments }.toList()
+    }.toList()
 
   /** Pattern 2: `<tool_call>{"name": "fn", "arguments": {...}}</tool_call>` */
   private fun tryXmlWrapped(text: String, toolNames: Set<String>): ToolCall? {
     val match = xmlToolCallRegex.find(text) ?: return null
     val innerJson = match.groupValues[1]
-    val obj = parseJsonObjectSafe(innerJson) ?: return null
+    val obj = parseJsonObjectNormalized(innerJson) ?: return null
     return extractCall(obj, toolNames)
   }
 
@@ -185,7 +186,7 @@ object ToolCallParser {
     if (matches.size < 2) return emptyList()
     return matches.mapNotNull { match ->
       val innerJson = match.groupValues[1]
-      val obj = parseJsonObjectSafe(innerJson) ?: return@mapNotNull null
+      val obj = parseJsonObjectNormalized(innerJson) ?: return@mapNotNull null
       extractCall(obj, toolNames)
     }
   }
@@ -213,29 +214,51 @@ object ToolCallParser {
   /** Parses a JSON array of tool call objects: `[{"name":"fn","arguments":{...}}, ...]`.
    *  Models may output an array when prompted for parallel tool calls. */
   private fun tryJsonArray(text: String, toolNames: Set<String>): List<ToolCall> {
-    // Find first [ ... ] balanced bracket pair
+    // Find first [ ... ] balanced bracket pair (respecting both JSON strings and Gemma <|"|> strings)
     val start = text.indexOf('[')
     if (start == -1) return emptyList()
-    var depth = 0; var inString = false; var escape = false
+    var depth = 0
+    var inString = false
+    var inGemmaString = false
+    var escape = false
     var end = -1
-    for (i in start until text.length) {
+    var i = start
+    while (i < text.length) {
+      if (!inString && text.startsWith(GEMMA_QUOTE, i)) {
+        inGemmaString = !inGemmaString
+        i += GEMMA_QUOTE.length
+        continue
+      }
+      if (inGemmaString) { i++; continue }
       val c = text[i]
-      if (escape) { escape = false; continue }
-      if (c == '\\' && inString) { escape = true; continue }
-      if (c == '"') { inString = !inString; continue }
-      if (inString) continue
+      if (escape) { escape = false; i++; continue }
+      if (c == '\\' && inString) { escape = true; i++; continue }
+      if (c == '"') { inString = !inString; i++; continue }
+      if (inString) { i++; continue }
       when (c) {
         '[' -> depth++
         ']' -> { depth--; if (depth == 0) { end = i; break } }
       }
+      i++
     }
     if (end == -1) return emptyList()
     val arrayStr = text.substring(start, end + 1)
     val array = try {
-      json.parseToJsonElement(arrayStr)
+      val candidate = if (arrayStr.contains(GEMMA_QUOTE)) normalizeGemmaArgs(arrayStr) else arrayStr
+      json.parseToJsonElement(candidate)
     } catch (e: SerializationException) {
-      Log.w(TAG, "tool-call array JSON malformed: ${arrayStr.take(LOG_ERROR_PREVIEW_SHORT_CHARS)}", e)
-      return emptyList()
+      val normalized = normalizeGemmaArgs(arrayStr)
+      if (normalized != arrayStr) {
+        try {
+          json.parseToJsonElement(normalized)
+        } catch (retryEx: SerializationException) {
+          Log.w(TAG, "tool-call array JSON malformed: ${arrayStr.take(LOG_ERROR_PREVIEW_SHORT_CHARS)}", retryEx)
+          return emptyList()
+        }
+      } else {
+        Log.w(TAG, "tool-call array JSON malformed: ${arrayStr.take(LOG_ERROR_PREVIEW_SHORT_CHARS)}", e)
+        return emptyList()
+      }
     }
     if (array !is kotlinx.serialization.json.JsonArray) return emptyList()
     val calls = array.mapNotNull { element ->
@@ -248,16 +271,27 @@ object ToolCallParser {
 
   /**
    * Extracts name + arguments from a JSON object and validates the function
-   * name against the available tool list.
+   * name against the available tool list. Omitted or null arguments normalize to `{}`.
    */
   private fun extractCall(obj: JsonObject, toolNames: Set<String>): ToolCall? {
     val name = (obj["name"] as? JsonPrimitive)?.contentOrNull ?: return null
     if (name !in toolNames) return null
-    val arguments = obj["arguments"] ?: return null
-    // Some models copy the API format, where the arguments are a string with a JSON object.
-    val argumentsText = (arguments as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
-    val argsStr = argumentsText?.takeIf { it.startsWith("{") && parseJsonObjectSafe(it) != null }
-      ?: arguments.toString()
+    val arguments = obj["arguments"]
+    // Omitted/null arguments are valid for zero-arg tools; some models also encode arguments
+    // as a JSON string mirroring the OpenAI wire format.
+    val argsStr = when {
+      arguments == null || arguments is JsonNull -> "{}"
+      arguments is JsonPrimitive && arguments.isString -> {
+        val trimmedArgs = arguments.content.trim()
+        when {
+          trimmedArgs.isEmpty() -> "{}"
+          trimmedArgs.startsWith("{") && parseJsonObjectNormalized(trimmedArgs) != null ->
+            if (trimmedArgs.contains(GEMMA_QUOTE)) normalizeGemmaArgs(trimmedArgs) else trimmedArgs
+          else -> arguments.toString()
+        }
+      }
+      else -> arguments.toString()
+    }
     return ToolCall(
       id = BridgeUtils.generateToolCallId(),
       function = ToolCallFunction(name = name, arguments = argsStr),
@@ -268,27 +302,56 @@ object ToolCallParser {
    * Finds the balanced top-level JSON objects `{...}` in the text.
    * Manual bracket balancing because models embed tool call JSON in prose text —
    * a standard JSON parser would choke on the surrounding non-JSON content.
+   * Tracks Gemma `<|"|>` string delimiters so unescaped quotes or braces inside them
+   * do not prematurely terminate the enclosing object.
    */
   private fun jsonObjectsIn(text: String): Sequence<String> = sequence {
     var start = -1
     var depth = 0
     var inString = false
+    var inGemmaString = false
     var escape = false
-    for ((i, c) in text.withIndex()) {
+    var i = 0
+    while (i < text.length) {
       if (depth == 0) {
         // Quotes and closing braces in the prose between objects have no meaning.
-        if (c == '{') { start = i; depth = 1; inString = false; escape = false }
+        if (text[i] == '{') {
+          start = i
+          depth = 1
+          inString = false
+          inGemmaString = false
+          escape = false
+        }
+        i++
         continue
       }
-      if (escape) { escape = false; continue }
-      if (c == '\\' && inString) { escape = true; continue }
-      if (c == '"') { inString = !inString; continue }
-      if (inString) continue
+      if (!inString && text.startsWith(GEMMA_QUOTE, i)) {
+        inGemmaString = !inGemmaString
+        i += GEMMA_QUOTE.length
+        continue
+      }
+      if (inGemmaString) { i++; continue }
+      val c = text[i]
+      if (escape) { escape = false; i++; continue }
+      if (c == '\\' && inString) { escape = true; i++; continue }
+      if (c == '"') { inString = !inString; i++; continue }
+      if (inString) { i++; continue }
       when (c) {
         '{' -> depth++
         '}' -> if (--depth == 0) yield(text.substring(start, i + 1))
       }
+      i++
     }
+  }
+
+  /** Parses [str] as a [JsonObject], applying [normalizeGemmaArgs] when needed. */
+  private fun parseJsonObjectNormalized(str: String): JsonObject? {
+    if (str.contains(GEMMA_QUOTE)) {
+      return parseJsonObjectSafe(normalizeGemmaArgs(str))
+    }
+    parseJsonObjectSafe(str)?.let { return it }
+    val normalized = normalizeGemmaArgs(str)
+    return if (normalized != str) parseJsonObjectSafe(normalized) else null
   }
 
   private fun parseJsonObjectSafe(str: String): JsonObject? =

@@ -477,12 +477,12 @@ class ServerMetricsTest {
   }
 
   @Test
-  fun setInferenceSettingsUsesDefaultThinkingBudgetWhenThinkingIsEnabled() {
+  fun setInferenceSettingsLeavesThinkingBudgetNullWhenUnconfigured() {
     ServerMetrics.setInferenceSettings(
       mapOf(ConfigKeys.ENABLE_THINKING.id to true),
     )
 
-    assertEquals(1024, ServerMetrics.inferenceSettings.value.thinkingBudget)
+    assertNull(ServerMetrics.inferenceSettings.value.thinkingBudget)
 
     ServerMetrics.setInferenceSettings(
       mapOf(ConfigKeys.ENABLE_THINKING.id to false),

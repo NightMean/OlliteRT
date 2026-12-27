@@ -262,6 +262,55 @@ class AudioPreprocessorTest {
     assertEquals(1, channels)
   }
 
+  @Test
+  fun stereoDownmixWorksWhenFmtChunkAppearsAfterDataChunk() {
+    val sampleRate = 16000
+    val left = shortArrayOf(1000, -2000)
+    val right = shortArrayOf(3000, -4000)
+    val dataBytes = left.size * 4
+    // Layout: RIFF(12) + data(8 + dataBytes) + fmt(8 + 16)
+    val wav = ByteArray(12 + 8 + dataBytes + 8 + 16)
+    "RIFF".toByteArray().copyInto(wav, 0)
+    writeInt32LETest(wav, 4, wav.size - 8)
+    "WAVE".toByteArray().copyInto(wav, 8)
+    "data".toByteArray().copyInto(wav, 12)
+    writeInt32LETest(wav, 16, dataBytes)
+    for (i in left.indices) {
+      writeInt16LETest(wav, 20 + i * 4, left[i].toInt())
+      writeInt16LETest(wav, 20 + i * 4 + 2, right[i].toInt())
+    }
+    val fmtStart = 20 + dataBytes
+    "fmt ".toByteArray().copyInto(wav, fmtStart)
+    writeInt32LETest(wav, fmtStart + 4, 16)
+    writeInt16LETest(wav, fmtStart + 8, 1) // PCM
+    writeInt16LETest(wav, fmtStart + 10, 2) // stereo
+    writeInt32LETest(wav, fmtStart + 12, sampleRate)
+    writeInt32LETest(wav, fmtStart + 16, sampleRate * 4)
+    writeInt16LETest(wav, fmtStart + 20, 4) // blockAlign
+    writeInt16LETest(wav, fmtStart + 22, 16) // bitsPerSample
+
+    val mono = AudioPreprocessor.ensureMono(wav, AudioFormat.WAV)
+    val info = AudioPreprocessor.inspectWav(mono)!!
+    assertEquals(1, info.channels)
+    assertEquals(sampleRate, info.sampleRate)
+    assertEquals(16, info.bitsPerSample)
+    assertEquals(4, info.dataSize)
+    // Verify averaged samples in mono data chunk at offset 20: (1000+3000)/2 = 2000, (-2000-4000)/2 = -3000
+    val s0 = ((mono[20].toInt() and 0xFF) or ((mono[21].toInt() and 0xFF) shl 8)).toShort().toInt()
+    val s1 = ((mono[22].toInt() and 0xFF) or ((mono[23].toInt() and 0xFF) shl 8)).toShort().toInt()
+    assertEquals(2000, s0)
+    assertEquals(-3000, s1)
+  }
+
+  @Test
+  fun inspectWavComputesDurationSeconds() {
+    // 16000 Hz mono 16-bit PCM -> 32000 bytes/sec; 8000 samples = 0.5 seconds.
+    val wav = buildWavMono16bit(sampleRate = 16000, samples = ShortArray(8000))
+    val info = AudioPreprocessor.inspectWav(wav)!!
+    assertEquals(16000, info.dataSize)
+    assertEquals(0.5, info.durationSeconds!!, 0.0001)
+  }
+
   // ---- ensureMono — WAV error cases ----------------------------------------
 
   @Test(expected = IllegalArgumentException::class)

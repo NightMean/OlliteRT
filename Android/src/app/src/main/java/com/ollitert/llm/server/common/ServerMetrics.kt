@@ -17,7 +17,6 @@
 package com.ollitert.llm.server.common
 
 import com.ollitert.llm.server.data.prefs.ConfigKeys
-import com.ollitert.llm.server.data.prefs.DEFAULT_THINKING_BUDGET_TOKENS
 import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -437,9 +436,8 @@ object ServerMetrics {
       topK = (configValues[ConfigKeys.TOPK.id] as? Number)?.toInt(),
       topP = (configValues[ConfigKeys.TOPP.id] as? Number)?.toDouble(),
       thinkingEnabled = thinkingEnabled,
-      // Thinking-enabled models use this established default until a model-specific override exists.
-      thinkingBudget = configValues.thinkingBudgetTokens()
-        ?: DEFAULT_THINKING_BUDGET_TOKENS.takeIf { thinkingEnabled == true },
+      // Report only an explicitly configured budget; absent means unbounded thinking.
+      thinkingBudget = configValues.thinkingBudgetTokens(),
     )
   }
 

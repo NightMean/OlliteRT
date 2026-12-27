@@ -78,6 +78,9 @@ object AnthropicConverter {
     if (req.max_tokens == null) {
       throw AnthropicConversionError("invalid_request_error", "max_tokens: required")
     }
+    if (req.max_tokens <= 0) {
+      throw AnthropicConversionError("invalid_request_error", "max_tokens: must be >= 1")
+    }
     if (req.messages.isEmpty()) {
       throw AnthropicConversionError("invalid_request_error", "messages: required")
     }
@@ -416,11 +419,12 @@ object AnthropicConverter {
    * Anthropic format wants them as a separate content block.
    */
   internal fun splitThinkingAndText(raw: String): Pair<String, String> {
-    if (!raw.startsWith("<think>")) return "" to raw
-    val close = raw.indexOf("</think>")
+    val trimmedStart = raw.trimStart()
+    if (!trimmedStart.startsWith("<think>")) return "" to raw
+    val close = trimmedStart.indexOf("</think>")
     if (close < 0) return "" to raw
-    val thinking = raw.substring("<think>".length, close)
-    val rest = raw.substring(close + "</think>".length)
+    val thinking = trimmedStart.substring("<think>".length, close)
+    val rest = trimmedStart.substring(close + "</think>".length)
     return thinking to rest
   }
 

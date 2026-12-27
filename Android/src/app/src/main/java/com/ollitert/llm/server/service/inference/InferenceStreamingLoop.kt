@@ -65,6 +65,7 @@ internal class StreamState(
   val inferenceControl: AtomicReference<InferenceGateway.InferenceControl?>,
   val onConversationFinished: (Boolean, String?) -> Unit,
   val onLogEvent: (String) -> Unit = {},
+  val enableThinking: Boolean = ServerMetrics.thinkingEnabled.value,
 ) {
   val fullText = StringBuilder()
   val fullThinking = StringBuilder()
@@ -204,7 +205,7 @@ internal class StreamState(
   ) {
     if (thought.isNullOrEmpty()) return
     fullThinking.append(thought)
-    if (!format.bufferAllTokens) {
+    if (!format.bufferAllTokens && !format.suppressThinkingOutput) {
       val thinkText = if (!thinkingTagOpened) {
         thinkingTagOpened = true
         "<think>$thought"
@@ -266,7 +267,7 @@ internal class StreamState(
     }
     if (!format.bufferAllTokens && !headerWritten) {
       headerWritten = true
-      format.emitHeader(writer)
+      format.emitHeader(writer, format.estimateInputTokensInt(prompt))
     }
     emitThinkingContent(event.thought, format, writer)
     emitContentToken(event.partial, format, writer)
@@ -286,8 +287,10 @@ internal class StreamState(
       SchemaInjectionBridge.convertNativeToolCalls(nativeCalls)
     } else emptyList()
     val textTokens = estimateTokensByLength(outputLen)
-    // The runtime removes native tool calls from the text, so count their arguments here.
-    val completionTokens = textTokens + estimateTokens(convertedNativeCalls.joinToString("") { it.function.arguments })
+    val thinkingTokens = estimateTokensByLength(fullThinking.length)
+    // Include thinking tokens and native tool-call arguments (which the runtime removes from text).
+    val completionTokens = textTokens + thinkingTokens +
+      estimateTokens(convertedNativeCalls.joinToString("") { it.function.arguments })
     val outputTokens = completionTokens.toLong()
     val totalLatencyMs = elapsedMs()
     val ttfbMs = if (firstTokenMs > 0) firstTokenMs - streamStartMs else 0L
@@ -317,8 +320,8 @@ internal class StreamState(
     }
 
     val reachedMaxTokens = !stopSequenceTriggered && FinishReason.reachedLimit(
-      countForLimit(model, textTokens + estimateTokensByLength(fullThinking.length), generatedChunks),
-      effectiveOutputLimit(maxOutputToken, model.maxContextTokens),
+      countForLimit(model, textTokens + thinkingTokens, generatedChunks),
+      effectiveOutputLimit(maxOutputToken, model.maxContextTokens, promptTokens),
     )
     val parsedToolCalls = format.emitCompletion(
       writer,
@@ -348,7 +351,7 @@ internal class StreamState(
           partialText = null,
           isPending = false,
           latencyMs = totalLatencyMs,
-          isThinking = ServerMetrics.thinkingEnabled.value,
+          isThinking = enableThinking,
           hasToolCalls = parsedToolCalls.isNotEmpty(),
           ttfbMs = ttfbMs,
           decodeSpeed = reqDecodeSpeed,

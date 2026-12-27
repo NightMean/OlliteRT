@@ -70,6 +70,13 @@ object SchemaInjectionBridge {
 
   private val json = Json { ignoreUnknownKeys = true }
 
+  internal fun toolSpecDescriptionJson(spec: ToolSpec): String =
+    buildJsonObject {
+      put("name", JsonPrimitive(spec.function.name))
+      put("description", JsonPrimitive(spec.function.description ?: ""))
+      spec.function.parameters?.let { put("parameters", it) }
+    }.toString()
+
   // See the file-level KDoc for the LiteRT-LM #2418 known issue. Until the
   // SDK fixes its FC parser to handle Gemma-4's `<|"|>` quote tokens, every
   // ToolProvider registered here can trigger an INVALID_ARGUMENT error on
@@ -77,11 +84,7 @@ object SchemaInjectionBridge {
   //   https://github.com/google-ai-edge/LiteRT-LM/issues/2418
   fun toolSpecsToProviders(specs: List<ToolSpec>): List<ToolProvider> =
     specs.map { spec ->
-      val descriptionJson = buildJsonObject {
-        put("name", JsonPrimitive(spec.function.name))
-        put("description", JsonPrimitive(spec.function.description ?: ""))
-        spec.function.parameters?.let { put("parameters", it) }
-      }.toString()
+      val descriptionJson = toolSpecDescriptionJson(spec)
 
       tool(object : OpenApiTool {
         override fun getToolDescriptionJsonString(): String = descriptionJson
@@ -121,6 +124,28 @@ object SchemaInjectionBridge {
   private fun openToolResults(msgs: List<ChatMessage>): List<ChatMessage> =
     (if (msgs.last().role == "tool") msgs else msgs.dropLast(1)).takeLastWhile { it.role == "tool" }
 
+  /** Messages belonging to the final turn (sent via [buildLastUserInput]), not [buildInitialMessages]. */
+  internal fun lastTurnMessages(msgs: List<ChatMessage>): List<ChatMessage> {
+    if (msgs.isEmpty()) return emptyList()
+    val newUserText = if (msgs.last().role == "tool") 0 else 1
+    return msgs.takeLast(openToolResults(msgs).size + newUserText)
+  }
+
+  /** Replaces media parts in earlier turns with text placeholders so they are not detached onto the last turn. */
+  private fun renderHistoricalUserText(msg: ChatMessage): String {
+    if (msg.content.parts.isEmpty()) return msg.content.text
+    val hasMedia = msg.content.parts.any { it.type == "image_url" || it.type == "input_audio" }
+    if (!hasMedia) return msg.content.text
+    return msg.content.parts.mapNotNull { part ->
+      when (part.type) {
+        "image_url" -> "[image]"
+        "input_audio" -> "[audio]"
+        "text" -> part.text?.takeIf { it.isNotBlank() }
+        else -> null
+      }
+    }.joinToString(" ")
+  }
+
   /** The history for the runtime: all messages that are not in [buildLastUserInput]. */
   fun buildInitialMessages(msgs: List<ChatMessage>): List<Message> {
     if (msgs.size <= 1) return emptyList()
@@ -145,7 +170,7 @@ object SchemaInjectionBridge {
       }
       .mapNotNull { msg ->
         when (msg.role) {
-          "user" -> Message.user(msg.content.text)
+          "user" -> Message.user(renderHistoricalUserText(msg))
           "assistant" -> {
             val toolCalls = msg.tool_calls?.map { tc ->
               val argsMap = try {
@@ -165,12 +190,18 @@ object SchemaInjectionBridge {
       }
   }
 
-  fun buildLastUserInput(msgs: List<ChatMessage>): String {
+  fun buildLastUserInput(
+    msgs: List<ChatMessage>,
+    interleaveImagePlaceholders: Boolean = false,
+  ): String {
     if (msgs.isEmpty()) return ""
     // Native tool-response messages are not yet reliable in the LiteRT SDK, so
     // open tool results are re-rendered into a plain-text instruction block.
     val toolResults = openToolResults(msgs)
-    val newUserText = msgs.last().takeIf { it.role != "tool" }?.content?.text
+    val lastUserMsg = msgs.last().takeIf { it.role != "tool" }
+    val newUserText = lastUserMsg?.let { msg ->
+      PromptBuilder.extractChatContent(msg, interleaveImagePlaceholders)
+    }
     if (toolResults.isEmpty()) return newUserText.orEmpty()
 
     val firstResult = msgs.indexOfFirst { it === toolResults.first() }

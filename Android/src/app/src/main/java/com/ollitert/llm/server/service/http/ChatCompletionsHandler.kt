@@ -33,6 +33,7 @@ import kotlinx.serialization.json.Json
 internal data class ChatCompletionExecution(
   val response: HttpResponse,
   val matchedStopSequence: String? = null,
+  val requestId: String = "",
 )
 
 internal class ChatCompletionsHandler(
@@ -97,16 +98,39 @@ internal class ChatCompletionsHandler(
     val requestId = nextRequestId()
     validateNParam(req.n)?.let { (param, msg) ->
       logEvent("request_rejected id=$requestId endpoint=$endpoint param=$param value=${req.n}")
-      return ChatCompletionExecution(httpBadRequest(msg))
+      return ChatCompletionExecution(httpBadRequest(msg), requestId = requestId)
+    }
+    validateMaxTokensParam("max_tokens", req.max_tokens)?.let { (param, msg) ->
+      logEvent("request_rejected id=$requestId endpoint=$endpoint param=$param value=${req.max_tokens}")
+      return ChatCompletionExecution(httpBadRequest(msg), requestId = requestId)
+    }
+    validateMaxTokensParam("max_completion_tokens", req.max_completion_tokens)?.let { (param, msg) ->
+      logEvent("request_rejected id=$requestId endpoint=$endpoint param=$param value=${req.max_completion_tokens}")
+      return ChatCompletionExecution(httpBadRequest(msg), requestId = requestId)
     }
     val toolChoiceStr = PromptBuilder.resolveToolChoice(req.tool_choice)
-    if (req.tools.isNullOrEmpty() && toolChoiceStr == "required") {
-      return ChatCompletionExecution(httpBadRequest("tool_choice required but tools empty"))
+    PromptBuilder.validateToolChoice(req.tools.orEmpty(), toolChoiceStr)?.let { errMsg ->
+      logEvent("request_rejected id=$requestId endpoint=$endpoint param=tool_choice value=$toolChoiceStr")
+      return ChatCompletionExecution(httpBadRequest(errMsg), requestId = requestId)
     }
     val requestedId = BridgeUtils.resolveRequestedModelId(req.model)
     val model = when (val sel = modelLifecycle.selectModel(req.model)) {
       is ModelLifecycle.ModelSelection.Ok -> sel.model
-      is ModelLifecycle.ModelSelection.Error -> return ChatCompletionExecution(sel.toHttpResponse())
+      is ModelLifecycle.ModelSelection.Error -> return ChatCompletionExecution(sel.toHttpResponse(), requestId = requestId)
+    }
+    val requestHasImages = req.messages.any { msg -> msg.content.parts.any { it.type == "image_url" } }
+    if (requestHasImages && !model.llmSupportImage) {
+      return ChatCompletionExecution(
+        httpBadRequest("Model '${model.name}' does not support image input."),
+        requestId = requestId,
+      )
+    }
+    val requestHasAudio = req.messages.any { msg -> msg.content.parts.any { it.type == "input_audio" } }
+    if (requestHasAudio && !model.llmSupportAudio) {
+      return ChatCompletionExecution(
+        httpBadRequest("Model '${model.name}' does not support audio input."),
+        requestId = requestId,
+      )
     }
     // Build prompt with progressive compaction if context window is exceeded.
     // Two independent toggles: "Truncate History" (drop older messages) and
@@ -118,7 +142,8 @@ internal class ChatCompletionsHandler(
     // The runtime then gets the history as messages. To cut text from the start of the
     // conversation, whole messages must go first.
     val truncateHistory = prefs.autoTruncateHistory || (useSchemaInjection && prefs.autoTrimPrompts)
-    val messages = modelLifecycle.replaceUnusableOldMedia(req.messages, model.llmSupportImage, model.llmSupportAudio)
+    val preparedMedia = modelLifecycle.prepareUnusableOldMedia(req.messages, model.llmSupportImage, model.llmSupportAudio)
+    val messages = preparedMedia.messages
     val trimPrompts = prefs.autoTrimPrompts
     val maxContext = model.maxContextTokens
 
@@ -146,6 +171,16 @@ internal class ChatCompletionsHandler(
     val schemaConversationMessages =
       if (useSchemaInjection) SchemaInjectionBridge.conversationMessages(compactionResult.messages) else emptyList()
     val schemaInjectionMessages = if (useSchemaInjection) SchemaInjectionBridge.buildInitialMessages(schemaConversationMessages) else emptyList()
+    // Under schema injection, earlier turns go into initialMessages as text (with media notes);
+    // only the last turn's media should be attached to the final sendMessageAsync call.
+    val mediaSourceMessages =
+      if (useSchemaInjection) SchemaInjectionBridge.lastTurnMessages(schemaConversationMessages) else compactionResult.messages
+    val hasLastTurnImageParts = model.llmSupportImage && mediaSourceMessages.any { msg ->
+      msg.content.parts.any { it.type == "image_url" }
+    }
+    val hasLastTurnAudioParts = model.llmSupportAudio && mediaSourceMessages.any { msg ->
+      msg.content.parts.any { it.type == "input_audio" }
+    }
 
     // json_schema requests with an actual schema use native constrained decoding
     // (engine enforces valid JSON) — the prompt hint is skipped for them since it
@@ -156,10 +191,23 @@ internal class ChatCompletionsHandler(
     val frequencyPenalty = resolvePenalty(prefs, req.frequency_penalty)
     val presencePenalty = resolvePenalty(prefs, req.presence_penalty)
     // Apply response_format JSON mode prompt injection
+    val isJsonResponseFormat = req.response_format?.type == "json_object" || req.response_format?.type == "json_schema"
+    var schemaInputTrimmedChars = 0
     val prompt = if (useSchemaInjection) {
-      val lastInput = compactionResult.trimmed(SchemaInjectionBridge.buildLastUserInput(schemaConversationMessages))
-      val hasMedia = hasImageParts ||
-        (model.llmSupportAudio && messages.any { msg -> msg.content.parts.any { it.type == "input_audio" } })
+      val rawLastInput = SchemaInjectionBridge.buildLastUserInput(
+        schemaConversationMessages,
+        interleaveImagePlaceholders = hasLastTurnImageParts,
+      )
+      val perModelSystemChars = if (!suppressPerModelSystem && ServerPrefs.isCustomPromptsEnabled(context)) {
+        ServerPrefs.getSystemPrompt(context, model.prefsKey).length
+      } else 0
+      val reservedChars = perModelSystemChars +
+        compactionResult.messages.filter { SchemaInjectionBridge.isInstruction(it) }.sumOf { it.content.text.length } +
+        tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } +
+        schemaInjectionMessages.sumOf { it.toString().length }
+      val lastInput = compactionResult.trimmed(rawLastInput, maxContext, reservedChars, trimPrompts)
+      schemaInputTrimmedChars = rawLastInput.length - lastInput.length
+      val hasMedia = hasLastTurnImageParts || hasLastTurnAudioParts
       InferenceRunner.applyResponseFormat(
         PromptBuilder.withForcedCall(lastInput, tools, toolChoiceStr, hasMedia),
         req.response_format,
@@ -172,30 +220,37 @@ internal class ChatCompletionsHandler(
     val countedPrompt = if (useSchemaInjection) compactionResult.prompt else prompt
     // Store context utilization data in the log entry for per-request display
     recordContextUtilization(logId, countedPrompt, maxContext)
-    // Extract images for multimodal models (before blank-prompt check so image-only requests work).
-    val images = try {
-      if (model.llmSupportImage) {
-        compactionResult.remainingImages(modelLifecycle.decodeImageDataUris(compactionResult.messages))
-      } else {
-        emptyList()
-      }
+    // Decode multimodal payloads once, reusing any already-decoded historical turns and
+    // enforcing shared count/size caps.
+    val (decodedImages, audioClips) = try {
+      modelLifecycle.decodeMediaPayloads(
+        messages = mediaSourceMessages,
+        includeImages = model.llmSupportImage,
+        includeAudio = model.llmSupportAudio,
+        prepared = preparedMedia,
+      )
     } catch (e: InvalidMediaException) {
-      return ChatCompletionExecution(httpBadRequest(e.message.orEmpty()))
+      return ChatCompletionExecution(httpBadRequest(e.message.orEmpty()), requestId = requestId)
     }
-    // Extract audio clips for models that support audio input. Models that don't support audio
-    // silently receive an empty list — same as the image handling pattern above.
-    val audioClips = try {
-      if (model.llmSupportAudio) {
-        modelLifecycle.decodeAudioData(PromptBuilder.extractAudioData(compactionResult.messages))
-      } else {
-        emptyList()
-      }
-    } catch (e: InvalidMediaException) {
-      return ChatCompletionExecution(httpBadRequest(e.message.orEmpty()))
+    val effectiveCompaction = if (useSchemaInjection) {
+      compactionResult.copy(trimmedChars = schemaInputTrimmedChars)
+    } else {
+      compactionResult
+    }
+    val images = if (model.llmSupportImage) {
+      effectiveCompaction.remainingImages(decodedImages, sentText = prompt)
+    } else {
+      emptyList()
     }
 
-    val effectiveThinkingBudget = thinkingBudgetTokens
-      ?: model.configValues.thinkingBudgetTokens()?.takeIf { enableThinkingOverride != false && model.isThinkingEnabled }
+    val effectiveThinkingEnabled = model.llmSupportThinking && (
+      enableThinkingOverride
+        ?: if (thinkingBudgetTokens != null && thinkingBudgetTokens > 0) true else model.isThinkingEnabled
+    )
+    val effectiveThinkingBudget = if (effectiveThinkingEnabled) {
+      thinkingBudgetTokens?.takeIf { it > 0 }
+        ?: model.configValues.thinkingBudgetTokens()?.takeIf { it > 0 }
+    } else null
 
     logEvent("request_start id=$requestId endpoint=$endpoint bodyLength=$bodyLength promptChars=${prompt.length} images=${images.size} audio=${audioClips.size} model=$requestedId resolved=${model.name}" +
       (effectiveThinkingBudget?.let { " thinkBudget=$it" } ?: ""))
@@ -203,9 +258,10 @@ internal class ChatCompletionsHandler(
     if (prompt.isBlank() && images.isEmpty() && audioClips.isEmpty()) {
       logEvent("request_empty id=$requestId endpoint=$endpoint")
       // The Anthropic API also rejects this, and an empty answer is not valid in its format.
-      if (endpoint == "/v1/messages") return ChatCompletionExecution(httpBadRequest("messages: text content must not be empty"))
+      if (endpoint == "/v1/messages") return ChatCompletionExecution(httpBadRequest("messages: text content must not be empty"), requestId = requestId)
       return ChatCompletionExecution(
-        emptyChatResponse(model.name, stream = req.stream == true, logId = logId)
+        emptyChatResponse(model.name, stream = req.stream == true, logId = logId),
+        requestId = requestId,
       )
     }
 
@@ -227,7 +283,18 @@ internal class ChatCompletionsHandler(
     val requestedMaxTokens = req.max_completion_tokens ?: req.max_tokens
     val maxOutputTokens = resolveMaxOutputTokens(prefs, requestedMaxTokens)
 
-    val sampler = resolveSamplerOverrides(model, prefs, req.temperature, req.top_p, req.top_k, requestedMaxTokens, req.seed?.toSamplerSeed(), logId)
+    val sampler = resolveSamplerOverrides(
+      model = model,
+      prefs = prefs,
+      temperature = req.temperature,
+      topP = req.top_p,
+      topK = req.top_k,
+      maxTokens = requestedMaxTokens,
+      seed = req.seed?.toSamplerSeed(),
+      logId = logId,
+      frequencyPenalty = req.frequency_penalty,
+      presencePenalty = req.presence_penalty,
+    )
 
     val stopSeqs = req.stop.ifEmpty { null }
     // Stage the user turns now, but publish them only after inference and response
@@ -318,7 +385,8 @@ internal class ChatCompletionsHandler(
             requestModelId = requestedId,
             prepareConversation = prepareConversation,
             onConversationFinished = cachePublication::finish,
-          )
+          ),
+          requestId = requestId,
         )
       } else {
         ChatCompletionExecution(
@@ -349,7 +417,9 @@ internal class ChatCompletionsHandler(
             prepareConversation = prepareConversation,
             onConversationFinished = cachePublication::finish,
             responseFormatSchema = responseFormatSchema,
-          )
+            suppressThinkingOutput = isJsonResponseFormat,
+          ),
+          requestId = requestId,
         )
       }
     } else {
@@ -382,10 +452,11 @@ internal class ChatCompletionsHandler(
       )
       if (result.text == null) {
         cachePublication.finish(isConversationReusable = false)
-        return ChatCompletionExecution(handleBlockingInferenceError(result.error, logId, context))
+        return ChatCompletionExecution(handleBlockingInferenceError(result.error, logId, context), requestId = requestId)
       }
       val (answer, stopSequenceTriggered, matchedStopSequence) = InferenceRunner.applyStopSequences(result.text, stopSeqs)
-      val text = result.withThinking(answer)
+      // Never prepend <think> tags into JSON-formatted responses; clients expect valid JSON in content.
+      val text = if (isJsonResponseFormat) answer else result.withThinking(answer)
       // Anthropic clients do not send thinking back, also when the model wrote the tags into its answer.
       val reusableText = if (endpoint == "/v1/messages") AnthropicConverter.splitThinkingAndText(text).second else text
       val completionStopSequence = matchedStopSequence.takeIf { stopSequenceTriggered }
@@ -403,25 +474,31 @@ internal class ChatCompletionsHandler(
           if (logId != null) RequestLogStore.update(logId) { it.copy(hasToolCalls = true) }
           val isNativeCall = useSchemaInjection && schemaInjectionToolCalls.isNotEmpty()
           val source = if (isNativeCall) "schema_injection" else "text_parse"
-          // Text before a native call is an answer. Text with a parsed call contains the call itself.
-          val answerText = if (isNativeCall) text else ""
+          // Text before a native call is an answer. Text with a parsed call contains the call itself,
+          // so drop the raw call text but keep any native thinking block so clients still receive it.
+          val answerText = when {
+            isNativeCall -> text
+            !result.thinking.isNullOrEmpty() && !isJsonResponseFormat -> "<think>${result.thinking}</think>"
+            else -> ""
+          }
           logEvent("request_tool_calls id=$requestId endpoint=$endpoint tools=${toolCalls.joinToString(",") { it.function.name }} count=${toolCalls.size} source=$source")
           val completionTokens = estimateTokens(answerText) + estimateTokens(toolCalls.joinToString("") { it.function.arguments })
-          val timings = PayloadBuilders.buildTimings(promptTokens, completionTokens)
+          val timings = PayloadBuilders.buildTimingsFromValues(promptTokens, completionTokens, result.ttfbMs, result.totalMs)
           val responseJson = json.encodeToString(PayloadBuilders.chatResponseWithToolCalls(model.name, toolCalls, promptLen = countedPrompt.length, timings = timings, text = answerText))
           captureResponse(responseJson)
           cachePublication.finish(
             isConversationReusable = !stopSequenceTriggered,
             assistantText = reusableText,
           )
-          return ChatCompletionExecution(httpOkJson(responseJson), completionStopSequence)
+          return ChatCompletionExecution(httpOkJson(responseJson), completionStopSequence, requestId = requestId)
         }
       }
 
-      val completionTokens = estimateTokens(text)
+      val completionTokens = estimateTokens(text) +
+        if (isJsonResponseFormat) estimateTokens(result.thinking.orEmpty()) else 0
       val finishReason =
-        if (stopSequenceTriggered) FinishReason.STOP else result.finishReason(answer, maxOutputTokens, model)
-      val timings = PayloadBuilders.buildTimings(promptTokens, completionTokens)
+        if (stopSequenceTriggered) FinishReason.STOP else result.finishReason(answer, maxOutputTokens, model, promptTokens)
+      val timings = PayloadBuilders.buildTimingsFromValues(promptTokens, completionTokens, result.ttfbMs, result.totalMs)
       val responseJson = json.encodeToString(
         PayloadBuilders.chatResponseWithText(
           model.name,
@@ -429,6 +506,7 @@ internal class ChatCompletionsHandler(
           promptLen = countedPrompt.length,
           finishReason = finishReason,
           timings = timings,
+          completionTokensOverride = completionTokens,
         )
       )
       captureResponse(responseJson)
@@ -436,7 +514,7 @@ internal class ChatCompletionsHandler(
         isConversationReusable = !stopSequenceTriggered,
         assistantText = reusableText,
       )
-      ChatCompletionExecution(httpOkJson(responseJson), completionStopSequence)
+      ChatCompletionExecution(httpOkJson(responseJson), completionStopSequence, requestId = requestId)
     }
   }
 

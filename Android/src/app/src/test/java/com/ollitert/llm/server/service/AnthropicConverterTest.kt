@@ -417,6 +417,28 @@ class AnthropicConverterTest {
   }
 
   @Test
+  fun splitThinkingHandlesLeadingWhitespaceBeforeTag() {
+    val (thinking, rest) = AnthropicConverter.splitThinkingAndText("\n  <think>step 1</think>Final answer")
+    assertEquals("step 1", thinking)
+    assertEquals("Final answer", rest)
+  }
+
+  @Test
+  fun toInternalChatRequestRejectsNonPositiveMaxTokens() {
+    for (badValue in listOf(0, -5)) {
+      val err = runCatching {
+        val parsed = AnthropicConverter.parseRequest(
+          json,
+          """{"model":"local","max_tokens":$badValue,"messages":[{"role":"user","content":"hi"}]}""",
+        )
+        AnthropicConverter.toInternalChatRequest(parsed)
+      }.exceptionOrNull()
+      assertTrue("Expected AnthropicConversionError for max_tokens=$badValue", err is AnthropicConversionError)
+      assertEquals("invalid_request_error", (err as AnthropicConversionError).errorType)
+    }
+  }
+
+  @Test
   fun responseHandlesExplicitNullToolCalls() {
     // PayloadBuilders serializes ChatResponse with encodeDefaults=true so tool_calls
     // appears as JSON null on the wire. Calling .jsonArray on a JsonNull would throw

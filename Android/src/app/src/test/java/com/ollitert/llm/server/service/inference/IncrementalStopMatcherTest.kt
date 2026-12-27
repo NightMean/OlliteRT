@@ -17,7 +17,9 @@
 package com.ollitert.llm.server.service.inference
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -127,14 +129,11 @@ class IncrementalStopMatcherTest {
       idx = matcher.findNewMatch(sb)
       if (idx != null) break
     }
-    assertEquals(batch.second, idx != null || batch.second)
-    if (idx != null) {
-      assertEquals(batch.first, sb.substring(0, idx.index))
-      assertEquals(batch.third, idx.sequence)
-    } else {
-      assertEquals(batch.first, sb.toString())
-      assertNull(batch.third)
-    }
+    assertTrue("Expected batch stop match on test fixture", batch.second)
+    assertEquals(batch.second, idx != null)
+    assertNotNull(idx)
+    assertEquals(batch.first, sb.substring(0, idx!!.index))
+    assertEquals(batch.third, idx.sequence)
   }
 
   @Test

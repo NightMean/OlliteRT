@@ -78,15 +78,20 @@ internal class ConversationDispatchSession(
   /**
    * Per-request thinking override resolved against model capability. Forced-on requests
    * on a model without thinking support are silently downgraded to off (capability wins).
+   * A positive per-request thinking budget implies thinking enabled unless explicitly disabled.
    */
   val enableThinking: Boolean =
     if (model.llmSupportThinking) {
-      enableThinkingOverride ?: model.isThinkingEnabled
+      enableThinkingOverride
+        ?: if (thinkingBudgetTokens != null && thinkingBudgetTokens > 0) true else model.isThinkingEnabled
     } else {
       false
     }
-  val extraContext: Map<String, String>? =
-    if (enableThinking) mapOf("enable_thinking" to "true") else null
+
+  // Pass an explicit Boolean (not a String) for both true and false on thinking-capable
+  // models so Jinja templates whose default is true when undefined still disable thinking.
+  val extraContext: Map<String, Any>? =
+    if (model.llmSupportThinking) mapOf("enable_thinking" to enableThinking) else null
 
   /** Native tool calls captured during inference when schema injection is active. */
   val capturedNativeToolCalls = AtomicReference<List<com.google.ai.edge.litertlm.ToolCall>?>(null)
@@ -170,19 +175,19 @@ internal class ConversationDispatchSession(
   /**
    * Native per-turn thinking channel config.
    *
-   * Precedence: an explicit request budget (Anthropic budget_tokens) wins; otherwise
-   * the model's configured per-model budget applies when thinking is enabled; with
-   * neither, thinking keeps using the enable_thinking template variable so existing
-   * model behavior is unchanged.
+   * When thinking is disabled on a thinking-capable model, explicitly emit
+   * `ThinkingConfig(enableThinking = false)` so the native thinking channel is suppressed.
+   * When enabled, an explicit request budget wins over the per-model budget; with neither,
+   * thinking remains unbounded via the `enable_thinking` template context.
    */
-  private val sdkThinkingConfig: com.google.ai.edge.litertlm.ThinkingConfig?
+  internal val sdkThinkingConfig: com.google.ai.edge.litertlm.ThinkingConfig?
     get() = when {
       !model.llmSupportThinking -> null
-      thinkingBudgetTokens != null ->
+      !enableThinking -> com.google.ai.edge.litertlm.ThinkingConfig(enableThinking = false)
+      thinkingBudgetTokens != null && thinkingBudgetTokens > 0 ->
         com.google.ai.edge.litertlm.ThinkingConfig(enableThinking = true, thinkingTokenBudget = thinkingBudgetTokens)
-      enableThinking -> model.configValues.thinkingBudgetTokens()?.takeIf { it > 0 }
+      else -> model.configValues.thinkingBudgetTokens()?.takeIf { it > 0 }
         ?.let { com.google.ai.edge.litertlm.ThinkingConfig(enableThinking = true, thinkingTokenBudget = it) }
-      else -> null
     }
 
   /** Native repetition penalties; null when the request carries neither penalty. */

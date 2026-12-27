@@ -57,7 +57,7 @@ internal fun parseTranscriptionTemperature(value: String?): Double? {
 class AudioTranscriptionHandler(
   private val context: Context,
   private val inferenceRunner: InferenceRunner,
-  private val modelLifecycle: ModelLifecycle,
+  @Suppress("UNUSED_PARAMETER") modelLifecycle: ModelLifecycle,
   private val nextRequestId: () -> String,
 ) {
 
@@ -165,7 +165,8 @@ class AudioTranscriptionHandler(
 
     val configSnapshot = resolveSamplerOverrides(model, prefs, temperature, topP = null, topK = null, maxTokens = null, seed = null, logId)
 
-    // Run inference
+    // Run inference — suppress per-model chat system prompt and thinking channel so
+    // transcription returns clean transcript text without chat persona or reasoning overhead.
     val inferenceStart = SystemClock.elapsedRealtime()
     val (rawOutput, llmError) = inferenceRunner.runLlm(
       model = model,
@@ -176,6 +177,9 @@ class AudioTranscriptionHandler(
       audioClips = listOf(audioBytes),
       logId = logId,
       configSnapshot = configSnapshot,
+      prefs = prefs,
+      suppressPerModelSystem = true,
+      enableThinkingOverride = false,
       maxOutputToken = null,
     )
     val inferenceMs = SystemClock.elapsedRealtime() - inferenceStart
@@ -245,11 +249,12 @@ class AudioTranscriptionHandler(
       )
     }
 
-    val inferenceSeconds = inferenceMs / 1000.0
+    // Report actual WAV PCM duration when available; compressed formats have no cheap header duration.
+    val audioDurationSeconds = wavInfo?.durationSeconds ?: 0.0
 
     val responseBody = when (responseFormat) {
       "text" -> TranscriptionFormatter.toText(text)
-      "verbose_json" -> TranscriptionFormatter.toVerboseJson(text, language, inferenceSeconds)
+      "verbose_json" -> TranscriptionFormatter.toVerboseJson(text, language, audioDurationSeconds)
       else -> TranscriptionFormatter.toJson(text)
     }
 

@@ -58,6 +58,10 @@ internal class CompletionsHandler(
       logEvent("request_rejected id=$requestId endpoint=/v1/completions param=$param value=${req.best_of}")
       return httpBadRequest(msg)
     }
+    validateMaxTokensParam("max_tokens", req.max_tokens)?.let { (param, msg) ->
+      logEvent("request_rejected id=$requestId endpoint=/v1/completions param=$param value=${req.max_tokens}")
+      return httpBadRequest(msg)
+    }
     val model = when (val sel = modelLifecycle.selectModel(req.model)) {
       is ModelLifecycle.ModelSelection.Ok -> sel.model
       is ModelLifecycle.ModelSelection.Error -> return sel.toHttpResponse()
@@ -88,6 +92,8 @@ internal class CompletionsHandler(
       maxTokens = req.max_tokens,
       seed = req.seed?.toSamplerSeed(),
       logId = logId,
+      frequencyPenalty = req.frequency_penalty,
+      presencePenalty = req.presence_penalty,
     )
     val maxOutputTokens = resolveMaxOutputTokens(prefs, req.max_tokens)
     val frequencyPenalty = resolvePenalty(prefs, req.frequency_penalty)
@@ -109,6 +115,7 @@ internal class CompletionsHandler(
         configSnapshot = sampler,
         json = json,
         prefs = prefs,
+        suppressPerModelSystem = true,
         frequencyPenalty = frequencyPenalty,
         presencePenalty = presencePenalty,
         maxOutputToken = maxOutputTokens,
@@ -123,6 +130,7 @@ internal class CompletionsHandler(
         logId = logId,
         configSnapshot = sampler,
         prefs = prefs,
+        suppressPerModelSystem = true,
         frequencyPenalty = frequencyPenalty,
         presencePenalty = presencePenalty,
         maxOutputToken = maxOutputTokens,
@@ -134,8 +142,8 @@ internal class CompletionsHandler(
       val promptTokens = estimateTokens(prompt)
       val completionTokens = estimateTokens(text)
       val finishReasonCompl =
-        if (stopSequenceTriggered) FinishReason.STOP else result.finishReason(answer, maxOutputTokens, model)
-      val timings = PayloadBuilders.buildTimings(promptTokens, completionTokens)
+        if (stopSequenceTriggered) FinishReason.STOP else result.finishReason(answer, maxOutputTokens, model, promptTokens)
+      val timings = PayloadBuilders.buildTimingsFromValues(promptTokens, completionTokens, result.ttfbMs, result.totalMs)
       val responseJson = json.encodeToString(
         CompletionResponse(
           id = BridgeUtils.generateCompletionId(),

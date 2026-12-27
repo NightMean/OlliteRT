@@ -19,37 +19,46 @@ package com.ollitert.llm.server.service
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SchemaInjectionBridgeTest {
 
+  private val json = Json { ignoreUnknownKeys = true }
+
   @Test
   fun toolSpecsToProviders_convertsValidSpec() {
-    val specs = listOf(
-      ToolSpec(
-        type = "function",
-        function = ToolFunctionDef(
-          name = "get_weather",
-          description = "Get weather for a city",
-          parameters = buildJsonObject {
-            put("type", JsonPrimitive("object"))
-            putJsonObject("properties") {
-              putJsonObject("city") {
-                put("type", JsonPrimitive("string"))
-              }
+    val spec = ToolSpec(
+      type = "function",
+      function = ToolFunctionDef(
+        name = "get_weather",
+        description = "Get weather for a city",
+        parameters = buildJsonObject {
+          put("type", JsonPrimitive("object"))
+          putJsonObject("properties") {
+            putJsonObject("city") {
+              put("type", JsonPrimitive("string"))
             }
-          },
-        ),
+          }
+        },
       ),
     )
-    val providers = SchemaInjectionBridge.toolSpecsToProviders(specs)
+    val providers = SchemaInjectionBridge.toolSpecsToProviders(listOf(spec))
     assertEquals(1, providers.size)
+    val descriptionObj = json.parseToJsonElement(SchemaInjectionBridge.toolSpecDescriptionJson(spec)).jsonObject
+    assertEquals("get_weather", descriptionObj["name"]!!.jsonPrimitive.content)
+    assertEquals("Get weather for a city", descriptionObj["description"]!!.jsonPrimitive.content)
+    val cityProp = descriptionObj["parameters"]!!.jsonObject["properties"]!!.jsonObject["city"]!!.jsonObject
+    assertEquals("string", cityProp["type"]!!.jsonPrimitive.content)
   }
 
   @Test
@@ -126,6 +135,52 @@ class SchemaInjectionBridgeTest {
     )
     val result = SchemaInjectionBridge.buildInitialMessages(msgs)
     assertEquals(2, result.size)
+    assertEquals("Hello", result[0].toString())
+    assertEquals("Hi there", result[1].toString())
+  }
+
+  @Test
+  fun buildInitialMessagesReplacesHistoricalMediaWithPlaceholders() {
+    val msgs = listOf(
+      ChatMessage(
+        role = "user",
+        content = ChatContent(
+          text = "Earlier photo",
+          parts = listOf(
+            ContentPart(type = "image_url", image_url = ImageUrl("data:image/png;base64,AAAA")),
+            ContentPart(type = "input_audio", input_audio = InputAudio(data = "BBBB", format = "wav")),
+            ContentPart(type = "text", text = "Earlier photo"),
+          ),
+        ),
+      ),
+      ChatMessage(role = "assistant", content = ChatContent("Got it")),
+      ChatMessage(role = "user", content = ChatContent("Follow-up")),
+    )
+    val initial = SchemaInjectionBridge.buildInitialMessages(msgs)
+    assertEquals(2, initial.size)
+    assertEquals("[image] [audio] Earlier photo", initial[0].toString())
+    assertEquals(listOf(msgs.last()), SchemaInjectionBridge.lastTurnMessages(msgs))
+  }
+
+  @Test
+  fun buildLastUserInputInterleavesImagePlaceholdersWhenRequested() {
+    val msgs = listOf(
+      ChatMessage(
+        role = "user",
+        content = ChatContent(
+          text = "What is this?",
+          parts = listOf(
+            ContentPart(type = "text", text = "What is this?"),
+            ContentPart(type = "image_url", image_url = ImageUrl("data:image/jpeg;base64,AAAA")),
+          ),
+        ),
+      ),
+    )
+    val withMarks = SchemaInjectionBridge.buildLastUserInput(msgs, interleaveImagePlaceholders = true)
+    val withoutMarks = SchemaInjectionBridge.buildLastUserInput(msgs, interleaveImagePlaceholders = false)
+    assertEquals("${PromptBuilder.IMAGE_PLACEHOLDER}What is this?", withMarks)
+    assertFalse(withoutMarks.contains(PromptBuilder.IMAGE_PLACEHOLDER))
+    assertEquals("What is this?", withoutMarks)
   }
 
   @Test

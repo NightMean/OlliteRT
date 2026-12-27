@@ -43,6 +43,7 @@ internal class AnthropicMessagesFormat(
   // disconnect-vs-stall cases can be distinguished post-hoc. Cheap (one Log.i per
   // event), but still gated to avoid spamming logcat in normal use.
   private val verboseDebug: Boolean = false,
+  private val estimatedInputTokens: Int = 0,
 ) : StreamingFormat {
   private val msgId = "msg_${java.util.UUID.randomUUID().toString().replace("-", "").take(24)}"
   override val sourceTag = "executeStreaming_messages"
@@ -74,10 +75,11 @@ internal class AnthropicMessagesFormat(
 
   override val emitsHeaderEarly: Boolean = true
 
-  override suspend fun emitHeader(writer: SseWriter) {
+  override suspend fun emitHeader(writer: SseWriter, promptTokens: Int) {
     val escapedModel = BridgeUtils.escapeSseText(requestModelId)
+    val inputTokens = if (promptTokens > 0) promptTokens else estimatedInputTokens
     val payload =
-      """{"type":"message_start","message":{"id":"$msgId","type":"message","role":"assistant","model":"$escapedModel","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}"""
+      """{"type":"message_start","message":{"id":"$msgId","type":"message","role":"assistant","model":"$escapedModel","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":$inputTokens,"output_tokens":0}}}"""
     emitSse(writer, "message_start", payload)
   }
 

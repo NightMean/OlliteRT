@@ -49,9 +49,16 @@ internal fun validateNParam(n: Int?): Pair<String, String>? {
   return null
 }
 
-/** Returns (paramName, errorMessage) if best_of > 1, null if valid. */
+/** Returns (paramName, errorMessage) if best_of is invalid, null if valid. */
 internal fun validateBestOfParam(bestOf: Int?): Pair<String, String>? {
+  if (bestOf != null && bestOf < 1) return "best_of" to "Invalid value for best_of: must be >= 1."
   if (bestOf != null && bestOf > 1) return "best_of" to "This server does not support best_of > 1. Omit the parameter or set best_of=1."
+  return null
+}
+
+/** Returns (paramName, errorMessage) if a max-tokens parameter is <= 0, null if valid or omitted. */
+internal fun validateMaxTokensParam(paramName: String, value: Int?): Pair<String, String>? {
+  if (value != null && value <= 0) return paramName to "Invalid value for $paramName: must be >= 1."
   return null
 }
 
@@ -87,6 +94,8 @@ internal fun resolveSamplerOverrides(
   maxTokens: Int?,
   seed: Int?,
   logId: String?,
+  frequencyPenalty: Double? = null,
+  presencePenalty: Double? = null,
 ): Map<String, Any>? {
   val ignore = prefs.ignoreClientSamplerParams
   val effectiveTemp = temperature.takeUnless { ignore }
@@ -95,7 +104,7 @@ internal fun resolveSamplerOverrides(
   // The app setting is an intentional server-wide override; blank preserves the client seed.
   val effectiveSeed = prefs.defaultSeed ?: seed.takeUnless { ignore }
   if (ignore && logId != null) {
-    val ignored = describeClientSamplerParams(temperature, topP, topK, maxTokens, seed)
+    val ignored = describeClientSamplerParams(temperature, topP, topK, maxTokens, seed, frequencyPenalty, presencePenalty)
     if (ignored != null) RequestLogStore.update(logId) { it.copy(ignoredClientParams = ignored) }
   }
   return buildPerRequestConfig(model, effectiveTemp, effectiveTopP, effectiveTopK, effectiveSeed)
@@ -107,12 +116,16 @@ internal fun describeClientSamplerParams(
   topK: Int?,
   maxTokens: Int?,
   seed: Int? = null,
+  frequencyPenalty: Double? = null,
+  presencePenalty: Double? = null,
 ): String? = listOfNotNull(
   temperature?.let { "temperature=$it" },
   topP?.let { "top_p=$it" },
   topK?.let { "top_k=$it" },
   maxTokens?.let { "max_tokens=$it" },
   seed?.let { "seed=$it" },
+  frequencyPenalty?.let { "frequency_penalty=$it" },
+  presencePenalty?.let { "presence_penalty=$it" },
 ).joinToString(", ").ifEmpty { null }
 
 /**
@@ -149,9 +162,15 @@ internal fun Long.toSamplerSeed(): Int =
 internal fun resolveMaxOutputTokens(prefs: RequestPrefsSnapshot, requested: Int?): Int? =
   requested?.takeIf { it > 0 && !prefs.ignoreClientSamplerParams }
 
-/** The limit that ends a response first: the client's output limit or the context size. */
-internal fun effectiveOutputLimit(maxOutputTokens: Int?, maxContextTokens: Int?): Int? =
-  listOfNotNull(maxOutputTokens, maxContextTokens).minOrNull()
+/** The limit that ends a response first: the client's output limit or the remaining context window. */
+internal fun effectiveOutputLimit(
+  maxOutputTokens: Int?,
+  maxContextTokens: Int?,
+  promptTokens: Int = 0,
+): Int? {
+  val contextCeiling = maxContextTokens?.let { (it - promptTokens.coerceAtLeast(0)).coerceAtLeast(1) }
+  return listOfNotNull(maxOutputTokens, contextCeiling).minOrNull()
+}
 
 /**
  * Tokens to compare with the output limit. The runtime sends one piece per token, which is
@@ -162,11 +181,16 @@ internal fun countForLimit(model: Model, estimatedTokens: Int, generatedChunks: 
   if (model.isSpeculativeDecodingEnabled) maxOf(estimatedTokens, generatedChunks) else generatedChunks
 
 /** Finish reason for a blocking response. [answer] is the text after stop sequences. */
-internal fun LlmRunResult.finishReason(answer: String, maxOutputTokens: Int?, model: Model): String =
+internal fun LlmRunResult.finishReason(
+  answer: String,
+  maxOutputTokens: Int?,
+  model: Model,
+  promptTokens: Int = 0,
+): String =
   FinishReason.of(
     FinishReason.reachedLimit(
       countForLimit(model, estimateTokens(answer) + estimateTokens(thinking.orEmpty()), generatedChunks),
-      effectiveOutputLimit(maxOutputTokens, model.maxContextTokens),
+      effectiveOutputLimit(maxOutputTokens, model.maxContextTokens, promptTokens),
     ),
   )
 

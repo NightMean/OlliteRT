@@ -280,15 +280,21 @@ object ResponseRenderer {
    * Then a single finish_reason chunk at the end.
    * Does NOT include [DONE] — caller should emit SSE_DONE separately.
    */
-  fun buildChatStreamToolCallChunks(chatId: String, modelId: String, now: Long, toolCalls: List<ToolCall>): String {
+  fun buildChatStreamToolCallChunks(
+    chatId: String,
+    modelId: String,
+    now: Long,
+    toolCalls: List<ToolCall>,
+    includeRole: Boolean = true,
+  ): String {
     return buildString {
       for ((index, toolCall) in toolCalls.withIndex()) {
         val escapedName = BridgeUtils.escapeSseText(toolCall.function.name)
         val escapedArgs = BridgeUtils.escapeSseText(toolCall.function.arguments)
         val callId = toolCall.id
 
-        // Chunk: role (first call only) + tool_calls entry with name and empty arguments
-        val roleField = if (index == 0) """"role":"assistant","content":null,""" else ""
+        // Chunk: role (first call only, skipped if header chunk was already emitted) + tool_calls entry
+        val roleField = if (includeRole && index == 0) """"role":"assistant","content":null,""" else ""
         append("""data: {"id":"$chatId","object":"chat.completion.chunk","created":$now,"model":"$modelId","choices":[{"index":0,"delta":{${roleField}"tool_calls":[{"index":$index,"id":"$callId","type":"function","function":{"name":"$escapedName","arguments":""}}]},"logprobs":null,"finish_reason":null}]}""")
         append("\n\n")
         // Chunk: arguments delta for this tool call

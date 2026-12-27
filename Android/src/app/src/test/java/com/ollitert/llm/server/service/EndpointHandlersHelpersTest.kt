@@ -239,4 +239,51 @@ class EndpointHandlersHelpersTest {
     assertEquals(FinishReason.LENGTH, result.finishReason("", maxOutputTokens = 200, model = speculative))
     assertEquals(FinishReason.STOP, result.finishReason("", maxOutputTokens = 400, model = speculative))
   }
+
+  @Test
+  fun effectiveOutputLimitSubtractsPromptTokensFromContextWindow() {
+    // Remaining context = 1024 - 900 = 124, smaller than requested 500 -> ceiling is 124.
+    assertEquals(124, effectiveOutputLimit(maxOutputTokens = 500, maxContextTokens = 1024, promptTokens = 900))
+    // Requested 64 is smaller than remaining context 124 -> ceiling is 64.
+    assertEquals(64, effectiveOutputLimit(maxOutputTokens = 64, maxContextTokens = 1024, promptTokens = 900))
+    // Prompt exceeding context still clamps remaining ceiling to at least 1.
+    assertEquals(1, effectiveOutputLimit(maxOutputTokens = null, maxContextTokens = 1024, promptTokens = 2000))
+  }
+
+  @Test
+  fun describeClientSamplerParamsIncludesPenalties() {
+    val result = describeClientSamplerParams(
+      temperature = null,
+      topP = null,
+      topK = null,
+      maxTokens = null,
+      seed = null,
+      frequencyPenalty = 0.5,
+      presencePenalty = 0.25,
+    )!!
+    assertTrue(result.contains("frequency_penalty=0.5"))
+    assertTrue(result.contains("presence_penalty=0.25"))
+  }
+
+  @Test
+  fun clampTopKAllowsGreedyDecodingOfOne() {
+    assertEquals(1, clampTopK(1))
+    assertEquals(1, clampTopK(0))
+  }
+
+  @Test
+  fun validateToolChoiceRejectsUnknownFunctionName() {
+    val tools = listOf(ToolSpec(function = ToolFunctionDef("get_weather")))
+    assertNull(PromptBuilder.validateToolChoice(tools, null))
+    assertNull(PromptBuilder.validateToolChoice(tools, "auto"))
+    assertNull(PromptBuilder.validateToolChoice(tools, "none"))
+    assertNull(PromptBuilder.validateToolChoice(tools, "required"))
+    assertNull(PromptBuilder.validateToolChoice(tools, "get_weather"))
+
+    val missingFnError = PromptBuilder.validateToolChoice(tools, "nonexistent_tool")!!
+    assertTrue(missingFnError.contains("nonexistent_tool"))
+
+    val emptyRequiredError = PromptBuilder.validateToolChoice(emptyList(), "required")!!
+    assertTrue(emptyRequiredError.contains("tools empty"))
+  }
 }

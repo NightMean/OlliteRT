@@ -1,0 +1,486 @@
+/*
+ * Copyright 2025-2026 @NightMean (https://github.com/NightMean)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.ollitert.llm.server.service.http
+
+import android.content.Context
+import android.util.Log
+import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.ModelCapability
+import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
+import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
+import com.ollitert.llm.server.runtime.ConversationCacheTracker
+import com.ollitert.llm.server.service.inference.InferenceRunner
+import com.ollitert.llm.server.service.inference.LlmRunResult
+import com.ollitert.llm.server.service.inference.ModelLifecycle
+import com.ollitert.llm.server.service.inference.PreparedMultimodalMessages
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.slot
+import io.mockk.unmockkAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class EndpointHandlerContractsTest {
+
+  private val json = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+  }
+  private val context: Context = mockk(relaxed = true)
+  private val inferenceRunner: InferenceRunner = mockk(relaxed = true)
+  private val modelLifecycle: ModelLifecycle = mockk(relaxed = true)
+
+  private fun textOnlyModel() = Model(name = "text-only", capabilities = emptySet())
+
+  private fun stubModelLifecycle(model: Model) {
+    every { modelLifecycle.selectModel(any()) } returns ModelLifecycle.ModelSelection.Ok(model)
+    every { modelLifecycle.prepareUnusableOldMedia(any(), any(), any()) } answers {
+      PreparedMultimodalMessages(firstArg())
+    }
+    every { modelLifecycle.decodeMediaPayloads(any(), any(), any(), any()) } returns
+      (emptyList<ByteArray>() to emptyList())
+  }
+
+  @Before
+  fun setUp() {
+    mockkStatic(Log::class)
+    every { Log.d(any(), any()) } returns 0
+    every { Log.i(any(), any()) } returns 0
+    every { Log.w(any<String>(), any<String>()) } returns 0
+    every { Log.e(any(), any()) } returns 0
+    ServerMetrics.resetForTesting()
+    ConversationCacheTracker.invalidateCachedTurns("text-only")
+  }
+
+  @After
+  fun tearDown() {
+    ConversationCacheTracker.invalidateCachedTurns("text-only")
+    ServerMetrics.resetForTesting()
+    unmockkAll()
+  }
+
+  // ── ChatCompletionsHandler ───────────────────────────────────────────────
+
+  @Test
+  fun chatRejectsImageAndAudioWhenModelLacksCapability() = runBlocking {
+    stubModelLifecycle(textOnlyModel())
+    val handler = ChatCompletionsHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+
+    val imageResp = handler.handleChatCompletion(
+      """{"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]}]}""",
+    )
+    assertEquals(400, imageResp.statusCode)
+    assertTrue((imageResp as HttpResponse.Json).body.contains("does not support image input"))
+
+    val audioResp = handler.handleChatCompletion(
+      """{"messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}]}]}""",
+    )
+    assertEquals(400, audioResp.statusCode)
+    assertTrue((audioResp as HttpResponse.Json).body.contains("does not support audio input"))
+  }
+
+  @Test
+  fun chatRejectsNonPositiveMaxTokensAndUnknownToolChoice() = runBlocking {
+    stubModelLifecycle(textOnlyModel())
+    val handler = ChatCompletionsHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+
+    val badMax = handler.handleChatCompletion(
+      """{"messages":[{"role":"user","content":"hi"}],"max_tokens":0}""",
+    )
+    assertEquals(400, badMax.statusCode)
+
+    val badMaxCompletion = handler.handleChatCompletion(
+      """{"messages":[{"role":"user","content":"hi"}],"max_completion_tokens":-3}""",
+    )
+    assertEquals(400, badMaxCompletion.statusCode)
+
+    val badToolChoice = handler.handleChatCompletion(
+      """{"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"get_weather"}}],"tool_choice":{"type":"function","function":{"name":"missing_fn"}}}""",
+    )
+    assertEquals(400, badToolChoice.statusCode)
+    assertTrue((badToolChoice as HttpResponse.Json).body.contains("missing_fn"))
+  }
+
+  @Test
+  fun chatJsonResponseFormatOmitsThinkTagsAndUsesPerResultTimings() = runBlocking {
+    val model = Model(name = "text-only", capabilities = setOf(ModelCapability.THINKING))
+    stubModelLifecycle(model)
+    // Seed different values in global ServerMetrics to prove the response uses LlmRunResult's own timings.
+    ServerMetrics.recordTtfb(9999L)
+    ServerMetrics.recordLatency(19999L)
+
+    coEvery {
+      inferenceRunner.runLlm(
+        model = any(),
+        prompt = any(),
+        requestId = any(),
+        endpoint = any(),
+        timeoutSeconds = any(),
+        countedPrompt = any(),
+        images = any(),
+        audioClips = any(),
+        eagerVisionInit = any(),
+        logId = any(),
+        configSnapshot = any(),
+        prefs = any(),
+        schemaInjectionProviders = any(),
+        schemaInjectionMessages = any(),
+        onNativeToolCalls = any(),
+        suppressPerModelSystem = any(),
+        enableThinkingOverride = any(),
+        incrementalUserText = any(),
+        conversationCacheGeneration = any(),
+        prepareConversation = any(),
+        responseFormatSchema = any(),
+        thinkingBudgetTokens = any(),
+        frequencyPenalty = any(),
+        presencePenalty = any(),
+        maxOutputToken = any(),
+      )
+    } returns LlmRunResult(
+      text = """{"answer":42}""",
+      error = null,
+      thinking = "step1 step2 step3 step4",
+      generatedChunks = 10,
+      ttfbMs = 50L,
+      totalMs = 250L,
+    )
+
+    val handler = ChatCompletionsHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+    val resp = handler.handleChatCompletion(
+      """{"messages":[{"role":"user","content":"json please"}],"response_format":{"type":"json_object"}}""",
+    ) as HttpResponse.Json
+
+    assertEquals(200, resp.statusCode)
+    val root = json.parseToJsonElement(resp.body).jsonObject
+    val content = root["choices"]!!.jsonArray[0].jsonObject["message"]!!.jsonObject["content"]!!.jsonPrimitive.content
+    assertEquals("""{"answer":42}""", content)
+    assertFalse(content.contains("<think>"))
+
+    val timings = root["timings"]!!.jsonObject
+    assertEquals(50.0, timings["prompt_ms"]!!.jsonPrimitive.double, 0.01)
+    assertEquals(200.0, timings["predicted_ms"]!!.jsonPrimitive.double, 0.01)
+    val usageCompletion = root["usage"]!!.jsonObject["completion_tokens"]!!.jsonPrimitive.int
+    val predictedN = timings["predicted_n"]!!.jsonPrimitive.int
+    assertEquals(predictedN, usageCompletion)
+    assertTrue("completion_tokens must include hidden thinking tokens", usageCompletion > 3)
+  }
+
+  @Test
+  fun chatTextParsedToolCallPreservesNativeThinkingBlock() = runBlocking {
+    val model = Model(name = "text-only", capabilities = setOf(ModelCapability.THINKING))
+    stubModelLifecycle(model)
+    coEvery {
+      inferenceRunner.runLlm(
+        model = any(),
+        prompt = any(),
+        requestId = any(),
+        endpoint = any(),
+        timeoutSeconds = any(),
+        countedPrompt = any(),
+        images = any(),
+        audioClips = any(),
+        eagerVisionInit = any(),
+        logId = any(),
+        configSnapshot = any(),
+        prefs = any(),
+        schemaInjectionProviders = any(),
+        schemaInjectionMessages = any(),
+        onNativeToolCalls = any(),
+        suppressPerModelSystem = any(),
+        enableThinkingOverride = any(),
+        incrementalUserText = any(),
+        conversationCacheGeneration = any(),
+        prepareConversation = any(),
+        responseFormatSchema = any(),
+        thinkingBudgetTokens = any(),
+        frequencyPenalty = any(),
+        presencePenalty = any(),
+        maxOutputToken = any(),
+      )
+    } returns LlmRunResult(
+      text = """{"name":"get_weather","arguments":{"city":"Paris"}}""",
+      error = null,
+      thinking = "Need to check weather",
+      ttfbMs = 20L,
+      totalMs = 80L,
+    )
+
+    val handler = ChatCompletionsHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+    val resp = handler.handleChatCompletion(
+      """{"messages":[{"role":"user","content":"weather?"}],"tools":[{"type":"function","function":{"name":"get_weather"}}]}""",
+      prefs = RequestPrefsSnapshot(schemaInjectionToolCalling = false),
+    ) as HttpResponse.Json
+
+    assertEquals(200, resp.statusCode)
+    val message = json.parseToJsonElement(resp.body).jsonObject["choices"]!!.jsonArray[0].jsonObject["message"]!!.jsonObject
+    assertEquals("<think>Need to check weather</think>", message["content"]!!.jsonPrimitive.content)
+    assertEquals("get_weather", message["tool_calls"]!!.jsonArray[0].jsonObject["function"]!!.jsonObject["name"]!!.jsonPrimitive.content)
+  }
+
+  // ── ResponsesHandler ─────────────────────────────────────────────────────
+
+  @Test
+  fun responsesRejectsUnsupportedImageAndNonPositiveMaxOutputTokens() = runBlocking {
+    stubModelLifecycle(textOnlyModel())
+    val handler = ResponsesHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+
+    val badMax = handler.handleResponses("""{"input":"hello","max_output_tokens":0}""")
+    assertEquals(400, badMax.statusCode)
+
+    val badImg = handler.handleResponses(
+      """{"input":[{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AAAA"}]}]}""",
+    )
+    assertEquals(400, badImg.statusCode)
+    assertTrue((badImg as HttpResponse.Json).body.contains("does not support image input"))
+  }
+
+  @Test
+  fun responsesSuppressesPerModelSystemWhenInstructionsPresent() = runBlocking {
+    stubModelLifecycle(textOnlyModel())
+    coEvery {
+      inferenceRunner.runLlm(
+        model = any(),
+        prompt = any(),
+        requestId = any(),
+        endpoint = any(),
+        timeoutSeconds = any(),
+        countedPrompt = any(),
+        images = any(),
+        audioClips = any(),
+        eagerVisionInit = any(),
+        logId = any(),
+        configSnapshot = any(),
+        prefs = any(),
+        schemaInjectionProviders = any(),
+        schemaInjectionMessages = any(),
+        onNativeToolCalls = any(),
+        suppressPerModelSystem = any(),
+        enableThinkingOverride = any(),
+        incrementalUserText = any(),
+        conversationCacheGeneration = any(),
+        prepareConversation = any(),
+        responseFormatSchema = any(),
+        thinkingBudgetTokens = any(),
+        frequencyPenalty = any(),
+        presencePenalty = any(),
+        maxOutputToken = any(),
+      )
+    } returns LlmRunResult(text = "ok", error = null, ttfbMs = 10L, totalMs = 30L)
+
+    val handler = ResponsesHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+    val resp = handler.handleResponses("""{"instructions":"Be concise","input":"hi"}""")
+    assertEquals(200, resp.statusCode)
+
+    coVerify(exactly = 1) {
+      inferenceRunner.runLlm(
+        model = any(),
+        prompt = any(),
+        requestId = any(),
+        endpoint = "/v1/responses",
+        timeoutSeconds = any(),
+        countedPrompt = any(),
+        images = any(),
+        audioClips = any(),
+        eagerVisionInit = any(),
+        logId = any(),
+        configSnapshot = any(),
+        prefs = any(),
+        schemaInjectionProviders = any(),
+        schemaInjectionMessages = any(),
+        onNativeToolCalls = any(),
+        suppressPerModelSystem = true,
+        enableThinkingOverride = any(),
+        incrementalUserText = any(),
+        conversationCacheGeneration = any(),
+        prepareConversation = any(),
+        responseFormatSchema = any(),
+        thinkingBudgetTokens = any(),
+        frequencyPenalty = any(),
+        presencePenalty = any(),
+        maxOutputToken = any(),
+      )
+    }
+  }
+
+  // ── GenerateHandler & CompletionsHandler ─────────────────────────────────
+
+  @Test
+  fun generateHandlerAppliesDefaultSeedSuppressesSystemAndUsesResultTimings() = runBlocking {
+    stubModelLifecycle(textOnlyModel())
+    val configSlot = slot<Map<String, Any>>()
+    coEvery {
+      inferenceRunner.runLlm(
+        model = any(),
+        prompt = any(),
+        requestId = any(),
+        endpoint = any(),
+        timeoutSeconds = any(),
+        countedPrompt = any(),
+        images = any(),
+        audioClips = any(),
+        eagerVisionInit = any(),
+        logId = any(),
+        configSnapshot = capture(configSlot),
+        prefs = any(),
+        schemaInjectionProviders = any(),
+        schemaInjectionMessages = any(),
+        onNativeToolCalls = any(),
+        suppressPerModelSystem = any(),
+        enableThinkingOverride = any(),
+        incrementalUserText = any(),
+        conversationCacheGeneration = any(),
+        prepareConversation = any(),
+        responseFormatSchema = any(),
+        thinkingBudgetTokens = any(),
+        frequencyPenalty = any(),
+        presencePenalty = any(),
+        maxOutputToken = any(),
+      )
+    } returns LlmRunResult(text = "generated", error = null, ttfbMs = 30L, totalMs = 130L)
+
+    val handler = GenerateHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+    val resp = handler.handleGenerate(
+      body = """{"prompt":"hello"}""",
+      prefs = RequestPrefsSnapshot(defaultSeed = 777),
+    ) as HttpResponse.Json
+
+    assertEquals(200, resp.statusCode)
+    assertEquals(777, configSlot.captured[SAMPLER_SEED_CONFIG_KEY])
+    val root = json.parseToJsonElement(resp.body).jsonObject
+    val timings = root["timings"]!!.jsonObject
+    assertNotNull(timings)
+    assertEquals(30.0, timings["prompt_ms"]!!.jsonPrimitive.double, 0.01)
+    assertEquals(100.0, timings["predicted_ms"]!!.jsonPrimitive.double, 0.01)
+    coVerify(exactly = 1) {
+      inferenceRunner.runLlm(
+        model = any(),
+        prompt = any(),
+        requestId = any(),
+        endpoint = "/generate",
+        timeoutSeconds = any(),
+        countedPrompt = any(),
+        images = any(),
+        audioClips = any(),
+        eagerVisionInit = any(),
+        logId = any(),
+        configSnapshot = any(),
+        prefs = any(),
+        schemaInjectionProviders = any(),
+        schemaInjectionMessages = any(),
+        onNativeToolCalls = any(),
+        suppressPerModelSystem = true,
+        enableThinkingOverride = any(),
+        incrementalUserText = any(),
+        conversationCacheGeneration = any(),
+        prepareConversation = any(),
+        responseFormatSchema = any(),
+        thinkingBudgetTokens = any(),
+        frequencyPenalty = any(),
+        presencePenalty = any(),
+        maxOutputToken = any(),
+      )
+    }
+  }
+
+  @Test
+  fun completionsHandlerRejectsInvalidParamsAndSuppressesPerModelSystem() = runBlocking {
+    stubModelLifecycle(textOnlyModel())
+    val handler = CompletionsHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+
+    assertEquals(400, handler.handleCompletions("""{"prompt":"hi","best_of":0}""").statusCode)
+    assertEquals(400, handler.handleCompletions("""{"prompt":"hi","max_tokens":0}""").statusCode)
+
+    coEvery {
+      inferenceRunner.runLlm(
+        model = any(),
+        prompt = any(),
+        requestId = any(),
+        endpoint = any(),
+        timeoutSeconds = any(),
+        countedPrompt = any(),
+        images = any(),
+        audioClips = any(),
+        eagerVisionInit = any(),
+        logId = any(),
+        configSnapshot = any(),
+        prefs = any(),
+        schemaInjectionProviders = any(),
+        schemaInjectionMessages = any(),
+        onNativeToolCalls = any(),
+        suppressPerModelSystem = any(),
+        enableThinkingOverride = any(),
+        incrementalUserText = any(),
+        conversationCacheGeneration = any(),
+        prepareConversation = any(),
+        responseFormatSchema = any(),
+        thinkingBudgetTokens = any(),
+        frequencyPenalty = any(),
+        presencePenalty = any(),
+        maxOutputToken = any(),
+      )
+    } returns LlmRunResult(text = " world", error = null, ttfbMs = 15L, totalMs = 65L)
+
+    val ok = handler.handleCompletions("""{"prompt":"hello"}""") as HttpResponse.Json
+    assertEquals(200, ok.statusCode)
+    coVerify(exactly = 1) {
+      inferenceRunner.runLlm(
+        model = any(),
+        prompt = any(),
+        requestId = any(),
+        endpoint = "/v1/completions",
+        timeoutSeconds = any(),
+        countedPrompt = any(),
+        images = any(),
+        audioClips = any(),
+        eagerVisionInit = any(),
+        logId = any(),
+        configSnapshot = any(),
+        prefs = any(),
+        schemaInjectionProviders = any(),
+        schemaInjectionMessages = any(),
+        onNativeToolCalls = any(),
+        suppressPerModelSystem = true,
+        enableThinkingOverride = any(),
+        incrementalUserText = any(),
+        conversationCacheGeneration = any(),
+        prepareConversation = any(),
+        responseFormatSchema = any(),
+        thinkingBudgetTokens = any(),
+        frequencyPenalty = any(),
+        presencePenalty = any(),
+        maxOutputToken = any(),
+      )
+    }
+  }
+}

@@ -44,7 +44,7 @@ internal class ResponsesApiFormat(
   private val sentText = StringBuilder()
   private var hasNativeToolCalls = false
 
-  override suspend fun emitHeader(writer: SseWriter) {
+  override suspend fun emitHeader(writer: SseWriter, promptTokens: Int) {
     if (started) return
     writer.emit(ResponseRenderer.buildResponsesStreamStart(modelName, respId, now))
     started = true
