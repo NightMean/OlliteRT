@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.repository
 
+import com.ollitert.llm.server.data.prefs.CLEANUP_AWAIT_TIMEOUT_SECONDS
 import com.ollitert.llm.server.data.prefs.ServerBindConfig
 import com.ollitert.llm.server.data.prefs.ServerBindMode
 import org.junit.Assert.assertEquals
@@ -114,7 +115,7 @@ class PreferencesRepositoryTest {
     repository.setTimeoutKeepAliveRecheckSeconds(60L)
     assertEquals(60L, repository.getTimeoutKeepAliveRecheckSeconds())
 
-    assertEquals(15L, repository.getTimeoutCleanupAwait())
+    assertEquals(CLEANUP_AWAIT_TIMEOUT_SECONDS, repository.getTimeoutCleanupAwait())
     repository.setTimeoutCleanupAwait(25L)
     assertEquals(25L, repository.getTimeoutCleanupAwait())
   }

@@ -528,7 +528,7 @@
   <string name="settings_timeout_keep_alive_recheck_label">Keep-alive recheck</string>
   <string name="settings_timeout_keep_alive_recheck_desc">Recheck delay when model is busy at idle-unload time</string>
   <string name="settings_timeout_cleanup_await_label">Cleanup await</string>
-  <string name="settings_timeout_cleanup_await_desc">Maximum wait for previous model cleanup before init</string>
+  <string name="settings_timeout_cleanup_await_desc">Maximum wait for the previous model to unload. If it takes longer, the start fails.</string>
 
   <!-- Settings: Reset &amp; Footer -->
   <string name="settings_reset_to_defaults">Reset to Defaults</string>
@@ -1171,6 +1171,7 @@
   <string name="error_server_failed_to_start">Server failed to start: %1$s</string>
   <string name="error_invalid_bind_address">Invalid server bind address: %1$s. Enter a numeric IP address in Settings.</string>
   <string name="error_invalid_client_ip_policy">Invalid client IP access policy. Open Settings and correct the address list.</string>
+  <string name="error_previous_model_still_unloading">The previous model is still unloading. Wait a moment, then start again.</string>
   <string name="error_model_init_unknown">Unknown error during model initialization</string>
   <!-- ErrorSuggestions classifies this existing API message by its text. -->
   <string name="error_model_instance_not_initialized" translatable="false">LlmModelInstance is not initialized.</string>

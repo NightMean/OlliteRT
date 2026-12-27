@@ -145,6 +145,10 @@ When a conversation exceeds the model's context window, the request may fail wit
 > [!TIP]
 > OlliteRT shows a warning banner at the top of the Models screen if battery optimization exemption is missing. Tap the banner to go directly to the setting.
 
+### "The previous model is still unloading"
+
+The server does not load a model while the previous one is still in memory, because Android can stop the app when both are loaded. This can happen when you start or reload the server while the previous model still loads or answers a request. Wait a moment, then start the server again. If you see this often, increase **Cleanup await** in Settings → Advanced Settings.
+
 ### Auto-start on boot doesn't work
 
 1. Make sure the toggle is enabled in OlliteRT Settings

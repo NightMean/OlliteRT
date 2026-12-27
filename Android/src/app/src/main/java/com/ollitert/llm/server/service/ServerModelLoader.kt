@@ -74,7 +74,11 @@ internal class ServerModelLoader(
     previousCleanup: CountDownLatch?,
   ) {
     try {
-      ServerCleanupCoordinator.awaitCleanup(previousCleanup)
+      // Two models at the same time can use all the memory of the phone, and Android then
+      // stops the app.
+      if (!ServerCleanupCoordinator.awaitCleanup(previousCleanup)) {
+        throw IllegalStateException(context.getString(R.string.error_previous_model_still_unloading))
+      }
       modelLifecycle.awaitIdleCleanup()
       if (loadGeneration.get() != thisGeneration) return
 

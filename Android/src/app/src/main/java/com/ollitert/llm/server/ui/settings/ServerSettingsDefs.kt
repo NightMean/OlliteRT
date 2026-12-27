@@ -18,6 +18,7 @@ package com.ollitert.llm.server.ui.settings
 
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.prefs.BindAddressResult
+import com.ollitert.llm.server.data.prefs.CLEANUP_AWAIT_TIMEOUT_SECONDS
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyMode
 import com.ollitert.llm.server.data.prefs.DEFAULT_PORT
 import com.ollitert.llm.server.data.prefs.MAX_VALID_PORT
@@ -360,7 +361,7 @@ val TIMEOUT_CLEANUP_AWAIT = SettingDef.NumericWithUnit(
   labelRes = R.string.settings_timeout_cleanup_await_label,
   descriptionRes = R.string.settings_timeout_cleanup_await_desc,
   card = CardId.ADVANCED_SETTINGS,
-  defaultValue = 15L,
+  defaultValue = CLEANUP_AWAIT_TIMEOUT_SECONDS,
   defaultUnit = "seconds",
   prefsKey = "timeout_cleanup_await_seconds",
   unitOptions = listOf("seconds", "minutes"),

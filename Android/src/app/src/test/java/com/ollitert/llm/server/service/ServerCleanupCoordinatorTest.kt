@@ -16,8 +16,23 @@
 
 package com.ollitert.llm.server.service
 
+import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.prefs.ServerPrefs
+import com.ollitert.llm.server.data.repository.RequestLogStore
+import com.ollitert.llm.server.service.inference.InferenceRunner
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -66,5 +81,49 @@ class ServerCleanupCoordinatorTest {
     val completed = ServerCleanupCoordinator.awaitCleanup(pendingCleanup, timeoutMs = 40L)
 
     assertFalse(completed)
+  }
+
+  @Test
+  fun aStartFailsWhileTheOldModelIsStillInMemoryAndTheNextStartWorks() {
+    ServerCleanupCoordinator.configureAwaitTimeoutMs { 20L }
+    val runner = mockk<InferenceRunner>(relaxed = true)
+    val generation = AtomicLong(1)
+    val loader = ServerModelLoader(
+      context = mockk(relaxed = true) { every { getString(R.string.error_previous_model_still_unloading) } returns "still unloading" },
+      modelLifecycle = mockk(relaxed = true) { every { keepAliveLock } returns Any() },
+      notificationManager = mockk(relaxed = true),
+      getInferenceRunner = { runner },
+      loadGeneration = generation,
+      pendingReloadAfterLoad = AtomicReference(),
+      onModelPublished = {},
+      onRunningShown = {},
+      onOomRecover = {},
+      emitDebugStackTrace = { _, _, _ -> },
+    )
+    val notification = LoadNotificationState("127.0.0.1", true, mockk(), mockk(), mockk(), mockk(), "")
+    val model = Model(name = "new-model")
+    val oldCleanup = CountDownLatch(1)
+    mockkObject(ServerPrefs)
+    try {
+      every { ServerPrefs.isWarmupEnabled(any()) } returns true
+
+      ServerMetrics.onServerStarting(8000, model.name)
+      loader.loadModelOnThread(model, generation.get(), notification, oldCleanup)
+
+      verify(exactly = 0) { runner.warmUpModel(any()) }
+      assertEquals(ServerStatus.ERROR, ServerMetrics.status.value)
+      assertEquals("still unloading", ServerMetrics.lastError.value)
+
+      oldCleanup.countDown()
+      ServerMetrics.onServerStarting(8000, model.name)
+      loader.loadModelOnThread(model, generation.incrementAndGet(), notification, oldCleanup)
+
+      verify(exactly = 1) { runner.warmUpModel(model) }
+      assertEquals(ServerStatus.RUNNING, ServerMetrics.status.value)
+    } finally {
+      unmockkObject(ServerPrefs)
+      ServerMetrics.resetForTesting()
+      RequestLogStore.resetForTesting()
+    }
   }
 }

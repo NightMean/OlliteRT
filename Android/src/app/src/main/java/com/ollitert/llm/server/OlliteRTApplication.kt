@@ -167,6 +167,13 @@ class OlliteRTApplication : Application(), Configuration.Provider, SingletonImag
       Log.e(TAG, "Failed to migrate STT prefs keys", e)
     }
 
+    // TODO: Remove after 1.0.0 — one-time migration for the longer default of the cleanup wait.
+    try {
+      ServerPrefs.removeOldCleanupAwaitDefault(this)
+    } catch (e: Exception) {
+      Log.e(TAG, "Failed to migrate the cleanup wait setting", e)
+    }
+
     // Migrate legacy per-model prefs keys (system_prompt_<name> /
     // inference_config_<name>) before anything reads them. This previously ran
     // only when the Models screen opened, so a device that rebooted after an app

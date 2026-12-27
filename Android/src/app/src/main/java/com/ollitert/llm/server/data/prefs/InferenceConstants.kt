@@ -62,8 +62,9 @@ const val INFERENCE_START_LIMIT_MS = 300_000L
 // Interval between SSE ping events sent during long prefill.
 const val SSE_PING_INTERVAL_MS = 10_000L
 
-// Maximum time (seconds) to wait for previous model cleanup before initializing a new one.
-const val CLEANUP_AWAIT_TIMEOUT_SECONDS = 15L
+// Maximum time (seconds) to wait for previous model cleanup before a start fails. This must be
+// longer than the time that the cleanup gives a slow phone to stop its native work.
+const val CLEANUP_AWAIT_TIMEOUT_SECONDS = 90L
 
 // Maximum time (ms) for runBlocking DataStore reads during service init / keep-alive reload.
 const val DATASTORE_READ_TIMEOUT_MS = 5_000L

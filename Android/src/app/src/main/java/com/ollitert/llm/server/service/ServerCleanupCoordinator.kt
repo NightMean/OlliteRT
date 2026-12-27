@@ -46,7 +46,7 @@ internal object ServerCleanupCoordinator {
    */
   val cleanupLatch get() = ModelDownloadLocks.cleanupLatch
 
-  /** Waits for the previous service instance's native cleanup to finish. */
+  /** Runs [cleanup] on its own thread after all cleanups before it. */
   fun enqueueCleanup(threadName: String, cleanup: () -> Unit) {
     lateinit var predecessor: CountDownLatch
     val next = CountDownLatch(1)
@@ -98,7 +98,8 @@ internal object ServerCleanupCoordinator {
    * job must not wait for it.
    *
    * @return `true` if cleanup completed within [timeoutMs] (or was already finished), `false` if
-   *   the wait timed out before cleanup finished.
+   *   the wait timed out before cleanup finished. The old model can still be in memory then, so
+   *   the caller must not load another one.
    */
   fun awaitCleanup(
     cleanup: CountDownLatch?,
@@ -127,7 +128,7 @@ internal object ServerCleanupCoordinator {
     if (completed) {
       Log.i(TAG, "Previous cleanup finished, proceeding with model load")
     } else {
-      Log.w(TAG, "Previous model cleanup did not finish within ${effectiveTimeoutMs}ms — proceeding anyway")
+      Log.w(TAG, "Previous model cleanup did not finish within ${effectiveTimeoutMs}ms")
     }
     return completed
   }

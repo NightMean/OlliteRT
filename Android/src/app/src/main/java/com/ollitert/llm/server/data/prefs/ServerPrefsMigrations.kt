@@ -23,6 +23,8 @@ import androidx.core.content.edit
 private const val TAG = "OlliteRT.PrefsMigration"
 private const val KEY_PREFS_KEY_MIGRATION_DONE = "prefs_key_migration_v1"
 private const val KEY_STT_KEY_MIGRATION_DONE = "stt_key_migration_v1"
+private const val KEY_CLEANUP_AWAIT_MIGRATION_DONE = "cleanup_await_migration_v1"
+private const val OLD_DEFAULT_CLEANUP_AWAIT_SECONDS = 15L
 private const val KEY_PREFIX_SYSTEM_PROMPT = "system_prompt_"
 private const val KEY_PREFIX_INFERENCE_CONFIG = "inference_config_"
 private const val KEY_STT_TRANSCRIPTION_PROMPT = "stt_transcription_prompt"
@@ -113,6 +115,18 @@ internal object ServerPrefsMigrations {
 
     if (migrated > 0) {
       Log.i(TAG, "Migrated $migrated STT prefs key(s) from ha_stt_* to stt_*")
+    }
+  }
+
+  /** Earlier versions stored the default of every setting on each save, so the new default had no effect. */
+  fun removeOldCleanupAwaitDefault(prefs: SharedPreferences) {
+    if (prefs.getBoolean(KEY_CLEANUP_AWAIT_MIGRATION_DONE, false)) return
+
+    prefs.edit {
+      if (prefs.getLong(KEY_TIMEOUT_CLEANUP_AWAIT, 0L) == OLD_DEFAULT_CLEANUP_AWAIT_SECONDS) {
+        remove(KEY_TIMEOUT_CLEANUP_AWAIT)
+      }
+      putBoolean(KEY_CLEANUP_AWAIT_MIGRATION_DONE, true)
     }
   }
 }

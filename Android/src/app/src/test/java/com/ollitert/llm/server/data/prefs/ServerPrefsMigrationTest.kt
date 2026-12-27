@@ -235,4 +235,24 @@ class ServerPrefsMigrationTest {
     verify(exactly = 0) { editor.putString("stt_transcription_prompt_text", any<String>()) }
     verify { editor.putBoolean("stt_key_migration_v1", true) }
   }
+
+  // ── removeOldCleanupAwaitDefault ──────────────────────────────────────────
+
+  @Test
+  fun onlyTheOldDefaultOfTheCleanupWaitIsRemovedAndOnlyOnce() {
+    val done = "cleanup_await_migration_v1"
+    every { prefs.getBoolean(done, false) } returns false
+    every { prefs.getLong(KEY_TIMEOUT_CLEANUP_AWAIT, any()) } returns 30L
+    ServerPrefs.removeOldCleanupAwaitDefault(context)
+    verify(exactly = 0) { editor.remove(KEY_TIMEOUT_CLEANUP_AWAIT) }
+
+    every { prefs.getLong(KEY_TIMEOUT_CLEANUP_AWAIT, any()) } returns 15L
+    ServerPrefs.removeOldCleanupAwaitDefault(context)
+    verify(exactly = 1) { editor.remove(KEY_TIMEOUT_CLEANUP_AWAIT) }
+    verify { editor.putBoolean(done, true) }
+
+    every { prefs.getBoolean(done, false) } returns true
+    ServerPrefs.removeOldCleanupAwaitDefault(context)
+    verify(exactly = 1) { editor.remove(KEY_TIMEOUT_CLEANUP_AWAIT) }
+  }
 }

@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.data.repository
 
 import com.ollitert.llm.server.BuildConfig
+import com.ollitert.llm.server.data.prefs.CLEANUP_AWAIT_TIMEOUT_SECONDS
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyConfig
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyMode
 import com.ollitert.llm.server.data.prefs.ServerBindConfig
@@ -79,7 +80,7 @@ class FakePreferencesRepository : PreferencesRepository {
   private var _timeoutBlocking: Long = 30L
   private var _timeoutWarmup: Long = 10L
   private var _timeoutKeepAliveRecheckSeconds: Long = 30L
-  private var _timeoutCleanupAwait: Long = 15L
+  private var _timeoutCleanupAwait: Long = CLEANUP_AWAIT_TIMEOUT_SECONDS
 
   private val _systemPrompts = mutableMapOf<String, String>()
   private val _inferenceConfigs = mutableMapOf<String, Map<String, Any>>()
@@ -271,7 +272,7 @@ class FakePreferencesRepository : PreferencesRepository {
     _timeoutBlocking = 30L
     _timeoutWarmup = 10L
     _timeoutKeepAliveRecheckSeconds = 30L
-    _timeoutCleanupAwait = 15L
+    _timeoutCleanupAwait = CLEANUP_AWAIT_TIMEOUT_SECONDS
     _engagementPromptShowCount = 0
     _engagementPromptPermanentlyDismissed = false
     _gpuUnavailableDialogShown = false

@@ -517,6 +517,11 @@ object ServerPrefs {
     ServerPrefsMigrations.migrateSttKeys(prefs(context))
   }
 
+  // TODO: Remove after 1.0.0 — one-time migration for the longer default of the cleanup wait.
+  fun removeOldCleanupAwaitDefault(context: Context) {
+    ServerPrefsMigrations.removeOldCleanupAwaitDefault(prefs(context))
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // § Reset & Diagnostics
   // ══════════════════════════════════════════════════════════════════════════
