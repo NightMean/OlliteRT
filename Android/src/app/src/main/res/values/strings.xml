@@ -290,7 +290,9 @@
   <string name="toast_clipboard_unavailable">Clipboard unavailable</string>
   <string name="toast_copied_entries_json">Copied %1$d entries (JSON)</string>
   <string name="toast_clipboard_too_large">Log data too large for clipboard (%1$d entries) — use Export instead.</string>
-  <string name="toast_export_failed">Export failed: %1$s</string>
+  <string name="toast_export_failed">The logs could not be exported. Try again.</string>
+  <string name="toast_export_no_storage">The logs could not be exported. Free some storage space and try again.</string>
+  <string name="toast_export_no_memory">The logs could not be exported because the phone has too little free memory. Stop the server and try again.</string>
 
   <!-- Settings screen labels -->
 

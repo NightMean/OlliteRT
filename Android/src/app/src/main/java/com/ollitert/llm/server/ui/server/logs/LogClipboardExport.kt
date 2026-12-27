@@ -19,12 +19,16 @@ package com.ollitert.llm.server.ui.server.logs
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.copyToClipboard
+import com.ollitert.llm.server.common.createDirectories
+import com.ollitert.llm.server.common.isCausedByFullStorage
 import com.ollitert.llm.server.data.model.RequestLogEntry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -127,6 +131,8 @@ internal suspend fun copyAllLogsToClipboard(context: Context, entries: List<Requ
       context, "OlliteRT Logs", json,
       toastOverride = context.getString(R.string.toast_copied_entries_json, entries.size)
     )
+  } catch (e: CancellationException) {
+    throw e
   } catch (_: RuntimeException) {
     // TransactionTooLargeException (Binder ~1MB limit) or other clipboard failures.
     showClipboardTooLarge(context, entries.size)
@@ -139,12 +145,23 @@ private fun showClipboardTooLarge(context: Context, entryCount: Int) {
   Toast.makeText(context, context.getString(R.string.toast_clipboard_too_large, entryCount), Toast.LENGTH_LONG).show()
 }
 
+private fun showExportFailed(context: Context, error: Exception) {
+  Log.e(TAG, "Log export failed", error)
+  val message = when {
+    error.isCausedByFullStorage() -> R.string.toast_export_no_storage
+    error.cause is OutOfMemoryError -> R.string.toast_export_no_memory
+    else -> R.string.toast_export_failed
+  }
+  Toast.makeText(context, context.getString(message), Toast.LENGTH_LONG).show()
+}
+
+private const val TAG = "OlliteRT.LogExport"
 private const val MAX_KEPT_EXPORTS = 3
 
 /** New file in the shared export folder. Keeps only the newest older exports with the same prefix. */
 private fun newExportFile(context: Context, prefix: String, extension: String): File {
   val exportDir = File(context.cacheDir, "log_exports")
-  exportDir.mkdirs()
+  createDirectories(exportDir)
   exportDir.listFiles { f -> f.name.startsWith(prefix) }
     ?.sortedByDescending { it.lastModified() }
     ?.drop(MAX_KEPT_EXPORTS)
@@ -192,8 +209,10 @@ internal suspend fun exportLogsAsJson(context: Context, entries: List<RequestLog
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.logs_export_chooser_title)))
+  } catch (e: CancellationException) {
+    throw e
   } catch (e: Exception) {
-    Toast.makeText(context, context.getString(R.string.toast_export_failed, e.message ?: ""), Toast.LENGTH_LONG).show()
+    showExportFailed(context, e)
   }
 }
 
@@ -214,29 +233,34 @@ internal suspend fun exportLogcat(context: Context) {
   try {
     val file = withContext(Dispatchers.IO) {
       val f = newExportFile(context, "ollitert_logcat_", "txt")
-      // Redirect stderr to stdout so the process can't deadlock on a full stderr buffer
-      val process = ProcessBuilder("logcat", "-d", "-v", "threadtime")
-        .redirectErrorStream(true)
-        .start()
-      // Stream directly from process to file to avoid holding the entire buffer in memory.
-      // Prepend a version header so bug reports always carry build identifiers even when
-      // the dump is pasted in fragments.
-      f.outputStream().use { output ->
-        val header = buildString {
-          appendLine("=== OlliteRT logcat export ===")
-          appendLine("exported_at: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
-          appendLine("app_version: ${BuildConfig.VERSION_NAME}")
-          appendLine("app_version_code: ${BuildConfig.VERSION_CODE}")
-          appendLine("app_flavor: ${BuildConfig.FLAVOR}")
-          appendLine("app_build_type: ${BuildConfig.BUILD_TYPE}")
-          appendLine("app_git_hash: ${BuildConfig.GIT_HASH}")
-          appendLine("==============================")
+      try {
+        // Redirect stderr to stdout so the process can't deadlock on a full stderr buffer
+        val process = ProcessBuilder("logcat", "-d", "-v", "threadtime")
+          .redirectErrorStream(true)
+          .start()
+        // Stream directly from process to file to avoid holding the entire buffer in memory.
+        // Prepend a version header so bug reports always carry build identifiers even when
+        // the dump is pasted in fragments.
+        f.outputStream().use { output ->
+          val header = buildString {
+            appendLine("=== OlliteRT logcat export ===")
+            appendLine("exported_at: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
+            appendLine("app_version: ${BuildConfig.VERSION_NAME}")
+            appendLine("app_version_code: ${BuildConfig.VERSION_CODE}")
+            appendLine("app_flavor: ${BuildConfig.FLAVOR}")
+            appendLine("app_build_type: ${BuildConfig.BUILD_TYPE}")
+            appendLine("app_git_hash: ${BuildConfig.GIT_HASH}")
+            appendLine("==============================")
+          }
+          output.write(header.toByteArray(Charsets.UTF_8))
+          process.inputStream.use { input -> input.copyTo(output) }
         }
-        output.write(header.toByteArray(Charsets.UTF_8))
-        process.inputStream.use { input -> input.copyTo(output) }
-      }
-      if (!process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
-        process.destroyForcibly()
+        if (!process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
+          process.destroyForcibly()
+        }
+      } catch (e: Exception) {
+        f.delete()
+        throw e
       }
       f
     }
@@ -255,7 +279,9 @@ internal suspend fun exportLogcat(context: Context) {
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.logcat_export_chooser_title)))
+  } catch (e: CancellationException) {
+    throw e
   } catch (e: Exception) {
-    Toast.makeText(context, context.getString(R.string.toast_export_failed, e.message ?: ""), Toast.LENGTH_LONG).show()
+    showExportFailed(context, e)
   }
 }
