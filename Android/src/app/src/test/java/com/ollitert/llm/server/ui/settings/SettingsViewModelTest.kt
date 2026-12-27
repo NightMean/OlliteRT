@@ -555,6 +555,35 @@ class SettingsViewModelTest {
     assertEquals(stored, fakePreferences.getLogMaxEntries())
   }
 
+  @Test
+  fun numbersOfSettingsThatAreOffKeepTheirStoredValueWhenTheyAreNotValid() {
+    vm.keepAliveEnabledEntry.update(true)
+    vm.keepAliveMinutesEntry.update(7L)
+    vm.updateCheckIntervalHoursEntry.update(48L)
+    vm.logPersistenceEnabledEntry.update(true)
+    vm.logAutoDeleteMinutesEntry.update(60L)
+    vm.logMaxEntriesEntry.update(200)
+    assertTrue(vm.trySave(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.Success)
+
+    for (invalid in listOf(EMPTY_NUMBER.toLong(), 10_000_000L)) {
+      vm.keepAliveMinutesEntry.update(invalid)
+      vm.updateCheckIntervalHoursEntry.update(invalid)
+      vm.logAutoDeleteMinutesEntry.update(invalid)
+      vm.logMaxEntriesEntry.update(invalid.toInt())
+      vm.keepAliveEnabledEntry.update(false)
+      vm.updateCheckEnabledEntry.update(false)
+      vm.logPersistenceEnabledEntry.update(false)
+
+      assertTrue(vm.trySave(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.Success)
+
+      assertEquals(7, fakePreferences.getKeepAliveMinutes())
+      assertEquals(48, fakePreferences.getUpdateCheckIntervalHours())
+      assertEquals(60L, fakePreferences.getLogAutoDeleteMinutes())
+      assertEquals(200, fakePreferences.getLogMaxEntries())
+      assertEquals(7L, vm.keepAliveMinutesEntry.current)
+    }
+  }
+
   // --- Reset ---
 
   @Test

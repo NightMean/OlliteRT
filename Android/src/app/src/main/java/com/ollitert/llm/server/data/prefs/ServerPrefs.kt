@@ -53,6 +53,8 @@ private const val KEY_KEEP_ALIVE_ENABLED = "keep_alive_enabled"
 private const val KEY_KEEP_ALIVE_MINUTES = "keep_alive_minutes"
 private const val DEFAULT_KEEP_ALIVE_ENABLED = false
 private const val DEFAULT_KEEP_ALIVE_MINUTES = 5
+internal const val MIN_KEEP_ALIVE_MINUTES = 1
+internal const val MAX_KEEP_ALIVE_MINUTES = 7200
 
 // ═══════════════════════════════════════════════════════════════════════════
 // § Model Update Detection — allowlist version, ignored updates
@@ -358,7 +360,9 @@ object ServerPrefs {
   fun isKeepAliveEnabled(context: Context): Boolean = get(context, KEEP_ALIVE_ENABLED)
   fun setKeepAliveEnabled(context: Context, enabled: Boolean) = set(context, KEEP_ALIVE_ENABLED, enabled)
 
-  fun getKeepAliveMinutes(context: Context): Int = get(context, KEEP_ALIVE_MINUTES)
+  /** Earlier versions could store 0, and then the model never unloads. */
+  fun getKeepAliveMinutes(context: Context): Int =
+    get(context, KEEP_ALIVE_MINUTES).takeIf { it in MIN_KEEP_ALIVE_MINUTES..MAX_KEEP_ALIVE_MINUTES } ?: DEFAULT_KEEP_ALIVE_MINUTES
   fun setKeepAliveMinutes(context: Context, minutes: Int) = set(context, KEEP_ALIVE_MINUTES, minutes.coerceAtLeast(0))
 
   // ══════════════════════════════════════════════════════════════════════════

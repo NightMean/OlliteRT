@@ -631,16 +631,28 @@ class SettingsViewModel @Inject constructor(
 
   /** Validates all settings and marks the ones with an error. Returns the first error, or null. */
   private fun validateAll(): SaveResult.ValidationError? {
-    // A disabled setting is not validated, so a field that was emptied before gets its stored number back.
-    if (logMaxEntriesEntry.current == EMPTY_NUMBER && !isSettingEnabled("log_max_entries")) {
-      logMaxEntriesEntry.update(logMaxEntriesEntry.saved)
-    }
+    restoreDisabledNumbers()
     validationErrors.clear()
     for (def in allSettingDefs) {
       val entry = entryByKey[def.key] ?: continue
       validateSetting(def, entry)?.let { validationErrors[def.key] = it }
     }
     return validationErrors.values.firstOrNull()?.let { SaveResult.ValidationError(it) }
+  }
+
+  /** A disabled setting is not validated, so a number that is not valid gets its stored value back. */
+  @Suppress("UNCHECKED_CAST")
+  private fun restoreDisabledNumbers() {
+    for (def in allSettingDefs) {
+      if (isSettingEnabled(def.key)) continue
+      val entry = entryByKey[def.key] ?: continue
+      when (def) {
+        is SettingDef.NumericInput -> (entry as SettingEntry<Int>).run { if (current !in def.min..def.max) update(saved) }
+        is SettingDef.NumericWithUnit -> (entry as SettingEntry<Long>).run { if (current !in def.min..def.max) update(saved) }
+        is SettingDef.NumericPlain -> (entry as SettingEntry<Int>).run { if (current !in def.min..def.max) update(saved) }
+        else -> {}
+      }
+    }
   }
 
   /** Validates a single setting against its definition's constraints. Returns an error message or null. */

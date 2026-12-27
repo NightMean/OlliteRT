@@ -147,10 +147,11 @@ fun NumericWithUnitRow(
   val focusManager = LocalFocusManager.current
   // Start from the pending value: the row leaves the screen when its card closes or a search hides it.
   val (initialDisplayValue, initialUnit) = remember { def.fromBaseUnit(baseValue) }
-  var valueText by remember { mutableStateOf(initialDisplayValue.toString()) }
+  var valueText by remember { mutableStateOf(if (baseValue == EMPTY_NUMBER.toLong()) "" else initialDisplayValue.toString()) }
   var selectedUnit by remember { mutableStateOf(initialUnit) }
 
-  fun typedBaseValue(): Long = def.toBaseUnit(valueText.toLongOrNull() ?: 0L, selectedUnit)
+  fun typedBaseValue(): Long =
+    valueText.toLongOrNull()?.let { def.toBaseUnit(it, selectedUnit) } ?: EMPTY_NUMBER.toLong()
 
   fun recompute() {
     onBaseValueChange(typedBaseValue())

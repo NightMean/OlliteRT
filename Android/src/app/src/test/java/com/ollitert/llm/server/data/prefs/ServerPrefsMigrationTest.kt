@@ -61,6 +61,13 @@ class ServerPrefsMigrationTest {
     unmockkStatic(Log::class)
   }
 
+  @Test fun storedIdleTimeoutOutsideTheAllowedRangeReadsAsTheDefault() {
+    every { prefs.getInt("keep_alive_minutes", any()) } returnsMany listOf(0, 7201, 7200)
+    assertEquals(5, ServerPrefs.getKeepAliveMinutes(context))
+    assertEquals(5, ServerPrefs.getKeepAliveMinutes(context))
+    assertEquals(7200, ServerPrefs.getKeepAliveMinutes(context))
+  }
+
   @Test fun clearDefaultOnlyWhenItStillMatchesTheRemovedModel() {
     every { prefs.getString(any(), null) } returns "Model-A"
     ServerPrefs.clearDiscoveredModelReferences(context, "model-a")

@@ -21,7 +21,9 @@ import com.ollitert.llm.server.data.prefs.BindAddressResult
 import com.ollitert.llm.server.data.prefs.CLEANUP_AWAIT_TIMEOUT_SECONDS
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyMode
 import com.ollitert.llm.server.data.prefs.DEFAULT_PORT
+import com.ollitert.llm.server.data.prefs.MAX_KEEP_ALIVE_MINUTES
 import com.ollitert.llm.server.data.prefs.MAX_VALID_PORT
+import com.ollitert.llm.server.data.prefs.MIN_KEEP_ALIVE_MINUTES
 import com.ollitert.llm.server.data.prefs.MIN_VALID_PORT
 import com.ollitert.llm.server.data.prefs.ServerBindConfig
 import com.ollitert.llm.server.data.prefs.ServerBindMode
@@ -184,8 +186,8 @@ val KEEP_ALIVE_TIMEOUT = SettingDef.NumericWithUnit(
       else -> Pair(base, "minutes")
     }
   },
-  min = 1,
-  max = 7200,
+  min = MIN_KEEP_ALIVE_MINUTES.toLong(),
+  max = MAX_KEEP_ALIVE_MINUTES.toLong(),
   baseUnitLabel = "minutes",
   read = { it.getKeepAliveMinutes().toLong() },
   write = { repo, v -> repo.setKeepAliveMinutes(v.toInt()) },
