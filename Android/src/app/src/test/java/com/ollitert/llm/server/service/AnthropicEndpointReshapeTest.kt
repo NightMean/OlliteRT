@@ -73,6 +73,15 @@ class AnthropicEndpointReshapeTest {
   }
 
   @Test
+  fun errorMessageContainsTheAdviceExactlyOnce() {
+    for (message in listOf("out_of_memory", "out_of_memory — Send less.")) {
+      val resp = toAnthropicError(json, httpInternalError(message, suggestion = "Send less."))
+      val err = json.parseToJsonElement(resp.body).jsonObject["error"]!!.jsonObject
+      assertEquals("out_of_memory — Send less.", err["message"]!!.jsonPrimitive.content)
+    }
+  }
+
+  @Test
   fun successBodyIsReshapedToMessageEnvelope() {
     val oai =
       """{"id":"chatcmpl-1","model":"resolved","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}"""

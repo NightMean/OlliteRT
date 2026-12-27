@@ -233,7 +233,11 @@ internal fun reshapeAnthropicJsonResponse(
 /** Changes an OpenAI error answer to the Anthropic format and keeps its headers, such as Retry-After. */
 internal fun toAnthropicError(json: Json, response: HttpResponse.Json): HttpResponse.Json {
   val message = try {
-    json.parseToJsonElement(response.body).jsonObject.getValue("error").jsonObject.getValue("message").jsonPrimitive.content
+    val error = json.parseToJsonElement(response.body).jsonObject.getValue("error").jsonObject
+    val text = error.getValue("message").jsonPrimitive.content
+    val suggestion = error["suggestion"]?.jsonPrimitive?.content
+    // The Anthropic format has no field for the advice. Model errors already have it in the message.
+    if (suggestion == null || suggestion in text) text else "$text — $suggestion"
   } catch (_: Exception) {
     response.body
   }
