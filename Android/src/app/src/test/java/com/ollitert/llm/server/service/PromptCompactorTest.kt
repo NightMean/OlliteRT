@@ -252,6 +252,35 @@ class PromptCompactorTest {
   }
 
   @Test
+  fun truncationKeepsAnImageThatCameBeforeItsQuestion() {
+    val image = ContentPart(type = "image_url", image_url = ImageUrl("data:image/jpeg;base64,AAAA"))
+    val messages = listOf(
+      ChatMessage("user", ChatContent("old question")),
+      ChatMessage("assistant", ChatContent("old answer")),
+      ChatMessage("user", ChatContent("", listOf(image))),
+      ChatMessage("user", ChatContent("What is shown? " + "x".repeat(400))),
+    )
+
+    val result = PromptCompactor.compactChatPrompt(
+      messages = messages, tools = null, toolChoice = null, chatTemplate = null,
+      maxContext = 60, truncateHistory = true, trimPrompts = false,
+    )
+
+    assertEquals(messages.takeLast(2), result.messages)
+
+    // A long tool result before the image can still go, so that the question fits.
+    val afterTool = listOf(
+      ChatMessage("assistant", ChatContent("call")), ChatMessage("tool", ChatContent("x".repeat(400))),
+      messages[2], ChatMessage("user", ChatContent("What is shown?")),
+    )
+    val fitting = PromptCompactor.compactChatPrompt(
+      messages = afterTool, tools = null, toolChoice = null, chatTemplate = null,
+      maxContext = 60, truncateHistory = true, trimPrompts = false,
+    )
+    assertEquals(afterTool.takeLast(2), fitting.messages)
+  }
+
+  @Test
   fun trimmingRemovesTheImagesOfRemovedText() {
     val images = listOf(byteArrayOf(1), byteArrayOf(2))
     val mark = PromptBuilder.IMAGE_PLACEHOLDER

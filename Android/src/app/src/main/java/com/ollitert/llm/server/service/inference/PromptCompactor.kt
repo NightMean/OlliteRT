@@ -108,6 +108,8 @@ object PromptCompactor {
   /** A prompt that fills the context leaves no tokens for the answer, so 1/4 stays free. */
   internal fun promptLimit(maxContext: Int): Int = maxContext - maxContext / 4
 
+  private fun ChatMessage.hasMedia(): Boolean = content.parts.any { it.type == "image_url" || it.type == "input_audio" }
+
   /** The number of last messages that belong together. A tool result needs the call before it. */
   private fun lastTurnSize(messages: List<ChatMessage>): Int {
     var first = messages.lastIndex
@@ -115,6 +117,8 @@ object PromptCompactor {
     if (first > 0 && messages[first].role == "assistant") first--
     if (first > 0 && messages[first].role != "tool" && messages[first - 1].role == "tool") first--
     while (first > 0 && messages[first].role == "tool") first--
+    // Some clients send the image or audio in its own message, directly before the question.
+    while (first > 0 && messages[first].role == "user" && messages[first - 1].role == "user" && messages[first - 1].hasMedia()) first--
     return messages.size - first
   }
 
