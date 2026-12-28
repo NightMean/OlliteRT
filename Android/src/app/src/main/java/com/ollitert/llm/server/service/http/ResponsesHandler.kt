@@ -62,8 +62,8 @@ internal class ResponsesHandler(
     }
     val toolChoiceStr = PromptBuilder.resolveToolChoice(req.tool_choice)
     PromptBuilder.validateToolChoice(tools, toolChoiceStr)?.let { errMsg ->
-      logEvent("request_rejected id=$requestId endpoint=/v1/responses param=tool_choice value=$toolChoiceStr")
-      return httpBadRequest(errMsg)
+      logEvent("request_rejected id=$requestId endpoint=/v1/responses param=tool_choice value=${BridgeUtils.safeClientLabel(toolChoiceStr)}")
+      return httpBadRequest(errMsg).copy(loggableError = "tool_choice '${BridgeUtils.safeClientLabel(toolChoiceStr)}' does not match the tools")
     }
     val requestedId = BridgeUtils.resolveRequestedModelId(req.model)
     val model = when (val sel = modelLifecycle.selectModel(req.model)) {
@@ -147,7 +147,7 @@ internal class ResponsesHandler(
     }
     // Store context utilization data in the log entry for per-request display
     recordContextUtilization(logId, countedPrompt, maxContextResp)
-    logEvent("request_start id=$requestId logId=$logId endpoint=/v1/responses bodyLength=${body.length} promptChars=${prompt.length} images=${images.size} model=$requestedId resolved=${model.name}")
+    logEvent("request_start id=$requestId logId=$logId endpoint=/v1/responses bodyLength=${body.length} promptChars=${prompt.length} images=${images.size} model=${BridgeUtils.safeClientLabel(requestedId)} resolved=${model.name}")
 
     if (prompt.isBlank() && images.isEmpty()) {
       logEvent("request_empty id=$requestId endpoint=/v1/responses")

@@ -77,7 +77,7 @@ internal class CompletionsHandler(
     val countedPrompt = promptToCount(context, model, prompt)
     recordContextUtilization(logId, countedPrompt, maxContextCompl)
     val requestedIdCompl = BridgeUtils.resolveRequestedModelId(req.model)
-    logEvent("request_start id=$requestId logId=$logId endpoint=/v1/completions bodyLength=${body.length} promptChars=${prompt.length} model=$requestedIdCompl resolved=${model.name}")
+    logEvent("request_start id=$requestId logId=$logId endpoint=/v1/completions bodyLength=${body.length} promptChars=${prompt.length} model=${BridgeUtils.safeClientLabel(requestedIdCompl)} resolved=${model.name}")
 
     if (prompt.isBlank()) {
       logEvent("request_empty id=$requestId endpoint=/v1/completions")

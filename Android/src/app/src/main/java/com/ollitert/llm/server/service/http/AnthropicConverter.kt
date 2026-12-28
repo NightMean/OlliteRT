@@ -119,8 +119,8 @@ object AnthropicConverter {
           "text" -> obj["text"]?.jsonPrimitive?.content.orEmpty()
           else -> throw AnthropicConversionError(
             "invalid_request_error",
-            "system: unsupported block type '$type' (only 'text' is allowed)",
-          )
+            type,
+          ) { "system: unsupported block type '$it' (only 'text' is allowed)" }
         }
       }
       else -> throw AnthropicConversionError("invalid_request_error", "system: must be string or array of text blocks")
@@ -139,8 +139,8 @@ object AnthropicConverter {
       is JsonArray -> translateBlockArray(role, content)
       else -> throw AnthropicConversionError(
         "invalid_request_error",
-        "messages[$role].content: must be string or array of blocks",
-      )
+        role,
+      ) { "messages[$it].content: must be string or array of blocks" }
     }
   }
 
@@ -175,8 +175,8 @@ object AnthropicConverter {
         )
         else -> throw AnthropicConversionError(
           "invalid_request_error",
-          "Unsupported content block type: '$type'",
-        )
+          type,
+        ) { "Unsupported content block type: '$it'" }
       }
     }
 
@@ -230,8 +230,8 @@ object AnthropicConverter {
       )
       else -> throw AnthropicConversionError(
         "invalid_request_error",
-        "image: unsupported source type '$sourceType'",
-      )
+        sourceType,
+      ) { "image: unsupported source type '$it'" }
     }
   }
 
@@ -281,8 +281,8 @@ object AnthropicConverter {
     if (UNSUPPORTED_TOOL_TYPE_PREFIXES.any { def.type.orEmpty().startsWith(it) }) {
       throw AnthropicConversionError(
         "invalid_request_error",
-        "Unsupported tool type: '${def.type}' (computer-use tools are not implemented)",
-      )
+        def.type,
+      ) { "Unsupported tool type: '$it' (computer-use tools are not implemented)" }
     }
     return ToolSpec(
       type = "function",
@@ -489,8 +489,8 @@ object AnthropicConverter {
       }
       else -> throw AnthropicConversionError(
         "invalid_request_error",
-        "tool_choice: unsupported type '${choice.type}'",
-      )
+        choice.type,
+      ) { "tool_choice: unsupported type '$it'" }
     }
   }
 }

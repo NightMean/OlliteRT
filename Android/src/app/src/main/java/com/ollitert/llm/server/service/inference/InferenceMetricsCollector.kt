@@ -96,6 +96,7 @@ object InferenceMetricsCollector {
       modelName = modelName,
       category = EventCategory.SERVER,
       body = body,
+      safeDetails = body,
     )
   }
 }

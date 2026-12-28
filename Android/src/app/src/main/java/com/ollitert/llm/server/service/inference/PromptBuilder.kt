@@ -187,7 +187,7 @@ $toolSchemas"""
   }
 
   /**
-   * Validates [toolChoice] against [tools]. Returns a client-facing error message when
+   * Validates [toolChoice] against [tools]. Returns a client-facing error message, which can quote the client, when
    * `tool_choice` requires a tool or names a specific function that is not present in [tools],
    * or null when valid.
    */

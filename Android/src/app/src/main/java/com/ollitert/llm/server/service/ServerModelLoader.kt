@@ -172,6 +172,7 @@ internal class ServerModelLoader(
       modelName = model.name,
       category = EventCategory.MODEL,
       body = debugText,
+      safeDetails = debugText,
     )
   }
 

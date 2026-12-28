@@ -349,7 +349,7 @@ internal class AnthropicMessagesFormat(
 
   override fun buildLogEventSuffix(parsedToolCalls: List<ToolCall>): String {
     if (parsedToolCalls.isEmpty()) return ""
-    return " tool_calls=${parsedToolCalls.joinToString(",") { it.function.name }} count=${parsedToolCalls.size}"
+    return " tool_calls=${parsedToolCalls.joinToString(",") { BridgeUtils.safeClientLabel(it.function.name) }} count=${parsedToolCalls.size}"
   }
 
   override fun buildAssistantText(fullText: CharSequence, fullThinking: CharSequence): String =

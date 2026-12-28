@@ -20,15 +20,20 @@ import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.RequestLogEntry
 import com.ollitert.llm.server.data.prefs.HARD_MAX_IN_MEMORY_ENTRIES
+import com.ollitert.llm.server.diagnostics.DiagnosticLog
+import com.ollitert.llm.server.diagnostics.Log
 
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class RequestLogStoreTest {
+  @get:Rule val folder = TemporaryFolder()
 
   /** Record all persistence callback invocations for verification. */
   private class TestCallback : RequestLogStore.PersistenceCallback {
@@ -65,6 +70,7 @@ class RequestLogStoreTest {
 
   @After
   fun tearDown() {
+    Log.diagnosticLog = null
     RequestLogStore.resetForTesting()
   }
 
@@ -696,5 +702,46 @@ class RequestLogStoreTest {
     RequestLogStore.registerCancellation("failed") { sources.add(it) }
 
     assertEquals(listOf(CancelSource.USER), sources)
+  }
+
+  @Test
+  fun aFailedRequestIsInTheDiagnosticLogAlsoWhenTheListLostIt() {
+    val log = DiagnosticLog(folder.root)
+    Log.diagnosticLog = log
+    RequestLogStore.setMaxEntries(1)
+    RequestLogStore.add(entry("replaced", isPending = true))
+    RequestLogStore.add(entry("cleared", isPending = true))
+    RequestLogStore.add(entry("stopped", isPending = true).copy(path = "/v1/models/my%20private?id=private"))
+    RequestLogStore.clear()
+
+    listOf("replaced", "cleared").forEach { id ->
+      RequestLogStore.update(id) { it.copy(inputTokenEstimate = 7) }
+      RequestLogStore.update(id) { it.copy(isPending = false, statusCode = 500) }
+    }
+    RequestLogStore.cancelAllPending(CancelSource.SERVER)
+    listOf("replaced", "cleared", "stopped").forEach { id -> RequestLogStore.update(id) { it.copy(isPending = false, statusCode = 501) } }
+
+    assertTrue(log.flush(5_000))
+    val requests = log.files.flatMap { it.readLines() }.filter { "Request " in it }
+    assertEquals(3, requests.size)
+    assertEquals(2, requests.count { "Request failed: 500" in it && "inputTokens=7" in it })
+    assertEquals(1, requests.count { "Request cancelled: 499" in it && "unknown (23 characters) id=stopped" in it })
+    assertTrue(RequestLogStore.entries.value.isEmpty())
+  }
+
+  @Test
+  fun onlyTheSafePartOfAnEventGoesToTheDiagnosticLog() {
+    val log = DiagnosticLog(folder.root)
+    Log.diagnosticLog = log
+
+    RequestLogStore.addEvent("Audio transcription debug", body = "WAV: 1ch\nClient prompt: private", safeDetails = "WAV: 1ch")
+    RequestLogStore.addEvent("Prompt active: private", category = EventCategory.PROMPT, body = "private")
+    RequestLogStore.addEvent("Sending a warmup message: \"Hello\" → \"private\" (200ms)", body = "private")
+
+    assertTrue(log.flush(5_000))
+    val text = log.files.joinToString("") { it.readText() }
+    assertFalse(text, "private" in text)
+    listOf("Audio transcription debug", "WAV: 1ch", "Prompt active", "Sending a warmup message").forEach { assertTrue(it, it in text) }
+    assertTrue(RequestLogStore.entries.value.any { "Client prompt: private" in it.requestBody.orEmpty() })
   }
 }

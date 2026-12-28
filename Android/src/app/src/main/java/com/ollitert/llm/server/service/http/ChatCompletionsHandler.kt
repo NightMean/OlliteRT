@@ -110,8 +110,8 @@ internal class ChatCompletionsHandler(
     }
     val toolChoiceStr = PromptBuilder.resolveToolChoice(req.tool_choice)
     PromptBuilder.validateToolChoice(req.tools.orEmpty(), toolChoiceStr)?.let { errMsg ->
-      logEvent("request_rejected id=$requestId endpoint=$endpoint param=tool_choice value=$toolChoiceStr")
-      return ChatCompletionExecution(httpBadRequest(errMsg), requestId = requestId)
+      logEvent("request_rejected id=$requestId endpoint=$endpoint param=tool_choice value=${BridgeUtils.safeClientLabel(toolChoiceStr)}")
+      return ChatCompletionExecution(httpBadRequest(errMsg).copy(loggableError = "tool_choice '${BridgeUtils.safeClientLabel(toolChoiceStr)}' does not match the tools"), requestId = requestId)
     }
     val requestedId = BridgeUtils.resolveRequestedModelId(req.model)
     val model = when (val sel = modelLifecycle.selectModel(req.model)) {
@@ -238,7 +238,7 @@ internal class ChatCompletionsHandler(
         ?: model.configValues.thinkingBudgetTokens()?.takeIf { it > 0 }
     } else null
 
-    logEvent("request_start id=$requestId logId=$logId endpoint=$endpoint bodyLength=$bodyLength promptChars=${prompt.length} images=${images.size} audio=${audioClips.size} model=$requestedId resolved=${model.name}" +
+    logEvent("request_start id=$requestId logId=$logId endpoint=$endpoint bodyLength=$bodyLength promptChars=${prompt.length} images=${images.size} audio=${audioClips.size} model=${BridgeUtils.safeClientLabel(requestedId)} resolved=${model.name}" +
       (effectiveThinkingBudget?.let { " thinkBudget=$it" } ?: ""))
 
     if (prompt.isBlank() && images.isEmpty() && audioClips.isEmpty()) {
@@ -476,7 +476,7 @@ internal class ChatCompletionsHandler(
             !result.thinking.isNullOrEmpty() && !isJsonResponseFormat -> "<think>${result.thinking}</think>"
             else -> ""
           }
-          logEvent("request_tool_calls id=$requestId endpoint=$endpoint tools=${toolCalls.joinToString(",") { it.function.name }} count=${toolCalls.size} source=$source")
+          logEvent("request_tool_calls id=$requestId endpoint=$endpoint tools=${toolCalls.joinToString(",") { BridgeUtils.safeClientLabel(it.function.name) }} count=${toolCalls.size} source=$source")
           val completionTokens = estimateTokens(answerText) + estimateTokens(toolCalls.joinToString("") { it.function.arguments })
           val timings = PayloadBuilders.buildTimingsFromValues(promptTokens, completionTokens, result.ttfbMs, result.totalMs)
           val responseJson = json.encodeToString(PayloadBuilders.chatResponseWithToolCalls(model.name, toolCalls, promptLen = countedPrompt.length, timings = timings, text = answerText))

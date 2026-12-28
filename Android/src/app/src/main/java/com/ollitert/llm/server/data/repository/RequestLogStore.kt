@@ -405,6 +405,7 @@ object RequestLogStore {
    *   ```
    *
    * @param loggableMessage Replaces [message] in the diagnostic log, for a message with text of the client.
+   * @param safeDetails Goes to the diagnostic log together with [message], so it must not contain prompts or answers.
    * @param unsafeDetails Text of a library, such as an error. The Logs tab shows it after [message], and
    *   the diagnostic log gets only its known parts.
    */
@@ -414,10 +415,11 @@ object RequestLogStore {
     modelName: String? = null,
     category: EventCategory = EventCategory.GENERAL,
     body: String? = null,
+    safeDetails: String? = null,
     unsafeDetails: String? = null,
     loggableMessage: String? = null,
   ) {
-    recordEvent(loggableMessage ?: message, level, category, unsafeDetails)
+    recordEvent(loggableMessage ?: message, level, category, safeDetails, unsafeDetails)
     add(
       RequestLogEntry(
         id = "event-${System.currentTimeMillis()}-${idCounter.incrementAndGet()}",
@@ -451,10 +453,10 @@ object RequestLogStore {
 private const val DIAGNOSTIC_TAG = "OlliteRT.Activity"
 
 /** Copies an event to the diagnostic log. Its body stays out, because it can contain prompts. */
-private fun recordEvent(message: String, level: LogLevel, category: EventCategory, unsafeDetails: String?) {
+private fun recordEvent(message: String, level: LogLevel, category: EventCategory, safeDetails: String?, unsafeDetails: String?) {
   // Changed prompts follow the colon, and the warmup answer of the model follows the arrow.
   val safeMessage = if (category == EventCategory.PROMPT) message.substringBefore(':') else message.substringBefore(" → \"")
-  val text = safeMessage + unsafeDetails?.let { ": ${knownPartsOf(it)}" }.orEmpty()
+  val text = listOfNotNull(safeMessage + unsafeDetails?.let { ": ${knownPartsOf(it)}" }.orEmpty(), safeDetails).joinToString("\n")
   when (level) {
     LogLevel.ERROR -> Log.e(DIAGNOSTIC_TAG, text)
     LogLevel.WARNING -> Log.w(DIAGNOSTIC_TAG, text)

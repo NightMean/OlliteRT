@@ -48,7 +48,8 @@ class AudioTranscriptionHandlerTest {
   private val inferenceRunner: InferenceRunner = mockk(relaxed = true)
   private val modelLifecycle: ModelLifecycle = mockk(relaxed = true)
 
-  private val handler = AudioTranscriptionHandler(context, inferenceRunner, modelLifecycle, logEvent = {}) { "r1" }
+  private val loggedEvents = mutableListOf<String>()
+  private val handler = AudioTranscriptionHandler(context, inferenceRunner, modelLifecycle, logEvent = { loggedEvents += it }) { "r1" }
 
   private fun audioModel(): Model = Model(
     name = "test-audio-model",
@@ -385,6 +386,53 @@ class AudioTranscriptionHandlerTest {
       prefs = RequestPrefsSnapshot(),
     )
     assertEquals(500, result.statusCode)
+  }
+
+  @Test
+  fun textFromTheClientStaysOutOfTheDiagnosticLog() = runBlocking {
+    val wavBytes = buildMinimalWav()
+    coEvery { inferenceRunner.runLlm(
+      model = any(),
+      prompt = any(),
+      requestId = any(),
+      endpoint = any(),
+      timeoutSeconds = any(),
+      images = any(),
+      audioClips = any(),
+      eagerVisionInit = any(),
+      logId = any(),
+      configSnapshot = any(),
+      prefs = any(),
+      suppressPerModelSystem = any(),
+      enableThinkingOverride = any(),
+      maxOutputToken = any(),
+    ) } returns LlmRunResult("private answer", null)
+    val messages = mutableListOf<String>()
+    val loggableMessages = mutableListOf<String?>()
+    val bodies = mutableListOf<String?>()
+    val safeDetails = mutableListOf<String?>()
+    every {
+      RequestLogStore.addEvent(capture(messages), any(), any(), any(), captureNullable(bodies), captureNullable(safeDetails), any(), captureNullable(loggableMessages))
+    } returns Unit
+
+    handler.handle(
+      fileBytes = wavBytes,
+      fields = mapOf("prompt" to "private context", "language" to "private, language", "model" to "private model"),
+      contentLength = wavBytes.size.toLong(),
+      model = audioModel(),
+      prefs = RequestPrefsSnapshot(
+        verboseDebug = true,
+        sttTranscriptionPromptEnabled = true,
+        sttTranscriptionPromptText = "private instruction",
+      ),
+    )
+
+    val loggedMessages = messages.zip(loggableMessages) { message, loggable -> loggable ?: message }
+    val diagnosticText = (loggedEvents + loggedMessages + safeDetails.filterNotNull()).joinToString("\n")
+    assertFalse(diagnosticText, "private" in diagnosticText)
+    assertTrue(diagnosticText, "WAV: 1ch" in diagnosticText)
+    assertTrue("$messages", messages.any { "lang=private, language" in it })
+    assertTrue("$bodies", bodies.any { "Client prompt: private context" in it.orEmpty() })
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
