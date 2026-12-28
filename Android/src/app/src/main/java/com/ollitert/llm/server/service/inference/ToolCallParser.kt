@@ -25,9 +25,12 @@ import android.util.Log
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
@@ -72,7 +75,9 @@ object ToolCallParser {
   private val stringOrUnquotedKeyRegex =
     Regex(""""[^"\\]*+(?:\\.[^"\\]*+)*+"|([\{,]\s*)([a-zA-Z_][\w-]*)\s*:""")
 
-  /** The keys of a call whose `arguments` are missing or null. Some models write `parameters` instead. */
+  private val jsonNumberRegex = Regex("""-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?""")
+
+  /** The keys of a call whose `arguments` are missing or empty. Some models write `parameters` instead. */
   private val callKeys = setOf("name", "id", "type", "arguments", "parameters")
 
   private val schemaTypes = setOf("string", "number", "integer", "boolean", "array", "object")
@@ -201,14 +206,10 @@ object ToolCallParser {
     val name = match.groupValues[1]
     if (name !in toolNames) return null
     val rawArgs = match.groupValues.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: "{}"
-    val argsStr = normalizeGemmaArgs(rawArgs)
-    // Validate the args JSON is parseable (or accept empty {})
-    if (argsStr != "{}") {
-      parseJsonObjectSafe(argsStr) ?: return null
-    }
+    val arguments = parseJsonObjectSafe(normalizeGemmaArgs(rawArgs)) ?: return null
     return ToolCall(
       id = BridgeUtils.generateToolCallId(),
-      function = ToolCallFunction(name = name, arguments = argsStr),
+      function = ToolCallFunction(name = name, arguments = arguments.toString()),
     )
   }
 
@@ -233,13 +234,10 @@ object ToolCallParser {
       val name = match.groupValues[1]
       if (name !in toolNames) return@parseMatches null
       val rawArgs = match.groupValues.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: "{}"
-      val argsStr = normalizeGemmaArgs(rawArgs)
-      if (argsStr != "{}") {
-        parseJsonObjectSafe(argsStr) ?: return@parseMatches null
-      }
+      val arguments = parseJsonObjectSafe(normalizeGemmaArgs(rawArgs)) ?: return@parseMatches null
       ToolCall(
         id = BridgeUtils.generateToolCallId(),
-        function = ToolCallFunction(name = name, arguments = argsStr),
+        function = ToolCallFunction(name = name, arguments = arguments.toString()),
       )
     }
   }
@@ -293,10 +291,9 @@ object ToolCallParser {
         return emptyList()
       }
     }
-    if (array !is kotlinx.serialization.json.JsonArray) return emptyList()
+    if (array !is JsonArray) return emptyList()
     val calls = array.mapNotNull { element ->
-      if (element !is JsonObject) return@mapNotNull null
-      extractCall(element, toolNames)
+      (element.withValidValues() as? JsonObject)?.let { extractCall(it, toolNames) }
     }
     // Only return if we got 2+ valid calls (single element arrays fall through to single-call parsing)
     return if (calls.size >= 2) calls else emptyList()
@@ -311,7 +308,7 @@ object ToolCallParser {
     val name = (obj["name"] as? JsonPrimitive)?.contentOrNull ?: return null
     if (name !in toolNames) return null
     // Other keys, such as "description", show that the object without arguments is not a call.
-    val explicitArguments = obj["arguments"]?.takeUnless { it is JsonNull }
+    val explicitArguments = obj["arguments"]?.takeUnless { it is JsonPrimitive && it.contentOrNull.isNullOrBlank() }
     if (explicitArguments == null && !callKeys.containsAll(obj.keys)) return null
     val arguments = explicitArguments ?: obj["parameters"]
     // Omitted/null arguments are valid for zero-arg tools; some models also encode arguments
@@ -320,12 +317,7 @@ object ToolCallParser {
       arguments == null || arguments is JsonNull -> "{}"
       arguments is JsonPrimitive && arguments.isString -> {
         val trimmedArgs = arguments.content.trim()
-        when {
-          trimmedArgs.isEmpty() -> "{}"
-          trimmedArgs.startsWith("{") && parseJsonObjectNormalized(trimmedArgs) != null ->
-            if (trimmedArgs.contains(GEMMA_QUOTE)) normalizeGemmaArgs(trimmedArgs) else trimmedArgs
-          else -> arguments.toString()
-        }
+        if (trimmedArgs.isEmpty()) "{}" else (parseJsonObjectNormalized(trimmedArgs) ?: arguments).toString()
       }
       else -> arguments.toString()
     }
@@ -415,9 +407,22 @@ object ToolCallParser {
     return if (normalized != str) parseJsonObjectSafe(normalized) else null
   }
 
+  /**
+   * Puts quotes around text values without quotes. The JSON library reads `{"city": Boston}`
+   * and writes it in the same way, but the client can only read valid JSON.
+   */
+  private fun JsonElement.withValidValues(): JsonElement = when (this) {
+    is JsonObject -> JsonObject(mapValues { (_, value) -> value.withValidValues() })
+    is JsonArray -> JsonArray(map { it.withValidValues() })
+    is JsonPrimitive ->
+      if (isString || this is JsonNull || jsonNumberRegex.matches(content)) this
+      // Some models write True and False.
+      else booleanOrNull?.let { JsonPrimitive(it) } ?: JsonPrimitive(content)
+  }
+
   private fun parseJsonObjectSafe(str: String): JsonObject? =
     try {
-      json.parseToJsonElement(str).jsonObject
+      json.parseToJsonElement(str).withValidValues().jsonObject
     } catch (e: Exception) {
       // Expected for code and other text in braces, so there is no stack trace.
       Log.w(TAG, "tool-call JSON object parse failed: ${str.take(LOG_ERROR_PREVIEW_SHORT_CHARS)} (${e.javaClass.simpleName})")

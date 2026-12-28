@@ -205,6 +205,7 @@ Let me know if you need more."""
       """[$described, {"name": "search_docs", "description": "Search docs"}]""",
       """{"name": "get_weather", "location": "Boston"}""",
       """{"name": "get_weather", "description": "Gets weather", "arguments": null}""",
+      """{"name": "get_weather", "description": "Gets weather", "arguments": " "}""",
     )
 
     for (text in texts) assertEquals(text, emptyList<ToolCall>(), ToolCallParser.parseAll(text, tools))
@@ -214,11 +215,16 @@ Let me know if you need more."""
   fun readsArgumentsFromParametersWhenArgumentsAreMissing() {
     val output = """{"name": "get_weather", "parameters": {"location": "Boston"}}"""
     val asString = """{"name": "get_weather", "parameters": "{\"location\":\"Boston\"}"}"""
+    // The client can only read valid JSON.
+    val asUnquotedString = """{"name": "get_weather", "parameters": "{location:\"Boston\"}"}"""
+    val asUnquotedValue = """{"name": "get_weather", "parameters": {"location": Boston}}"""
     val propertiesArgument = """{"name": "get_weather", "parameters": {"properties": {"title": "Milk"}}}"""
 
-    val arguments = listOf(output, asString, propertiesArgument).map { ToolCallParser.parse(it, tools)?.function?.arguments }
+    val arguments = listOf(output, asString, asUnquotedString, asUnquotedValue, propertiesArgument)
+      .map { ToolCallParser.parse(it, tools)?.function?.arguments }
 
-    assertEquals(listOf("""{"location":"Boston"}""", """{"location":"Boston"}""", """{"properties":{"title":"Milk"}}"""), arguments)
+    val boston = """{"location":"Boston"}"""
+    assertEquals(listOf(boston, boston, boston, boston, """{"properties":{"title":"Milk"}}"""), arguments)
   }
 
   @Test
@@ -287,7 +293,7 @@ Let me know if you need more."""
   fun unwrapsArgumentsThatAreAJsonString() {
     val output = """{"name": "get_weather", "arguments": "{\"location\": \"Boston\"}"}"""
 
-    assertEquals("""{"location": "Boston"}""", ToolCallParser.parse(output, tools)!!.function.arguments)
+    assertEquals("""{"location":"Boston"}""", ToolCallParser.parse(output, tools)!!.function.arguments)
   }
 
   @Test
