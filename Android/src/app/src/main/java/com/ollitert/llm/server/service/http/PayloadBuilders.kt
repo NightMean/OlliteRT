@@ -26,6 +26,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.ollitert.llm.server.BuildConfig
+import com.ollitert.llm.server.common.BuildInfo
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.allowlist.ModelCatalogMerger
@@ -116,7 +117,7 @@ object PayloadBuilders {
       put("name", JsonPrimitive("OlliteRT"))
       put("version", JsonPrimitive(BuildConfig.VERSION_NAME))
       put("build", JsonPrimitive(BuildConfig.VERSION_CODE))
-      put("git_hash", JsonPrimitive(BuildConfig.GIT_HASH))
+      put("git_hash", JsonPrimitive(BuildInfo.gitHash))
       // Report "idle" when model is unloaded due to keep_alive, matching /health behavior
       val statusStr = when {
         snapshot.isIdle -> "idle"

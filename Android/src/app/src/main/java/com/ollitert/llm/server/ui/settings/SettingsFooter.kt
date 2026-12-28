@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.oss.licenses.v2.OssLicensesMenuActivity
 import com.ollitert.llm.server.BuildConfig
+import com.ollitert.llm.server.common.BuildInfo
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.DeviceDetails
 import com.ollitert.llm.server.common.GitHubConfig
@@ -104,7 +105,7 @@ internal fun ColumnScope.SettingsFooter(vm: SettingsViewModel, context: Context)
           val activeModel = vm.activeModelName.value ?: "None"
           val device = DeviceDetails.read(context)
           val deviceInfo = listOf(
-            "- App version: OlliteRT v${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH}) [${BuildConfig.CHANNEL}]",
+            "- App version: OlliteRT v${BuildConfig.VERSION_NAME} (${BuildInfo.gitHash}) [${BuildConfig.CHANNEL}]",
             "- Device: ${device.device}",
             "- Android: ${device.android}",
             "- Chip: ${device.chip}",
@@ -209,7 +210,7 @@ internal fun ColumnScope.SettingsFooter(vm: SettingsViewModel, context: Context)
     )
   }
   Text(
-    text = stringResource(R.string.settings_version_footer, BuildConfig.VERSION_NAME, BuildConfig.GIT_HASH),
+    text = stringResource(R.string.settings_version_footer, BuildConfig.VERSION_NAME, BuildInfo.gitHash),
     style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
     modifier = Modifier.align(Alignment.CenterHorizontally),

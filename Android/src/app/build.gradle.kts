@@ -27,30 +27,27 @@ plugins {
   alias(libs.plugins.ksp)
 }
 
-// Short git hash for BuildConfig — enables traceability in bug reports and Settings footer.
-// Falls back to "unknown" when building outside a git repo (e.g. downloaded source archive).
-// CI checks pass a fixed value via -PGIT_HASH=... because a new hash makes Gradle compile everything again.
-val gitHash: String = findProperty("GIT_HASH") as String? ?: providers.exec {
-  commandLine("git", "rev-parse", "--short", "HEAD")
-}.standardOutput.asText.map { it.trim() }.getOrElse("unknown")
+// Short git hash for bug reports and the Settings footer. Falls back to "unknown" when building
+// outside a git repo (e.g. downloaded source archive).
+// Keep this and the version code lazy, and out of BuildConfig: a value that changes with each commit
+// must not reach the compiler, or each commit repeats the whole build, all tests, and lint.
+val gitHash: Provider<String> = providers.gradleProperty("GIT_HASH").orElse(
+  providers.exec {
+    commandLine("git", "rev-parse", "--short", "HEAD")
+    isIgnoreExitValue = true
+  }.standardOutput.asText.map { it.trim().ifEmpty { "unknown" } }
+)
 
 // When CI passes a version that already contains a channel suffix (e.g. "0.9.0-dev.1"),
 // skip the flavor's versionNameSuffix to avoid double-suffixing ("0.9.0-dev.1-dev").
 val versionFromProperty = findProperty("APP_VERSION_NAME") as String
 val ciVersionHasChannel = versionFromProperty.contains("-dev") || versionFromProperty.contains("-beta")
 
-// Auto versionCode: when APP_VERSION_CODE is "auto", derive from git commit count.
-// CI can pass an explicit number via -PAPP_VERSION_CODE=N to override.
-val resolvedVersionCode: Int = run {
-  val raw = findProperty("APP_VERSION_CODE") as String
-  if (raw == "auto") {
-    providers.exec {
-      commandLine("git", "rev-list", "--count", "HEAD")
-    }.standardOutput.asText.map { it.trim().toInt() }.getOrElse(1)
-  } else {
-    raw.toInt()
-  }
-}
+// "auto" derives the versionCode of release builds from the git commit count. Debug builds then use a
+// fixed number above any commit count, so a commit does not change their manifest and one debug build
+// always installs over another. CI can pass a number via -PAPP_VERSION_CODE=N for all builds.
+val explicitVersionCode: Int? = (findProperty("APP_VERSION_CODE") as String).takeIf { it != "auto" }?.toInt()
+val debugVersionCode = 1_000_000
 
 android {
   namespace = "com.ollitert.llm.server"
@@ -60,13 +57,10 @@ android {
     applicationId = "com.ollitert.llm.server"
     minSdk = 29
     targetSdk = 35
-    versionCode = resolvedVersionCode
+    versionCode = explicitVersionCode ?: debugVersionCode
     versionName = findProperty("APP_VERSION_NAME") as String
 
     manifestPlaceholders["applicationName"] = "com.ollitert.llm.server.OlliteRTApplication"
-
-    // Git commit hash for traceability in Settings footer and future bug reports
-    buildConfigField("String", "GIT_HASH", "\"$gitHash\"")
 
     testInstrumentationRunner = "com.ollitert.llm.server.HiltTestRunner"
   }
@@ -221,14 +215,46 @@ android {
 
 val disableAbiSplits = project.hasProperty("DISABLE_ABI_SPLITS")
 
+/** Writes the commit hash to an asset, which the app reads through BuildInfo. */
+abstract class WriteGitHash : DefaultTask() {
+  @get:Input abstract val hash: Property<String>
+  @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+  @TaskAction fun write() {
+    outputDir.file("git_hash.txt").get().asFile.writeText(hash.get())
+  }
+}
+
+/** Gives Room its schema directory as a relative input, so that worktrees can share cached results. */
+class RoomSchemaLocation(
+  @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) val schemaDir: File,
+) : CommandLineArgumentProvider {
+  override fun asArguments() = listOf("room.schemaLocation=${schemaDir.path}")
+}
+
 androidComponents {
   onVariants { variant ->
     val flavor = variant.flavorName ?: "stable"
     val buildTypeName = variant.buildType ?: "debug"
     val abiLabel = if (disableAbiSplits) "universal" else "arm64-v8a"
     variant.outputs.forEach { output ->
-      output.outputFileName.set("OlliteRT-${flavor}-${gitHash}-${abiLabel}-${buildTypeName}.apk")
+      if (buildTypeName == "release") {
+        output.outputFileName.set(gitHash.map { "OlliteRT-${flavor}-${it}-${abiLabel}-release.apk" })
+        if (explicitVersionCode == null) {
+          output.versionCode.set(
+            providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
+              .standardOutput.asText.map { it.trim().toInt() }
+          )
+        }
+      } else {
+        // The file name is an input of the manifest and resource tasks, so it must not contain the hash.
+        output.outputFileName.set("OlliteRT-${flavor}-${abiLabel}-${buildTypeName}.apk")
+      }
     }
+    val writeGitHash = tasks.register<WriteGitHash>("write${variant.name.replaceFirstChar { it.uppercase() }}GitHash") {
+      hash.set(gitHash)
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(writeGitHash, WriteGitHash::outputDir)
   }
 }
 
@@ -239,7 +265,7 @@ kotlin {
 }
 
 ksp {
-  arg("room.schemaLocation", "$projectDir/schemas")
+  arg(RoomSchemaLocation(file("schemas")))
 }
 
 dependencies {

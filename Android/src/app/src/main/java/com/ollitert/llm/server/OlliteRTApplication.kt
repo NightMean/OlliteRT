@@ -17,6 +17,7 @@
 
 package com.ollitert.llm.server
 
+import com.ollitert.llm.server.common.BuildInfo
 import com.ollitert.llm.server.common.ServerMetrics
 import android.app.Application
 import android.app.Activity
@@ -135,6 +136,7 @@ class OlliteRTApplication : Application(), Configuration.Provider, SingletonImag
 
   override fun onCreate() {
     super.onCreate()
+    BuildInfo.load(assets)
 
     val floatingMonitorEntryPoint = EntryPointAccessors.fromApplication(this, FloatingMonitorEntryPoint::class.java)
     registerActivityLifecycleCallbacks(ForegroundLifecycleCallbacks(floatingMonitorEntryPoint.lifecycleProvider()))

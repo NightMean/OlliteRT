@@ -23,6 +23,7 @@ import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.ollitert.llm.server.BuildConfig
+import com.ollitert.llm.server.common.BuildInfo
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.DeviceDetails
 import com.ollitert.llm.server.common.copyToClipboard
@@ -112,7 +113,7 @@ internal fun writeLogsJson(entries: List<RequestLogEntry>, device: DeviceDetails
     put("app_version_code", BuildConfig.VERSION_CODE)
     put("app_flavor", BuildConfig.FLAVOR)
     put("app_build_type", BuildConfig.BUILD_TYPE)
-    put("app_git_hash", BuildConfig.GIT_HASH)
+    put("app_git_hash", BuildInfo.gitHash)
     put("device", device.device)
     put("android", device.android)
     put("chip", device.chip)
@@ -256,7 +257,7 @@ internal suspend fun exportLogcat(context: Context) {
             appendLine("app_version_code: ${BuildConfig.VERSION_CODE}")
             appendLine("app_flavor: ${BuildConfig.FLAVOR}")
             appendLine("app_build_type: ${BuildConfig.BUILD_TYPE}")
-            appendLine("app_git_hash: ${BuildConfig.GIT_HASH}")
+            appendLine("app_git_hash: ${BuildInfo.gitHash}")
             appendLine("device: ${device.device}")
             appendLine("android: ${device.android}")
             appendLine("chip: ${device.chip}")

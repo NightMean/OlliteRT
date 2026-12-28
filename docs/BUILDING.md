@@ -22,7 +22,7 @@
 - **JDK 25** — use it for the JVM unit tests because LiteRT-LM contains Java 25 bytecode. OlliteRT app code targets Java 11.
 - **Android SDK** — API level 36 (`compileSdk 36`), target SDK 35
 - **Gradle** 9.4.1 (bundled via wrapper)
-- **Git** — required at build time to embed the commit hash in `BuildConfig.GIT_HASH` and for auto-versioning (`APP_VERSION_CODE=auto`)
+- **Git** — required at build time to embed the commit hash in the app and for auto-versioning (`APP_VERSION_CODE=auto`)
 - **LiteRT LM SDK** — bundled via Gradle dependency (see [SDK Compatibility](SDK_COMPATIBILITY.md) for version mapping)
 - **Minimum SDK** — Android 10 (API 29). Android 10 and 11 are experimental. Android 12+ is recommended.
 
@@ -65,15 +65,16 @@ After building, APKs are in:
 
 ```
 Android/src/app/build/outputs/apk/{flavor}/{buildType}/
-└── OlliteRT-{flavor}-{gitHash}-arm64-v8a-{buildType}.apk
+├── OlliteRT-{flavor}-arm64-v8a-debug.apk
+└── OlliteRT-{flavor}-{gitHash}-arm64-v8a-release.apk
 
 # For the Quick Start command (assembleStableDebug):
-#   OlliteRT-stable-3b93b24-arm64-v8a-debug.apk
+#   OlliteRT-stable-arm64-v8a-debug.apk
 #
 # Other examples:
 #   OlliteRT-stable-3b93b24-arm64-v8a-release.apk
 #   OlliteRT-beta-3b93b24-arm64-v8a-release.apk
-#   OlliteRT-dev-3b93b24-arm64-v8a-debug.apk
+#   OlliteRT-dev-arm64-v8a-debug.apk
 ```
 
 > [!NOTE]
@@ -115,7 +116,7 @@ APP_VERSION_NAME=0.8.0
 APP_VERSION_CODE=auto
 ```
 
-When `APP_VERSION_CODE=auto`, the version code is derived from `git rev-list --count HEAD` at build time. CI can override both values via Gradle project properties:
+When `APP_VERSION_CODE=auto`, the version code of a release build is derived from `git rev-list --count HEAD` at build time. Debug builds use the fixed version code `1000000`, so that a commit does not make Gradle build everything again. Outside a git repo, pass `-PAPP_VERSION_CODE=N` for release builds. CI can override both values via Gradle project properties:
 
 ```bash
 ./gradlew :app:assembleStableRelease \
@@ -123,7 +124,7 @@ When `APP_VERSION_CODE=auto`, the version code is derived from `git rev-list --c
   -PAPP_VERSION_NAME=1.0.0
 ```
 
-The short git commit hash is automatically captured at build time and available as `BuildConfig.GIT_HASH`.
+The short git commit hash is automatically captured at build time. The build writes it to the asset `git_hash.txt`, and the app reads it through `BuildInfo.gitHash`. Do not put values that change with every commit in `BuildConfig` or in the manifest of debug builds, because they make Gradle compile, test, and lint the whole app again.
 
 ## Signing Release Builds
 
