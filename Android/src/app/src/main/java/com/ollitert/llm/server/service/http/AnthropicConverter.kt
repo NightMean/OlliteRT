@@ -43,9 +43,11 @@ import kotlinx.serialization.json.put
  * data and rejects unsupported block kinds with [AnthropicConversionError].
  *
  * Unsupported features (rejected with `invalid_request_error`):
- *   - URL-source image blocks (`{type:"image", source:{type:"url", ...}}`)
  *   - Document/PDF blocks (`type == "document"`)
  *   - Computer-use tools (`computer_*`, `text_editor_*`, `bash_*`)
+ *
+ * Kept for a later check: URL-source image blocks (`{type:"image", source:{type:"url", ...}}`).
+ * Only a new one is an error. An old one becomes a note, so that the chat can continue.
  *
  * Silently dropped (no-op):
  *   - `cache_control` on any content block
