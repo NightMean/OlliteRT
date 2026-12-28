@@ -207,7 +207,10 @@ android {
     unitTests.isReturnDefaultValues = true
     // Each process has its own memory, so tests that replace static methods cannot affect each other.
     unitTests.all {
-      it.maxParallelForks = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+      it.maxParallelForks = Runtime.getRuntime().availableProcessors().coerceIn(1, 10)
+      // The processes live for seconds, so full JIT optimization and parallel garbage collection cost
+      // more time than they save.
+      it.jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC")
       // Tests read these files directly. As inputs, a change to them makes Gradle run the tests again
       // instead of reusing an earlier result.
       it.inputs.dir(rootProject.file("fastlane/metadata")).withPathSensitivity(PathSensitivity.RELATIVE)

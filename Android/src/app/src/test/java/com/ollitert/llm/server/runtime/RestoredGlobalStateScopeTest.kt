@@ -53,14 +53,14 @@ class RestoredGlobalStateScopeTest {
           releaseFirst.await()
         }
       }
-      assertTrue(firstEntered.await(1, TimeUnit.SECONDS))
+      assertTrue(firstEntered.await(5, TimeUnit.SECONDS))
       executor.submit {
         scope.run(capture = {}, restore = {}) { secondEntered.countDown() }
       }
 
       assertFalse(secondEntered.await(100, TimeUnit.MILLISECONDS))
       releaseFirst.countDown()
-      assertTrue(secondEntered.await(1, TimeUnit.SECONDS))
+      assertTrue(secondEntered.await(5, TimeUnit.SECONDS))
     } finally {
       releaseFirst.countDown()
       executor.shutdownNow()

@@ -47,6 +47,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -144,7 +145,14 @@ class SettingsViewModelTest {
   @After
   fun tearDown() {
     Dispatchers.resetMain()
-    unmockkAll()
+  }
+
+  companion object {
+    // Once for the class, because removing the mocks after each test takes longer than the tests.
+    // setUp resets them: mockkObject and mockkStatic clear the answers and calls of an existing mock.
+    @AfterClass
+    @JvmStatic
+    fun removeMocks() = unmockkAll()
   }
 
   // --- Change Detection ---
