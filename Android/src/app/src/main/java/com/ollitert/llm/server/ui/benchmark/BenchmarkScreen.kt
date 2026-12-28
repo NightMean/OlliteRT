@@ -111,9 +111,16 @@ fun BenchmarkScreen(
       mutableStateOf(modelManagerViewModel.getModelByName(name = selectedModelName)
         ?: initialModel)
     }
+  LaunchedEffect(Unit) {
+    // After a restart, the selected model can be missing, for example when the imported models are unreadable.
+    if (selectedModel.name != selectedModelName) {
+      showRunBenchmarkConfirmationDialog = false
+      selectedModelName = selectedModel.name
+    }
+  }
   val filteredResults = remember { mutableStateListOf<BenchmarkResultInfo>() }
   val configs =
-    remember(selectedModel) {
+    remember(selectedModelName) {
       mutableStateListOf<Config>().apply {
         val sortedAccelerators = selectedModel.accelerators.sortedBy { preferredAcceleratorOrder(it) }
         add(
