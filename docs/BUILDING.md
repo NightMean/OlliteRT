@@ -181,6 +181,9 @@ export KEY_PASSWORD=...
 # Lint check (flavor-specific)
 ./gradlew :app:lintStableDebug
 
+# Lint check with the slow thread check that CI also runs
+./gradlew :app:lintStableDebug -PFULL_LINT=true
+
 # Unit tests
 ./gradlew :app:testStableDebugUnitTest
 

@@ -192,6 +192,12 @@ android {
     // Test builds in CI pass -PSKIP_RELEASE_LINT=true. Each push that changes the app already gets the
     // full lint of stableDebug, and real releases keep the release lint.
     checkReleaseBuilds = findProperty("SKIP_RELEASE_LINT") != "true"
+    // This check follows calls through the whole app and takes about half of the lint time, so only CI runs it.
+    // WrongThread is the quick version, which checks direct calls. Run all checks with -PFULL_LINT=true.
+    if (findProperty("FULL_LINT") != "true") {
+      disable += "ThreadConstraint"
+      enable += "WrongThread"
+    }
   }
   buildFeatures {
     compose = true

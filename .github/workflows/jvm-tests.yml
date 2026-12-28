@@ -73,10 +73,11 @@ jobs:
 
       # A fixed version and commit hash keep the build inputs equal between commits, so Gradle can
       # reuse the results of everything that a commit did not change.
+      # FULL_LINT adds the slow thread check that local builds skip.
       - name: Run ${{ matrix.name }}
         env:
           TASK: ${{ matrix.task }}
-        run: ./gradlew --no-daemon ":app:$TASK" -PAPP_VERSION_CODE=1 -PGIT_HASH=ci
+        run: ./gradlew --no-daemon ":app:$TASK" -PAPP_VERSION_CODE=1 -PGIT_HASH=ci -PFULL_LINT=true
 
       # The device tests run only on request, and neither the unit tests nor lint compile them.
       - name: Compile device tests
