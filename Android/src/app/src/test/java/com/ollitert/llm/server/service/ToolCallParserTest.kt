@@ -518,6 +518,32 @@ Done!"""
   }
 
   @Test
+  fun parseAllIgnoresCallsInInlineReasoning() {
+    fun weather(city: String) = """{"name": "get_weather", "arguments": {"location": "$city"}}"""
+    val expectedCities = mapOf(
+      // DeepSeek-R1 writes its reasoning as normal text, without the start tag.
+      "I considered ${weather("Rome")} but need two cities.\n</think>\n[${weather("London")}, ${weather("Paris")}]" to listOf("London", "Paris"),
+      "Maybe {\n```js\ncall(${weather("Rome")}\n</think>\n\n${weather("London")}" to listOf("London"),
+      "I could call <tool_call>${weather("Rome")}</tool_call>, but I know it.\n</think>\nIt is sunny." to emptyList(),
+      // A small model can leave the call in its reasoning, or make a mistake there.
+      "I should call it.\n${weather("Rome")}\n</think>" to listOf("Rome"),
+      "${weather("Rome")} or ${weather("Oslo").dropLast(1)}\n</think>\n${weather("London")}" to listOf("London"),
+      "${weather("Rome")} or ${weather("Oslo").dropLast(1)}, so London.</think>\n${weather("London")}" to listOf("London"),
+      "${weather("C:\\\\").dropLast(1)}, so London.</think>\n${weather("London")}" to listOf("London"),
+      // The tag is only text in an argument.
+      "${weather("Rome")}\n${weather("</think> and").dropLast(3)}" to listOf("Rome"),
+      "${weather("Rome")}\n<|tool_call>call:search_docs{query:<|\"|>a \"</think>\" b" to listOf("Rome"),
+      weather("</think>") to listOf("</think>"),
+      // A web page in an argument without escapes must not start a call.
+      weather("He said \"hi\".\n</think>\n${weather("Rome")}\nBye") to emptyList(),
+    )
+    assertEquals(
+      expectedCities.mapValues { (_, cities) -> cities.map { """{"location":"$it"}""" } },
+      expectedCities.mapValues { (output, _) -> ToolCallParser.parseAll(output, tools).map { it.function.arguments } },
+    )
+  }
+
+  @Test
   fun parseAllReadsJsonArrayWithSingleElement() {
     val output = """[{"name": "get_weather", "arguments": {"location": "Boston"}}]"""
     val results = ToolCallParser.parseAll(output, tools)

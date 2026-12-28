@@ -40,6 +40,7 @@ private const val GEMMA_CALL_END = "<tool_call|>"
 private const val XML_CALL_START = "<tool_call>"
 private const val XML_CALL_END = "</tool_call>"
 private const val CODE_FENCE = "```"
+private const val REASONING_END = "</think>"
 
 /**
  * Parses tool/function call patterns from raw model text output.
@@ -175,6 +176,16 @@ object ToolCallParser {
         i += CODE_FENCE.length
         continue
       }
+      if (text.startsWith(REASONING_END, i)) {
+        // DeepSeek-R1 writes its reasoning as normal text. A call in it is only a thought, except when no answer follows.
+        if (i + REASONING_END.length < text.length) found.clear()
+        isInXml = false
+        isInCodeBlock = false
+        proseEnd = 0
+        hasOpenBrace = false
+        i += REASONING_END.length
+        continue
+      }
       if (text.startsWith(XML_CALL_END, i)) isInXml = false
       val callStart = if (isInCodeBlock && i < proseEnd) null else callStartAt(text, i)
       val isCode = isInCodeBlock || text.startsWith("{\n", i)
@@ -195,6 +206,7 @@ object ToolCallParser {
         gemmaName != null -> parseJsonObjectSafe(normalizeGemmaArgs(text.substring(start, end)))
         else -> parseJsonObjectNormalized(text.substring(start, end))
       }
+      val reasoningEnd = if (!isComplete && (callStart != null || isJsonStart(text, start))) reasoningEndIn(text, start, end) else null
       when {
         obj != null -> {
           if (gemmaName == null) {
@@ -206,6 +218,7 @@ object ToolCallParser {
           }
           i = end
         }
+        reasoningEnd != null -> i = reasoningEnd
         callStart != null -> i = brokenCallEnd(text, start, end, if (gemmaName == null) XML_CALL_END else GEMMA_CALL_END)
         // Incomplete JSON, for example at the token limit. A call in its last text is not a call.
         isJsonStart(text, start) -> {
@@ -222,6 +235,31 @@ object ToolCallParser {
       }
     }
     return found
+  }
+
+  /**
+   * The end of the reasoning in incomplete JSON between [start] and [end], which must not hide it.
+   * In quotes, the tag is text of an argument. A quote can be missing, so a tag on its own line also counts.
+   * Reads the strings in the same way as [objectEnd].
+   */
+  private fun reasoningEndIn(text: String, start: Int, end: Int): Int? {
+    var inString = false
+    var inGemmaString = false
+    var i = start
+    while (i < end) {
+      when {
+        !inString && text.startsWith(GEMMA_QUOTE, i) -> {
+          inGemmaString = !inGemmaString
+          i += GEMMA_QUOTE.length - 1
+        }
+        inGemmaString -> Unit
+        text.startsWith(REASONING_END, i) && (!inString || text[i - 1] == '\n') -> return i
+        inString && text[i] == '\\' -> i++
+        text[i] == '"' -> inString = !inString
+      }
+      i++
+    }
+    return null
   }
 
   /**
