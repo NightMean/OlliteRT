@@ -72,8 +72,8 @@ object ToolCallParser {
   private val stringOrUnquotedKeyRegex =
     Regex(""""[^"\\]*+(?:\\.[^"\\]*+)*+"|([\{,]\s*)([a-zA-Z_][\w-]*)\s*:""")
 
-  /** The keys of a call without `arguments`. Some models write `parameters` instead. */
-  private val callKeys = setOf("name", "id", "type", "parameters")
+  /** The keys of a call whose `arguments` are missing or null. Some models write `parameters` instead. */
+  private val callKeys = setOf("name", "id", "type", "arguments", "parameters")
 
   private val schemaTypes = setOf("string", "number", "integer", "boolean", "array", "object")
 
@@ -152,9 +152,6 @@ object ToolCallParser {
   /**
    * Patterns 1, 4 and 5: every JSON object in the text, bare or in a `tool_call` or `function`
    * wrapper. Preserves identical parallel calls (each receives its own call ID).
-   *
-   * Small models often write a call as plain text and again in a code block. The client would
-   * execute it twice, so a call in a code block is dropped when the plain text also has it.
    */
   private fun parseJsonCalls(text: String, toolNames: Set<String>): List<ToolCall> {
     val calls = jsonObjectsIn(text).mapNotNull { (jsonStr, isInCodeBlock) ->
@@ -162,10 +159,32 @@ object ToolCallParser {
       val call = obj["tool_call"] as? JsonObject ?: obj["function"] as? JsonObject ?: obj
       extractCall(call, toolNames)?.let { it to isInCodeBlock }
     }.toList()
+    return withoutRepeats(calls)
+  }
+
+  /**
+   * Small models often write a call as plain text and again in a code block. The client would
+   * execute it twice, so a call in a code block is dropped when the plain text also has it.
+   * The Boolean tells if the call is in a code block.
+   */
+  private fun withoutRepeats(calls: List<Pair<ToolCall, Boolean>>): List<ToolCall> {
     // The code block can have other spaces or another key order, so compare the parsed arguments.
     fun ToolCall.content() = function.name to (parseJsonObjectSafe(function.arguments) ?: function.arguments)
     val plainCalls = calls.filter { (_, isInCodeBlock) -> !isInCodeBlock }.map { (call, _) -> call.content() }.toSet()
     return calls.filterNot { (call, isInCodeBlock) -> isInCodeBlock && call.content() in plainCalls }.map { it.first }
+  }
+
+  /** Parses each of the [matches] in [text]. A code fence inside a match is a part of its arguments. */
+  private fun parseMatches(text: String, matches: List<MatchResult>, parse: (MatchResult) -> ToolCall?): List<ToolCall> {
+    var isInCodeBlock = false
+    var end = 0
+    val calls = matches.mapNotNull { match ->
+      val fences = text.substring(end, match.range.first).split(CODE_FENCE).size - 1
+      if (fences % 2 == 1) isInCodeBlock = !isInCodeBlock
+      end = match.range.last + 1
+      parse(match)?.let { it to isInCodeBlock }
+    }
+    return withoutRepeats(calls)
   }
 
   /** Pattern 2: `<tool_call>{"name": "fn", "arguments": {...}}</tool_call>` */
@@ -200,10 +219,8 @@ object ToolCallParser {
   private fun tryAllXmlWrapped(text: String, toolNames: Set<String>): List<ToolCall> {
     val matches = xmlToolCallRegex.findAll(text).toList()
     if (matches.size < 2) return emptyList()
-    return matches.mapNotNull { match ->
-      val innerJson = match.groupValues[1]
-      val obj = parseJsonObjectNormalized(innerJson) ?: return@mapNotNull null
-      extractCall(obj, toolNames)
+    return parseMatches(text, matches) { match ->
+      parseJsonObjectNormalized(match.groupValues[1])?.let { extractCall(it, toolNames) }
     }
   }
 
@@ -212,13 +229,13 @@ object ToolCallParser {
   private fun tryAllNativeGemmaCalls(text: String, toolNames: Set<String>): List<ToolCall> {
     val matches = nativeToolCallRegex.findAll(text).toList()
     if (matches.size < 2) return emptyList()
-    return matches.mapNotNull { match ->
+    return parseMatches(text, matches) { match ->
       val name = match.groupValues[1]
-      if (name !in toolNames) return@mapNotNull null
+      if (name !in toolNames) return@parseMatches null
       val rawArgs = match.groupValues.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: "{}"
       val argsStr = normalizeGemmaArgs(rawArgs)
       if (argsStr != "{}") {
-        parseJsonObjectSafe(argsStr) ?: return@mapNotNull null
+        parseJsonObjectSafe(argsStr) ?: return@parseMatches null
       }
       ToolCall(
         id = BridgeUtils.generateToolCallId(),
@@ -294,8 +311,8 @@ object ToolCallParser {
     val name = (obj["name"] as? JsonPrimitive)?.contentOrNull ?: return null
     if (name !in toolNames) return null
     // Other keys, such as "description", show that the object without arguments is not a call.
-    if ("arguments" !in obj && !callKeys.containsAll(obj.keys)) return null
     val explicitArguments = obj["arguments"]?.takeUnless { it is JsonNull }
+    if (explicitArguments == null && !callKeys.containsAll(obj.keys)) return null
     val arguments = explicitArguments ?: obj["parameters"]
     // Omitted/null arguments are valid for zero-arg tools; some models also encode arguments
     // as a JSON string mirroring the OpenAI wire format.

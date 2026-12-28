@@ -204,6 +204,7 @@ Let me know if you need more."""
       """{"type": "function", "function": $described}""",
       """[$described, {"name": "search_docs", "description": "Search docs"}]""",
       """{"name": "get_weather", "location": "Boston"}""",
+      """{"name": "get_weather", "description": "Gets weather", "arguments": null}""",
     )
 
     for (text in texts) assertEquals(text, emptyList<ToolCall>(), ToolCallParser.parseAll(text, tools))
@@ -315,6 +316,17 @@ Let me know if you need more."""
     assertEquals(listOf("search_docs", "get_weather"), namesIn("$search\n```json\n$search\n$weather\n```"))
     // Parallel calls in one block are not a repetition.
     assertEquals(listOf("get_weather", "get_weather"), namesIn("```json\n$weather\n$weather\n```"))
+
+    val xml = "<tool_call>$weather</tool_call>"
+    val xmlWithFence = "<tool_call>$search</tool_call>"
+    val gemma = """<|tool_call>call:get_weather{location:<|"|>Boston<|"|>}<tool_call|>"""
+    for (call in listOf(xml, gemma)) {
+      assertEquals(call, listOf("get_weather"), namesIn("$call\n```\n$call\n```"))
+      assertEquals(call, listOf("get_weather", "get_weather"), namesIn("```\n$call\n$call\n```"))
+      assertEquals(call, listOf("get_weather", "get_weather"), namesIn("$call\n$call"))
+    }
+    // The fence inside the argument does not start a code block.
+    assertEquals(listOf("get_weather", "search_docs", "get_weather"), namesIn("$xml\n$xmlWithFence\n$xml"))
   }
 
   @Test
