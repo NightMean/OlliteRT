@@ -101,6 +101,7 @@ internal class ConversationDispatchSession(
   var preparedCacheGeneration: Long? = conversationCacheGeneration
     private set
   private var preparedSystemInstruction: Contents? = null
+  private var preparedSamplerConfig: Map<String, Any>? = null
 
   /**
    * Prepares the conversation before dispatch: honours queued-cancellation, reinitializes
@@ -125,6 +126,7 @@ internal class ConversationDispatchSession(
       preparedIncrementalUserText = prepared.incrementalUserText
       preparedCacheGeneration = prepared.cacheGeneration
       preparedSystemInstruction = prepared.systemInstruction
+      preparedSamplerConfig = prepared.samplerConfig
     }
     if (preparedIncrementalUserText != null) {
       Log.i(debugLogTag, "$incrementalReuseLabel requestId=$requestId model=${model.name} userTextLen=${preparedIncrementalUserText?.length}")
@@ -140,7 +142,7 @@ internal class ConversationDispatchSession(
         enableConversationConstrainedDecoding = schemaInjectionProviders.isNotEmpty(),
         enableResponseFormat = responseFormatSchema != null,
         conversationCacheGeneration = preparedCacheGeneration,
-        requestConfig = configSnapshot,
+        requestConfig = preparedSamplerConfig ?: configSnapshot,
       )
     }
   }

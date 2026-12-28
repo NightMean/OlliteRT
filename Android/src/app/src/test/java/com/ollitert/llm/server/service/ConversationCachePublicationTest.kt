@@ -30,7 +30,7 @@ class ConversationCachePublicationTest {
   private val entry = ServerLlmModelHelper.ConversationCacheEntry(
     turns = listOf(ServerLlmModelHelper.ConversationTurn("user", "hello")),
     systemPrompts = listOf("system"),
-    toolsHash = 22,
+    tools = listOf("tool-22"),
   )
 
   @After

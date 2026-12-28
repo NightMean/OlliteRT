@@ -28,6 +28,8 @@ internal data class ConversationPreparation(
   val incrementalUserText: String?,
   val cacheGeneration: Long?,
   val systemInstruction: Contents? = null,
+  /** The settings that the cache compares. Null uses the ones of the request or the model. */
+  val samplerConfig: Map<String, Any>? = null,
 )
 
 /**

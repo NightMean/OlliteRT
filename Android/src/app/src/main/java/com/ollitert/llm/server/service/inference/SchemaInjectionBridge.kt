@@ -124,11 +124,15 @@ object SchemaInjectionBridge {
   private fun openToolResults(msgs: List<ChatMessage>): List<ChatMessage> =
     (if (msgs.last().role == "tool") msgs else msgs.dropLast(1)).takeLastWhile { it.role == "tool" }
 
+  /** How many of the last messages have their text in [buildLastUserInput]. The others are the history. */
+  internal fun lastInputSize(msgs: List<ChatMessage>): Int =
+    openToolResults(msgs).size + if (msgs.last().role == "tool") 0 else 1
+
   /** The messages whose images and audio go with [buildLastUserInput]. The history has only text. */
   internal fun lastTurnMessages(msgs: List<ChatMessage>): List<ChatMessage> = msgs.drop(currentTurnStart(msgs))
 
   /** Replaces media parts in earlier turns with text placeholders so they are not detached onto the last turn. */
-  private fun renderHistoricalUserText(msg: ChatMessage): String {
+  internal fun renderHistoricalText(msg: ChatMessage): String {
     if (msg.content.parts.isEmpty()) return msg.content.text
     val hasMedia = msg.content.parts.any { it.type == "image_url" || it.type == "input_audio" }
     if (!hasMedia) return msg.content.text
@@ -142,11 +146,13 @@ object SchemaInjectionBridge {
     }.joinToString(" ")
   }
 
-  /** The history for the runtime: all messages that are not in [buildLastUserInput]. */
+  /**
+   * The history for the runtime: all messages that are not in [buildLastUserInput]. It reads like the
+   * live conversation: tool results as the text that the model got, and answers without thinking.
+   */
   fun buildInitialMessages(msgs: List<ChatMessage>): List<Message> {
     if (msgs.size <= 1) return emptyList()
-    val newUserText = if (msgs.last().role == "tool") 0 else 1
-    return msgs.dropLast(openToolResults(msgs).size + newUserText)
+    val history = msgs.dropLast(lastInputSize(msgs))
       .filter { msg ->
         // System messages are handled separately via systemInstruction; drop here.
         if (msg.role == "system") return@filter false
@@ -157,34 +163,44 @@ object SchemaInjectionBridge {
         // the next sample to emit immediate EOS. Verified to produce 0-token completions
         // on otherwise valid prompts when the dead turn was retained.
         if (msg.role == "assistant" &&
-            msg.content.text.isBlank() &&
+            answerText(msg).isBlank() &&
             msg.content.parts.isEmpty() &&
             msg.tool_calls.isNullOrEmpty()) {
           return@filter false
         }
         true
       }
-      .mapNotNull { msg ->
-        when (msg.role) {
-          "user" -> Message.user(renderHistoricalUserText(msg))
-          "assistant" -> {
-            val toolCalls = msg.tool_calls?.map { tc ->
-              val argsMap = try {
-                json.decodeFromString<JsonObject>(tc.function.arguments)
-                  .let { jsonObjectToMap(it) }
-              } catch (e: SerializationException) {
-                Log.w(TAG, "tool_call.arguments not valid JSON; treating as empty args", e)
-                emptyMap()
-              }
-              com.google.ai.edge.litertlm.ToolCall(name = tc.function.name, arguments = argsMap)
-            } ?: emptyList()
-            Message.model(Contents.of(msg.content.text.ifEmpty { "" }), toolCalls)
-          }
-          "tool" -> Message.tool(Contents.of(msg.content.text))
-          else -> null
+    var inputStart = 0
+    return history.mapIndexedNotNull { index, msg ->
+      val precedingMessages = history.subList(inputStart, index)
+      // Tool results also need the message before them, which has the names of the tools.
+      if (msg.role != "tool") inputStart = index
+      when (msg.role) {
+        "user", "tool" -> {
+          val nextRole = history.getOrNull(index + 1)?.role
+          val isInputOver = msg.role == "user" || (nextRole != "tool" && nextRole != "user")
+          val input = msg.copy(content = ChatContent(renderHistoricalText(msg)))
+          if (isInputOver) Message.user(buildLastUserInput(precedingMessages + input)) else null
         }
+        "assistant" -> {
+          val toolCalls = msg.tool_calls?.map { tc ->
+            val argsMap = try {
+              json.decodeFromString<JsonObject>(tc.function.arguments)
+                .let { jsonObjectToMap(it) }
+            } catch (e: SerializationException) {
+              Log.w(TAG, "tool_call.arguments not valid JSON; treating as empty args", e)
+              emptyMap()
+            }
+            com.google.ai.edge.litertlm.ToolCall(name = tc.function.name, arguments = argsMap)
+          } ?: emptyList()
+          Message.model(Contents.of(answerText(msg)), toolCalls)
+        }
+        else -> null
       }
+    }
   }
+
+  private fun answerText(msg: ChatMessage): String = AnthropicConverter.splitThinkingAndText(msg.content.text).second
 
   fun buildLastUserInput(
     msgs: List<ChatMessage>,

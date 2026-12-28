@@ -312,7 +312,7 @@ Claude Code maps `ANTHROPIC_AUTH_TOKEN` to the `x-api-key` header. The `/v1` seg
 
 ### Limitations
 
-- Prompt caching (`cache_control`) is accepted but discarded — there is no KV reuse beyond what LiteRT does internally.
+- Prompt caching (`cache_control`) is accepted but ignored. OlliteRT itself continues the last conversation when a request adds to it, such as a tool result. Text that changes in each request, such as the current time in the system prompt, prevents this.
 - URL image sources, `document` blocks, and computer-use tool types are rejected with a 400.
 - When tools are present and schema injection is OFF, output is buffered and arrives at end-of-stream (a constraint shared with `/v1/chat/completions`). Schema injection on → progressive streaming works.
 - The Batches API and Files API are not implemented.

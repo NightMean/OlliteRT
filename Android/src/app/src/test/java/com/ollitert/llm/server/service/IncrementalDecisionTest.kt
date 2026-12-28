@@ -43,8 +43,7 @@ class IncrementalDecisionTest {
       modelName = modelName,
       messages = listOf(userMsg("hi")),
       systemPrompts = emptyList(),
-      toolsHash = 0,
-      hasTools = false,
+      hasToolsInPrompt = false,
       hasImages = false,
       hasAudio = false,
     )
@@ -58,14 +57,14 @@ class IncrementalDecisionTest {
       modelName,
       ServerLlmModelHelper.ConversationCacheEntry(
         turns = listOf(ServerLlmModelHelper.ConversationTurn("user", "hi")),
-        systemPrompts = emptyList(), toolsHash = 0,
+        systemPrompts = emptyList(),
       ),
     )
     val decision = decideIncrementalReuse(
       modelName = modelName,
       messages = listOf(userMsg("hi"), assistantMsg("hello"), userMsg("again")),
-      systemPrompts = emptyList(), toolsHash = 0,
-      hasTools = true, hasImages = false, hasAudio = false,
+      systemPrompts = emptyList(),
+      hasToolsInPrompt = true, hasImages = false, hasAudio = false,
     )
     assertEquals(IncrementalDecision.Kind.RESET, decision.kind)
     assertEquals("tools_unsupported", decision.reason)
@@ -76,8 +75,8 @@ class IncrementalDecisionTest {
     val decision = decideIncrementalReuse(
       modelName = modelName,
       messages = listOf(userMsg("hi")),
-      systemPrompts = emptyList(), toolsHash = 0,
-      hasTools = false, hasImages = true, hasAudio = false,
+      systemPrompts = emptyList(),
+      hasToolsInPrompt = false, hasImages = true, hasAudio = false,
     )
     assertEquals("multimodal_unsupported", decision.reason)
   }
@@ -91,18 +90,56 @@ class IncrementalDecisionTest {
           ServerLlmModelHelper.ConversationTurn("user", "hi"),
           ServerLlmModelHelper.ConversationTurn("assistant", "hello"),
         ),
-        systemPrompts = listOf("42"), toolsHash = 0,
+        systemPrompts = listOf("42"),
       ),
     )
     val decision = decideIncrementalReuse(
       modelName = modelName,
       messages = listOf(userMsg("hi"), assistantMsg("hello"), userMsg("how are you")),
-      systemPrompts = listOf("42"), toolsHash = 0,
-      hasTools = false, hasImages = false, hasAudio = false,
+      systemPrompts = listOf("42"),
+      hasToolsInPrompt = false, hasImages = false, hasAudio = false,
     )
     assertEquals(IncrementalDecision.Kind.EXTEND, decision.kind)
     assertEquals("history_matches", decision.reason)
     assertEquals("how are you", decision.newUserText)
+  }
+
+  /** The flow of each Home Assistant command and each step of a coding agent. */
+  @Test
+  fun toolConversationExtendsOnlyWithTheSameToolsAndCalls() {
+    val turnOn = ToolCall("call_1", function = ToolCallFunction("turn_on", """{"name":"Kitchen","level":40}"""))
+    val request = listOf(systemMsg("home"), userMsg("lights on"))
+    fun publish() = ServerLlmModelHelper.updateCachedTurns(
+      modelName,
+      ServerLlmModelHelper.ConversationCacheEntry(
+        turns = request.drop(1).map(::conversationTurn) +
+          ServerLlmModelHelper.ConversationTurn("assistant", "", calledTools(listOf(turnOn))),
+        tools = listOf("turn_on"),
+      ),
+    )
+    val toolResult = ChatMessage("tool", ChatContent("ok"), tool_call_id = "call_1")
+    fun decide(arguments: String, tools: List<String>, newMessages: List<ChatMessage> = listOf(toolResult)): IncrementalDecision {
+      publish()
+      val echoed = turnOn.copy(function = turnOn.function.copy(arguments = arguments))
+      return decideIncrementalReuse(
+        modelName = modelName,
+        messages = request + ChatMessage("assistant", tool_calls = listOf(echoed)) + newMessages,
+        tools = tools,
+        hasImages = false, hasAudio = false,
+        nativeInput = "call_1:turn_on: ok",
+      )
+    }
+
+    // Python clients write the arguments again with spaces.
+    val same = decide("""{"name": "Kitchen", "level": 40}""", listOf("turn_on"))
+    assertEquals(IncrementalDecision.Kind.EXTEND, same.kind)
+    assertEquals("call_1:turn_on: ok", same.newUserText)
+    assertEquals("history_changed", decide("""{"name": "Hall", "level": 40}""", listOf("turn_on")).reason)
+    // tool_choice "none" gives no tools to the runtime.
+    assertEquals("tools_changed", decide("""{"name": "Kitchen", "level": 40}""", emptyList()).reason)
+    // The input of the runtime has only the last of two user messages, so the first one must not get lost.
+    val twoMessages = listOf(userMsg("My room is the kitchen"), userMsg("lights off"))
+    assertEquals("history_changed", decide(turnOn.function.arguments, listOf("turn_on"), twoMessages).reason)
   }
 
   @Test
@@ -115,7 +152,6 @@ class IncrementalDecisionTest {
           ServerLlmModelHelper.ConversationTurn("assistant", "hello"),
         ),
         systemPrompts = listOf("42"),
-        toolsHash = 0,
       ),
     )
     val messages = listOf(userMsg("hi"), assistantMsg("hello"), userMsg("next"))
@@ -124,8 +160,7 @@ class IncrementalDecisionTest {
       modelName = modelName,
       messages = messages,
       systemPrompts = listOf("42"),
-      toolsHash = 0,
-      hasTools = false,
+      hasToolsInPrompt = false,
       hasImages = false,
       hasAudio = false,
     )
@@ -133,8 +168,7 @@ class IncrementalDecisionTest {
       modelName = modelName,
       messages = messages,
       systemPrompts = listOf("42"),
-      toolsHash = 0,
-      hasTools = false,
+      hasToolsInPrompt = false,
       hasImages = false,
       hasAudio = false,
     )
@@ -150,14 +184,14 @@ class IncrementalDecisionTest {
       modelName,
       ServerLlmModelHelper.ConversationCacheEntry(
         turns = listOf(ServerLlmModelHelper.ConversationTurn("user", "hi")),
-        systemPrompts = listOf("1"), toolsHash = 0,
+        systemPrompts = listOf("1"),
       ),
     )
     val decision = decideIncrementalReuse(
       modelName = modelName,
       messages = listOf(systemMsg("new sys"), userMsg("hi"), assistantMsg("hello"), userMsg("again")),
-      systemPrompts = listOf("999"), toolsHash = 0,
-      hasTools = false, hasImages = false, hasAudio = false,
+      systemPrompts = listOf("999"),
+      hasToolsInPrompt = false, hasImages = false, hasAudio = false,
     )
     assertEquals("system_prompt_changed", decision.reason)
   }
@@ -173,7 +207,6 @@ class IncrementalDecisionTest {
         ),
         // "Aa" and "BB" have the same Java/Kotlin String hash code.
         systemPrompts = listOf("Aa"),
-        toolsHash = 0,
       ),
     )
 
@@ -181,8 +214,7 @@ class IncrementalDecisionTest {
       modelName = modelName,
       messages = listOf(userMsg("hi"), assistantMsg("hello"), userMsg("next")),
       systemPrompts = listOf("BB"),
-      toolsHash = 0,
-      hasTools = false,
+      hasToolsInPrompt = false,
       hasImages = false,
       hasAudio = false,
     )
@@ -197,14 +229,14 @@ class IncrementalDecisionTest {
       modelName,
       ServerLlmModelHelper.ConversationCacheEntry(
         turns = listOf(ServerLlmModelHelper.ConversationTurn("user", "original")),
-        systemPrompts = emptyList(), toolsHash = 0,
+        systemPrompts = emptyList(),
       ),
     )
     val decision = decideIncrementalReuse(
       modelName = modelName,
       messages = listOf(userMsg("edited"), assistantMsg("hello"), userMsg("new")),
-      systemPrompts = emptyList(), toolsHash = 0,
-      hasTools = false, hasImages = false, hasAudio = false,
+      systemPrompts = emptyList(),
+      hasToolsInPrompt = false, hasImages = false, hasAudio = false,
     )
     assertEquals("history_changed", decision.reason)
   }
@@ -219,7 +251,6 @@ class IncrementalDecisionTest {
           ServerLlmModelHelper.ConversationTurn("assistant", "original"),
         ),
         systemPrompts = emptyList(),
-        toolsHash = 0,
       ),
     )
 
@@ -227,8 +258,7 @@ class IncrementalDecisionTest {
       modelName = modelName,
       messages = listOf(userMsg("hi"), assistantMsg("edited"), userMsg("next")),
       systemPrompts = emptyList(),
-      toolsHash = 0,
-      hasTools = false,
+      hasToolsInPrompt = false,
       hasImages = false,
       hasAudio = false,
     )
@@ -247,7 +277,6 @@ class IncrementalDecisionTest {
           ServerLlmModelHelper.ConversationTurn("assistant", "hello"),
         ),
         systemPrompts = emptyList(),
-        toolsHash = 0,
         samplerConfig = mapOf("sampler" to 11),
       ),
     )
@@ -256,8 +285,7 @@ class IncrementalDecisionTest {
       modelName = modelName,
       messages = listOf(userMsg("hi"), assistantMsg("hello"), userMsg("next")),
       systemPrompts = emptyList(),
-      toolsHash = 0,
-      hasTools = false,
+      hasToolsInPrompt = false,
       hasImages = false,
       hasAudio = false,
       samplerConfig = mapOf("sampler" to 22),
@@ -277,7 +305,6 @@ class IncrementalDecisionTest {
           ServerLlmModelHelper.ConversationTurn("assistant", "hello"),
         ),
         systemPrompts = emptyList(),
-        toolsHash = 0,
       ),
     )
 
@@ -285,8 +312,7 @@ class IncrementalDecisionTest {
       modelName = modelName,
       messages = listOf(userMsg("hi"), assistantMsg("hello"), userMsg("next")),
       systemPrompts = emptyList(),
-      toolsHash = 0,
-      hasTools = false,
+      hasToolsInPrompt = false,
       hasImages = false,
       hasAudio = false,
       promptWasTransformed = true,
@@ -306,14 +332,14 @@ class IncrementalDecisionTest {
           ServerLlmModelHelper.ConversationTurn("user", "a"),
           ServerLlmModelHelper.ConversationTurn("user", "b"),
         ),
-        systemPrompts = emptyList(), toolsHash = 0,
+        systemPrompts = emptyList(),
       ),
     )
     val decision = decideIncrementalReuse(
       modelName = modelName,
       messages = listOf(userMsg("a"), userMsg("b")),
-      systemPrompts = emptyList(), toolsHash = 0,
-      hasTools = false, hasImages = false, hasAudio = false,
+      systemPrompts = emptyList(),
+      hasToolsInPrompt = false, hasImages = false, hasAudio = false,
     )
     assertEquals(IncrementalDecision.Kind.RESET, decision.kind)
   }
@@ -323,8 +349,8 @@ class IncrementalDecisionTest {
     val decision = decideIncrementalReuse(
       modelName = modelName,
       messages = listOf(userMsg("hi"), assistantMsg("dangling")),
-      systemPrompts = emptyList(), toolsHash = 0,
-      hasTools = false, hasImages = false, hasAudio = false,
+      systemPrompts = emptyList(),
+      hasToolsInPrompt = false, hasImages = false, hasAudio = false,
     )
     assertEquals("last_not_user_text", decision.reason)
   }
@@ -334,8 +360,8 @@ class IncrementalDecisionTest {
     val decision = decideIncrementalReuse(
       modelName = modelName,
       messages = listOf(userMsg("hi"), assistantMsg("hi"), userMsg("")),
-      systemPrompts = emptyList(), toolsHash = 0,
-      hasTools = false, hasImages = false, hasAudio = false,
+      systemPrompts = emptyList(),
+      hasToolsInPrompt = false, hasImages = false, hasAudio = false,
     )
     assertEquals("last_not_user_text", decision.reason)
   }

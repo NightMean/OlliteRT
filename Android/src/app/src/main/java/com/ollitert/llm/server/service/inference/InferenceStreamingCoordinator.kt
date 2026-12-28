@@ -82,7 +82,7 @@ internal class InferenceStreamingCoordinator(
     incrementalUserText: String? = null,
     conversationCacheGeneration: Long? = null,
     prepareConversation: (() -> ConversationPreparation)? = null,
-    onConversationFinished: (Boolean, String?) -> Unit = { _, _ -> },
+    onConversationFinished: ConversationFinishedListener = { _, _, _ -> },
     // Non-null = natively constrain the response to this JSON schema (constrained decoding).
     // No defaults from here on: a caller that forgets a request limit must not compile.
     responseFormatSchema: String?,

@@ -217,6 +217,24 @@ class SchemaInjectionBridgeTest {
     assertTrue(input, input.contains("lookup: 42") && input.endsWith("Answer in one word"))
   }
 
+  /** A conversation that is built again must read like the live one, or the answers depend on other clients. */
+  @Test
+  fun historyHasToolResultsAndAnswersAsInTheLiveConversation() {
+    val call = ToolCall(id = "call-1", function = ToolCallFunction("lookup", "{}"))
+    val asked = listOf(
+      ChatMessage("user", ChatContent("Look it up")),
+      ChatMessage("assistant", ChatContent("<think>Which tool?</think>"), tool_calls = listOf(call)),
+      ChatMessage("tool", ChatContent("42"), tool_call_id = "call-1"),
+      ChatMessage("tool", ChatContent("43"), tool_call_id = "call-1"),
+    )
+    val followUp = ChatMessage("user", ChatContent("Shorter"))
+    for (sent in listOf(asked, asked + followUp)) {
+      val history = sent + ChatMessage("assistant", ChatContent("<think>Easy</think>It is 42")) + followUp
+      val expected = listOf("Look it up", "", SchemaInjectionBridge.buildLastUserInput(sent), "It is 42")
+      assertEquals(expected, SchemaInjectionBridge.buildInitialMessages(history).map { it.toString() })
+    }
+  }
+
   @Test
   fun buildLastUserInput_normalMessage() {
     val msgs = listOf(

@@ -16,7 +16,17 @@
 
 package com.ollitert.llm.server.service.http
 
+import android.util.Log
+import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
+import com.ollitert.llm.server.runtime.ConversationCacheTracker.CalledTool
+import com.ollitert.llm.server.runtime.ConversationCacheTracker.ConversationTurn
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
+import com.ollitert.llm.server.service.inference.SchemaInjectionBridge
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+
+private const val TAG = "OlliteRT.Incremental"
 
 /**
  * Outcome of the cache-reuse decision for a chat-completion request.
@@ -26,8 +36,8 @@ import com.ollitert.llm.server.runtime.ServerLlmModelHelper
  *   incremental path (KV cache reused, fast TTFB).
  * - [kind] = `RESET` means the conversation must be (re)built from scratch:
  *   different conversation, edited history, system prompt or tool change,
- *   first request, or multimodal input that the incremental path doesn't
- *   support yet.
+ *   first request, tools that are part of the prompt text, or multimodal
+ *   input that the incremental path doesn't support yet.
  *
  * [reason] is a short tag for logging.
  */
@@ -40,16 +50,51 @@ internal data class IncrementalDecision(
   enum class Kind { EXTEND, RESET }
 }
 
+/** What the cache compares for one message of the history. */
+internal fun conversationTurn(message: ChatMessage) = ConversationTurn(
+  role = message.role,
+  text = SchemaInjectionBridge.renderHistoricalText(message),
+  toolCalls = calledTools(message.tool_calls.orEmpty()),
+  toolCallId = message.tool_call_id,
+)
+
+internal fun calledTools(calls: List<ToolCall>): List<CalledTool> = calls.map { call ->
+  val arguments = try {
+    Json.parseToJsonElement(call.function.arguments)
+  } catch (e: SerializationException) {
+    Log.w(TAG, "Arguments of '${call.function.name}' are not JSON: ${e.javaClass.simpleName}")
+    JsonPrimitive(call.function.arguments)
+  }
+  CalledTool(call.function.name, arguments)
+}
+
+/** How the models start a tool call. The runtime removes it from the text of a complete call. */
+private val callStart = Regex("<\\|?\\w*call>")
+
+/**
+ * Whether the runtime has [calls] as tool calls in its history. A call that the server found in
+ * the text is only text there, and the model would continue from that. The same is true for a
+ * call in [answer] that has no end, because the answer was cut at the token limit.
+ */
+internal fun isRecordedByRuntime(answer: String, calls: List<ToolCall>, nativeCalls: List<ToolCall>): Boolean =
+  (calls.isEmpty() || nativeCalls.isNotEmpty()) && !callStart.containsMatchIn(answer)
+
+/**
+ * @param tools descriptions of the tools that the runtime gets separately from the prompt
+ * @param hasToolsInPrompt the prompt text contains the tools, so only a complete prompt works
+ * @param nativeInput with [tools], the text for the last turn, which can be tool results
+ */
 internal fun decideIncrementalReuse(
   modelName: String,
   messages: List<ChatMessage>,
   systemPrompts: List<String> = emptyList(),
-  toolsHash: Int,
-  hasTools: Boolean,
+  tools: List<String> = emptyList(),
+  hasToolsInPrompt: Boolean = false,
   hasImages: Boolean,
   hasAudio: Boolean,
   samplerConfig: Map<String, Any> = emptyMap(),
   promptWasTransformed: Boolean = false,
+  nativeInput: String? = null,
 ): IncrementalDecision {
   // Claim the published state atomically. While this request is pending, concurrent
   // requests must rebuild rather than extending the same native Conversation snapshot.
@@ -63,13 +108,17 @@ internal fun decideIncrementalReuse(
 
   // Disable incremental for known-incompatible cases up-front.
   if (hasImages || hasAudio) return reset("multimodal_unsupported")
-  if (hasTools) return reset("tools_unsupported")
+  if (hasToolsInPrompt) return reset("tools_unsupported")
   if (promptWasTransformed) return reset("prompt_transformed")
+  // The random sequence goes on in a live conversation, so the same request could get another answer.
+  if (nativeInput != null && samplerConfig[SAMPLER_SEED_CONFIG_KEY] != null) return reset("fixed_seed")
   if (messages.isEmpty()) return reset("empty_messages")
 
-  // The last message must be a user turn for incremental append.
+  // The new part must be a user turn, or tool results that the runtime gets as one.
   val last = messages.last()
-  if (last.role != "user" || last.content.text.isBlank()) {
+  val newText = nativeInput ?: last.content.text
+  val isNewInput = last.role == "user" || (nativeInput != null && last.role == "tool")
+  if (!isNewInput || newText.isBlank()) {
     return reset("last_not_user_text")
   }
 
@@ -78,7 +127,7 @@ internal fun decideIncrementalReuse(
   if (cached.systemPrompts != systemPrompts) {
     return reset("system_prompt_changed")
   }
-  if (cached.toolsHash != toolsHash) {
+  if (cached.tools != tools) {
     return reset("tools_changed")
   }
   if (cached.samplerConfig != samplerConfig) {
@@ -87,10 +136,9 @@ internal fun decideIncrementalReuse(
 
   // Reuse is safe only when the complete client-supplied history matches the native
   // Conversation represented by the published cache, including assistant turns.
-  val requestHistory = messages
-    .filter { it.role != "system" }
-    .dropLast(1)
-    .map { ServerLlmModelHelper.ConversationTurn(it.role, it.content.text) }
+  val conversation = messages.filter { it.role != "system" }
+  val newTurns = if (nativeInput != null) SchemaInjectionBridge.lastInputSize(conversation) else 1
+  val requestHistory = conversation.dropLast(newTurns).map(::conversationTurn)
   if (requestHistory != cached.turns) {
     return reset("history_changed")
   }
@@ -98,7 +146,7 @@ internal fun decideIncrementalReuse(
   return IncrementalDecision(
     kind = IncrementalDecision.Kind.EXTEND,
     reason = "history_matches",
-    newUserText = last.content.text,
+    newUserText = newText,
     cacheGeneration = claim.generation,
   )
 }

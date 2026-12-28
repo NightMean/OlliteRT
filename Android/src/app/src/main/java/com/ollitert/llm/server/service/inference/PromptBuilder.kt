@@ -144,7 +144,7 @@ $toolSchemas"""
    * The text that asks for a tool call, or null when the client leaves the choice to the model.
    * The runtime has no setting for this, so it is also needed when the runtime gets the tools directly.
    */
-  private fun forcedCallInstruction(tools: List<ToolSpec>, toolChoice: String?): String? {
+  internal fun forcedCallInstruction(tools: List<ToolSpec>, toolChoice: String?): String? {
     val forcedFunction = tools.firstOrNull { it.function.name == toolChoice }?.function?.name
     return when {
       forcedFunction != null -> "You MUST call the function $forcedFunction. Do not respond with plain text."

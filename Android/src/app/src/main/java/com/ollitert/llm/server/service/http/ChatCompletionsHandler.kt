@@ -226,6 +226,7 @@ internal class ChatCompletionsHandler(
       emptyList()
     }
 
+    // Read once: the saved setting can change before the conversation is prepared.
     val effectiveThinkingEnabled = model.llmSupportThinking && (
       enableThinkingOverride
         ?: if (thinkingBudgetTokens != null && thinkingBudgetTokens > 0) true else model.isThinkingEnabled
@@ -255,10 +256,16 @@ internal class ChatCompletionsHandler(
     // by comparing the request's history (all but the last user message) to the
     // server's cached state, then log and dispatch the safe incremental path.
     // The prepared messages, because the model saw a note in place of old media that it cannot read.
-    val requestSystemPrompt = messages
-      .filter { it.role == "system" }
-      .joinToString("\u0000") { it.content.text }
-    val toolsHash = tools.hashCode()
+    val requestSystemPrompt = if (useSchemaInjection) {
+      SchemaInjectionBridge.systemInstructionText("", messages).orEmpty()
+    } else {
+      messages.filter { it.role == "system" }.joinToString("\u0000") { it.content.text }
+    }
+    // Not for tool_choice "none": the runtime then does not get the tools.
+    val nativeTools = if (useSchemaInjection) tools.map(SchemaInjectionBridge::toolSpecDescriptionJson) else emptyList()
+    // The text that forces a tool call is for one turn. It must not stay in the history.
+    val hasForcedCall = useSchemaInjection && PromptBuilder.forcedCallInstruction(tools, toolChoiceStr) != null
+    val promptWasTransformed = sentCompaction.compacted || req.response_format != null || hasForcedCall
     // Always emit usage chunk when the user has enabled the Metrics setting so clients
     // like Open WebUI / llama.cpp that never set stream_options.include_usage still see
     // tokens/sec stats.
@@ -286,16 +293,16 @@ internal class ChatCompletionsHandler(
     // the cache because native Conversation state is no longer safe to extend.
     val sentTurns = messages
       .filter { it.role != "system" }
-      .map { ServerLlmModelHelper.ConversationTurn(it.role, it.content.text) }
+      .map(::conversationTurn)
     val stagedCacheEntry = ServerLlmModelHelper.ConversationCacheEntry(
       turns = sentTurns,
-      toolsHash = toolsHash,
+      tools = nativeTools,
     )
     val cachePublication = ConversationCachePublication(
       modelName = model.name,
       entry = stagedCacheEntry,
-      isIncrementalReuseEligible = !hasTools && images.isEmpty() && audioClips.isEmpty() &&
-        !compactionResult.compacted && req.response_format == null,
+      isIncrementalReuseEligible = (!hasTools || useSchemaInjection) && images.isEmpty() &&
+        audioClips.isEmpty() && !promptWasTransformed,
     )
     // Claim reusable state inside the serialized native preparation step. This keeps
     // cache-claim order identical to inference order even when concurrent Ktor requests
@@ -309,17 +316,19 @@ internal class ChatCompletionsHandler(
         ""
       }
       val systemPrompts = listOf(perModelSystemPrompt, requestSystemPrompt)
-      val samplerConfig = sampler ?: model.configValues
+      // Thinking also changes the start of the conversation, which the runtime has already read.
+      val samplerConfig = (sampler ?: model.configValues) + ("enable_thinking" to effectiveThinkingEnabled)
       val decision = decideIncrementalReuse(
         modelName = model.name,
         messages = messages,
         systemPrompts = systemPrompts,
-        toolsHash = toolsHash,
+        tools = nativeTools,
         samplerConfig = samplerConfig,
-        hasTools = hasTools,
+        hasToolsInPrompt = hasTools && !useSchemaInjection,
         hasImages = images.isNotEmpty(),
         hasAudio = audioClips.isNotEmpty(),
-        promptWasTransformed = compactionResult.compacted || req.response_format != null,
+        promptWasTransformed = promptWasTransformed,
+        nativeInput = prompt.takeIf { useSchemaInjection },
       )
       cachePublication.attachGeneration(
         decision.cacheGeneration,
@@ -339,6 +348,7 @@ internal class ChatCompletionsHandler(
         } else {
           perModelSystemPrompt.takeIf { it.isNotBlank() }
         })?.let { Contents.of(listOf(Content.Text(it))) },
+        samplerConfig = samplerConfig,
       )
     }
     return if (req.stream == true) {
@@ -361,7 +371,7 @@ internal class ChatCompletionsHandler(
             schemaInjectionProviders = schemaInjectionProviders,
             schemaInjectionMessages = schemaInjectionMessages,
             suppressPerModelSystem = suppressPerModelSystem,
-            enableThinkingOverride = enableThinkingOverride,
+            enableThinkingOverride = effectiveThinkingEnabled,
             thinkingBudgetTokens = thinkingBudgetTokens,
             frequencyPenalty = frequencyPenalty,
             presencePenalty = presencePenalty,
@@ -393,7 +403,7 @@ internal class ChatCompletionsHandler(
             schemaInjectionProviders = schemaInjectionProviders,
             schemaInjectionMessages = schemaInjectionMessages,
             suppressPerModelSystem = suppressPerModelSystem,
-            enableThinkingOverride = enableThinkingOverride,
+            enableThinkingOverride = effectiveThinkingEnabled,
             thinkingBudgetTokens = thinkingBudgetTokens,
             frequencyPenalty = frequencyPenalty,
             presencePenalty = presencePenalty,
@@ -426,7 +436,7 @@ internal class ChatCompletionsHandler(
           { calls -> schemaInjectionToolCalls = calls }
         } else null,
         suppressPerModelSystem = suppressPerModelSystem,
-        enableThinkingOverride = enableThinkingOverride,
+        enableThinkingOverride = effectiveThinkingEnabled,
         thinkingBudgetTokens = thinkingBudgetTokens,
         frequencyPenalty = frequencyPenalty,
         presencePenalty = presencePenalty,
@@ -446,6 +456,9 @@ internal class ChatCompletionsHandler(
       val completionStopSequence = matchedStopSequence.takeIf { stopSequenceTriggered }
 
       val promptTokens = estimateTokens(countedPrompt)
+      val answerFinishReason = result.finishReason(answer, maxOutputTokens, model, promptTokens)
+      // The runtime then has no end of the answer, so the next message would continue it.
+      val reachedLimit = answerFinishReason == FinishReason.LENGTH
 
       // Check if the model output contains tool call(s) — supports parallel calls
       if (hasTools) {
@@ -471,8 +484,10 @@ internal class ChatCompletionsHandler(
           val responseJson = json.encodeToString(PayloadBuilders.chatResponseWithToolCalls(model.name, toolCalls, promptLen = countedPrompt.length, timings = timings, text = answerText))
           captureResponse(responseJson)
           cachePublication.finish(
-            isConversationReusable = !stopSequenceTriggered,
+            isConversationReusable = !stopSequenceTriggered && !reachedLimit &&
+              isRecordedByRuntime(answer, toolCalls, schemaInjectionToolCalls),
             assistantText = reusableText,
+            toolCalls = toolCalls,
           )
           return ChatCompletionExecution(httpOkJson(responseJson), completionStopSequence, requestId = requestId)
         }
@@ -481,7 +496,7 @@ internal class ChatCompletionsHandler(
       val completionTokens = estimateTokens(text) +
         if (isJsonResponseFormat) estimateTokens(result.thinking.orEmpty()) else 0
       val finishReason =
-        if (stopSequenceTriggered) FinishReason.STOP else result.finishReason(answer, maxOutputTokens, model, promptTokens)
+        if (stopSequenceTriggered) FinishReason.STOP else answerFinishReason
       val timings = PayloadBuilders.buildTimingsFromValues(promptTokens, completionTokens, result.ttfbMs, result.totalMs)
       val responseJson = json.encodeToString(
         PayloadBuilders.chatResponseWithText(
@@ -495,7 +510,8 @@ internal class ChatCompletionsHandler(
       )
       captureResponse(responseJson)
       cachePublication.finish(
-        isConversationReusable = !stopSequenceTriggered,
+        isConversationReusable = !stopSequenceTriggered && !reachedLimit &&
+          isRecordedByRuntime(answer, calls = emptyList(), nativeCalls = emptyList()),
         assistantText = reusableText,
       )
       ChatCompletionExecution(httpOkJson(responseJson), completionStopSequence, requestId = requestId)

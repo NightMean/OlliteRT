@@ -33,7 +33,7 @@ class ConversationCacheTrackerTest {
   fun claimAndPublishCachedTurns() {
     val initialEntry = ConversationCacheTracker.ConversationCacheEntry(
       turns = listOf(ConversationCacheTracker.ConversationTurn("user", "hi")),
-      toolsHash = 42,
+      tools = listOf("tool-42"),
     )
     ConversationCacheTracker.updateCachedTurns("test-model", initialEntry)
 
@@ -46,7 +46,7 @@ class ConversationCacheTrackerTest {
         ConversationCacheTracker.ConversationTurn("user", "hi"),
         ConversationCacheTracker.ConversationTurn("assistant", "hello"),
       ),
-      toolsHash = 42,
+      tools = listOf("tool-42"),
     )
     ConversationCacheTracker.publishCachedTurns("test-model", claim.generation, newEntry)
 
@@ -59,7 +59,7 @@ class ConversationCacheTrackerTest {
     val secondClaim = ConversationCacheTracker.claimCachedTurns("test-model")
     val entry = ConversationCacheTracker.ConversationCacheEntry(
       turns = listOf(ConversationCacheTracker.ConversationTurn("user", "hi")),
-      toolsHash = 7,
+      tools = listOf("tool-7"),
     )
     ConversationCacheTracker.publishCachedTurns("test-model", secondClaim.generation, entry)
     assertEquals(entry, ConversationCacheTracker.getCachedTurns("test-model"))
@@ -79,11 +79,11 @@ class ConversationCacheTrackerTest {
     val secondClaim = ConversationCacheTracker.claimCachedTurns("test-model")
     val staleEntry = ConversationCacheTracker.ConversationCacheEntry(
       turns = listOf(ConversationCacheTracker.ConversationTurn("user", "stale")),
-      toolsHash = 1,
+      tools = listOf("tool-1"),
     )
     val freshEntry = ConversationCacheTracker.ConversationCacheEntry(
       turns = listOf(ConversationCacheTracker.ConversationTurn("user", "fresh")),
-      toolsHash = 2,
+      tools = listOf("tool-2"),
     )
 
     ConversationCacheTracker.publishCachedTurns("test-model", secondClaim.generation, freshEntry)

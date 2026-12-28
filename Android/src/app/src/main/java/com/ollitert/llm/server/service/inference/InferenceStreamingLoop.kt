@@ -33,8 +33,10 @@ import com.ollitert.llm.server.service.formats.StreamingFormat
 import com.ollitert.llm.server.service.http.FinishReason
 import com.ollitert.llm.server.service.http.ResponseRenderer
 import com.ollitert.llm.server.service.http.SseWriter
+import com.ollitert.llm.server.service.http.ToolCall
 import com.ollitert.llm.server.service.http.countForLimit
 import com.ollitert.llm.server.service.http.effectiveOutputLimit
+import com.ollitert.llm.server.service.http.isRecordedByRuntime
 import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -63,7 +65,7 @@ internal class StreamState(
   val streamStartMs: Long,
   val keepPartial: Boolean,
   val inferenceControl: AtomicReference<InferenceGateway.InferenceControl?>,
-  val onConversationFinished: (Boolean, String?) -> Unit,
+  val onConversationFinished: ConversationFinishedListener,
   val onLogEvent: (String) -> Unit = {},
   val enableThinking: Boolean = ServerMetrics.thinkingEnabled.value,
 ) {
@@ -124,10 +126,14 @@ internal class StreamState(
     }
   }
 
-  fun finishConversation(isReusable: Boolean, assistantText: String? = null) {
+  fun finishConversation(
+    isReusable: Boolean,
+    assistantText: String? = null,
+    toolCalls: List<ToolCall> = emptyList(),
+  ) {
     if (conversationFinished) return
     conversationFinished = true
-    onConversationFinished(isReusable, assistantText)
+    onConversationFinished(isReusable, assistantText, toolCalls)
   }
 
   fun buildCancelledPartial(): String? {
@@ -362,8 +368,11 @@ internal class StreamState(
     }
     onLogEvent("request_done id=$requestId endpoint=$endpoint streaming=true totalMs=$totalLatencyMs ttfbMs=$ttfbMs outputChars=$outputLen${format.buildLogEventSuffix(parsedToolCalls)}")
     finishConversation(
-      isReusable = !stopSequenceTriggered,
+      // An answer that was cut at the limit has no end in the runtime, so the next message would continue it.
+      isReusable = !stopSequenceTriggered && !reachedMaxTokens &&
+        isRecordedByRuntime(fullText.toString(), parsedToolCalls, convertedNativeCalls),
       assistantText = format.buildAssistantText(fullText, fullThinking),
+      toolCalls = parsedToolCalls,
     )
     channel.close()
   }

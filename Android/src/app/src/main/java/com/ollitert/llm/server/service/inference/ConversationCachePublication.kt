@@ -21,10 +21,14 @@ import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 import com.ollitert.llm.server.service.http.*
 
+import com.ollitert.llm.server.runtime.ConversationCacheTracker.ConversationTurn
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+
+/** Gets whether the conversation can continue, the text of the answer, and its tool calls. */
+internal typealias ConversationFinishedListener = (Boolean, String?, List<ToolCall>) -> Unit
 
 /** Publishes request history only after the native and protocol response both succeed. */
 internal class ConversationCachePublication(
@@ -44,14 +48,21 @@ internal class ConversationCachePublication(
     preparedEntry.set(entry)
   }
 
-  fun finish(isConversationReusable: Boolean, assistantText: String? = null) {
+  fun finish(
+    isConversationReusable: Boolean,
+    assistantText: String? = null,
+    toolCalls: List<ToolCall> = emptyList(),
+  ) {
     if (!isSettled.compareAndSet(false, true)) return
     val ownedGeneration = generation.get()
     if (ownedGeneration == 0L) return
-    if (isIncrementalReuseEligible && isConversationReusable && assistantText != null) {
+    // After an empty answer in its history, the model tends to give another one. Thinking is no answer.
+    val visibleText = assistantText?.let { AnthropicConverter.splitThinkingAndText(it).second }
+    val hasAnswer = !visibleText.isNullOrBlank() || toolCalls.isNotEmpty()
+    if (isIncrementalReuseEligible && isConversationReusable && assistantText != null && hasAnswer) {
       val prepared = preparedEntry.get()
       val completedEntry = prepared.copy(
-        turns = prepared.turns + ServerLlmModelHelper.ConversationTurn("assistant", assistantText),
+        turns = prepared.turns + ConversationTurn("assistant", assistantText, calledTools(toolCalls)),
       )
       ServerLlmModelHelper.publishCachedTurns(modelName, ownedGeneration, completedEntry)
     } else {

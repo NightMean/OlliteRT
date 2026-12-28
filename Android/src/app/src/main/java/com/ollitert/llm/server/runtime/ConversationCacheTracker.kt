@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.runtime
 
+import kotlinx.serialization.json.JsonElement
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -27,11 +28,21 @@ import java.util.concurrent.atomic.AtomicLong
  * State is keyed by model name because there is one Conversation per loaded model.
  */
 object ConversationCacheTracker {
-  data class ConversationTurn(val role: String, val text: String)
+  data class ConversationTurn(
+    val role: String,
+    val text: String,
+    val toolCalls: List<CalledTool> = emptyList(),
+    /** For a tool result: the call that it answers. */
+    val toolCallId: String? = null,
+  )
+
+  /** The arguments are parsed, because clients write the same JSON with other spaces. */
+  data class CalledTool(val name: String, val arguments: JsonElement)
 
   data class ConversationCacheEntry(
     val turns: List<ConversationTurn>,
-    val toolsHash: Int,
+    /** Descriptions of the tools that the native conversation has. */
+    val tools: List<String> = emptyList(),
     val systemPrompts: List<String> = emptyList(),
     val samplerConfig: Map<String, Any> = emptyMap(),
   )

@@ -26,6 +26,7 @@ import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.runtime.ConversationCacheTracker
+import com.ollitert.llm.server.service.inference.ConversationPreparation
 import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.inference.LlmRunResult
 import com.ollitert.llm.server.service.inference.ModelLifecycle
@@ -164,6 +165,55 @@ class EndpointHandlerContractsTest {
 
     val trimmed = request(systemChars = 11000, userText = "x".repeat(3000))
     assertTrue("$trimmed", trimmed.any { it.startsWith("prompt_compacted") && "trimmed" in it })
+  }
+
+  /** A tool conversation must continue only when the runtime would build the same one again. */
+  @Test
+  fun toolConversationIsBuiltAgainWhenTheRequestChangesItsMeaning() = runBlocking {
+    stubModelLifecycle(Model(name = "text-only", capabilities = setOf(ModelCapability.THINKING)))
+    val continued = mutableListOf<Boolean>()
+    var answer = "Done"
+    coEvery {
+      inferenceRunner.runLlm(
+        any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+        any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+      )
+    } answers {
+      @Suppress("UNCHECKED_CAST")
+      val prepare = args.first { it is Function0<*> } as () -> ConversationPreparation
+      continued += prepare().incrementalUserText != null
+      LlmRunResult(text = answer, error = null, ttfbMs = 1L, totalMs = 2L, generatedChunks = 5)
+    }
+    val handler = ChatCompletionsHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+    val rules = """{"role":"system","content":"A"},{"role":"developer","content":"B"}"""
+    val swappedRules = """{"role":"developer","content":"B"},{"role":"system","content":"A"}"""
+    suspend fun isContinued(
+      firstOptions: String = "", nextRules: String = rules, nextOptions: String = firstOptions, nextThinking: Boolean = false,
+      firstAnswer: String = "Done",
+    ): Boolean {
+      answer = firstAnswer
+      ConversationCacheTracker.invalidateCachedTurns("text-only")
+      suspend fun send(messages: String, options: String, thinking: Boolean) = handler.runChatCompletion(
+        req = json.decodeFromString("""{"messages":[$messages],"tools":[{"type":"function","function":{"name":"turn_on"}}]$options}"""),
+        enableThinkingOverride = thinking,
+      )
+      val question = """{"role":"user","content":"Hi"}"""
+      val answerMessage = """{"role":"assistant","content":"$firstAnswer"}"""
+      send("$rules,$question", firstOptions, thinking = false)
+      send("$nextRules,$question,$answerMessage,$question", nextOptions, nextThinking)
+      return continued.last()
+    }
+
+    val results = mapOf(
+      "same request" to isContinued(),
+      "thinking changed" to isContinued(nextThinking = true),
+      "instructions in another order" to isContinued(nextRules = swappedRules),
+      "fixed seed" to isContinued(firstOptions = ""","seed":42"""),
+      "answer cut at the limit" to isContinued(firstOptions = ""","max_tokens":5"""),
+      // The runtime gives the text of a cut call as one piece, so the number of pieces does not show the limit.
+      "call cut at the limit" to isContinued(firstAnswer = "<|tool_call>call:turn_on{na"),
+    )
+    assertEquals(setOf("same request"), results.filterValues { it }.keys)
   }
 
   @Test
