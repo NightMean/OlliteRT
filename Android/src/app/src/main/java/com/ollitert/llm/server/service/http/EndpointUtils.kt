@@ -42,6 +42,7 @@ import com.ollitert.llm.server.data.model.maxContextTokens
 import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.inference.LlmRunResult
 import com.ollitert.llm.server.service.inference.PromptCompactor
+import com.ollitert.llm.server.service.inference.currentTurnStart
 import com.ollitert.llm.server.service.inference.estimateTokens
 import com.ollitert.llm.server.service.inference.estimateTokensLong
 
@@ -71,8 +72,7 @@ internal fun validateMaxTokensParam(paramName: String, value: Int?): Pair<String
  * conversation after a change to a text-only model.
  */
 internal fun unsupportedMediaError(model: Model, messages: List<ChatMessage>, endpointTakesAudio: Boolean = true): String? {
-  // Some clients end with the start of the answer. The question before it is still the current turn.
-  val currentTurn = messages.dropLastWhile { it.role == "assistant" }.takeLastWhile { it.role != "assistant" }
+  val currentTurn = messages.drop(currentTurnStart(messages))
   fun has(type: String) = currentTurn.any { message -> message.content.parts.any { it.type == type } }
   return when {
     !model.llmSupportImage && has("image_url") -> "Model '${model.name}' does not support image input."

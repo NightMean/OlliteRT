@@ -162,6 +162,9 @@ class SchemaInjectionBridgeTest {
     assertEquals(listOf(msgs.last()), SchemaInjectionBridge.lastTurnMessages(msgs))
     // Some clients end with the start of the answer. The media of the question must still be sent.
     assertEquals(msgs.take(2), SchemaInjectionBridge.lastTurnMessages(msgs.take(2)))
+    // Others send the image and the question in two messages.
+    val imageThenQuestion = listOf(msgs[0], msgs[2])
+    assertEquals(imageThenQuestion, SchemaInjectionBridge.lastTurnMessages(imageThenQuestion))
   }
 
   @Test
@@ -183,6 +186,11 @@ class SchemaInjectionBridgeTest {
     assertEquals("${PromptBuilder.IMAGE_PLACEHOLDER}What is this?", withMarks)
     assertFalse(withoutMarks.contains(PromptBuilder.IMAGE_PLACEHOLDER))
     assertEquals("What is this?", withoutMarks)
+    // The image of an earlier message needs its own mark, or it takes the mark of the last message.
+    assertEquals(
+      "${PromptBuilder.IMAGE_PLACEHOLDER}$withMarks",
+      SchemaInjectionBridge.buildLastUserInput(msgs + msgs, interleaveImagePlaceholders = true),
+    )
   }
 
   @Test

@@ -125,14 +125,7 @@ object SchemaInjectionBridge {
     (if (msgs.last().role == "tool") msgs else msgs.dropLast(1)).takeLastWhile { it.role == "tool" }
 
   /** The messages whose images and audio go with [buildLastUserInput]. The history has only text. */
-  internal fun lastTurnMessages(msgs: List<ChatMessage>): List<ChatMessage> {
-    // Some clients end with the start of the answer. The question before it is still the current turn.
-    val question = msgs.dropLastWhile { it.role == "assistant" }
-    if (question.isEmpty()) return msgs
-    val newUserText = if (question.last().role == "tool") 0 else 1
-    val answerStart = msgs.size - question.size
-    return msgs.takeLast(openToolResults(question).size + newUserText + answerStart)
-  }
+  internal fun lastTurnMessages(msgs: List<ChatMessage>): List<ChatMessage> = msgs.drop(currentTurnStart(msgs))
 
   /** Replaces media parts in earlier turns with text placeholders so they are not detached onto the last turn. */
   private fun renderHistoricalUserText(msg: ChatMessage): String {
@@ -202,10 +195,12 @@ object SchemaInjectionBridge {
     // open tool results are re-rendered into a plain-text instruction block.
     val toolResults = openToolResults(msgs)
     val lastUserMsg = msgs.last().takeIf { it.role != "tool" }
-    val newUserText = lastUserMsg?.let { msg ->
-      PromptBuilder.extractChatContent(msg, interleaveImagePlaceholders)
-    }
-    if (toolResults.isEmpty()) return newUserText.orEmpty()
+    val newUserText = lastUserMsg?.let { PromptBuilder.extractChatContent(it, interleaveImagePlaceholders) }
+    // Each image needs a mark, or the images of earlier messages take the marks of the last message.
+    val earlierImages = lastTurnMessages(msgs).dropLast(if (lastUserMsg == null) 0 else 1)
+      .sumOf { msg -> msg.content.parts.count { it.type == "image_url" } }
+    val earlierMarks = if (interleaveImagePlaceholders) PromptBuilder.IMAGE_PLACEHOLDER.repeat(earlierImages) else ""
+    if (toolResults.isEmpty()) return earlierMarks + newUserText.orEmpty()
 
     val firstResult = msgs.indexOfFirst { it === toolResults.first() }
     val assistantMsg = msgs.getOrNull(firstResult - 1)
@@ -219,7 +214,7 @@ object SchemaInjectionBridge {
       sb.appendLine("$callId:$fnName: ${toolMsg.content.text}")
     }
     if (!newUserText.isNullOrBlank()) sb.appendLine().appendLine(newUserText)
-    return sb.toString().trim()
+    return earlierMarks + sb.toString().trim()
   }
 
   private fun mapToJsonString(map: Map<String, Any?>): String {

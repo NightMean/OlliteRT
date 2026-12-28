@@ -34,6 +34,11 @@ internal class InvalidMediaException(message: String) : IllegalArgumentException
 internal const val MAX_MEDIA_ITEMS_PER_REQUEST = 16
 internal const val MAX_REQUEST_MEDIA_BYTES = MAX_FILE_SIZE_BYTES
 
+/** The index of the first message that the model did not answer yet. */
+internal fun currentTurnStart(messages: List<ChatMessage>): Int =
+  // Some clients end with the start of the answer. The question before it is still the current turn.
+  messages.dropLastWhile { it.role == "assistant" }.indexOfLast { it.role == "assistant" } + 1
+
 /**
  * Result of validating/sanitizing historical multimodal turns along with the already-decoded
  * payloads, so valid historical media does not have to be base64-decoded a second time.
@@ -204,14 +209,13 @@ internal class MultimodalPayloadDecoder(
     hasImages: Boolean,
     hasAudio: Boolean,
   ): PreparedMultimodalMessages {
-    // Some clients end with the start of the answer. The question before it is still the current turn.
-    val lastAnswer = messages.dropLastWhile { it.role == "assistant" }.indexOfLast { it.role == "assistant" }
+    val currentTurn = currentTurnStart(messages)
     val decodedImages = mutableMapOf<String, ByteArray>()
     val decodedAudio = mutableMapOf<String, ByteArray>()
     var cachedBytes = 0L
 
     val sanitized = messages.mapIndexed { index, message ->
-      if (index > lastAnswer) return@mapIndexed message
+      if (index >= currentTurn) return@mapIndexed message
       val parts = message.content.parts.map { part ->
         val isUsable = try {
           if (hasImages && part.type == "image_url") {
