@@ -201,12 +201,9 @@ Yes. Tap the gear icon on any model card to open inference settings. You can con
 
 Yes. Enable **Custom System Prompt** in Settings → Model Behaviour, then set a per-model system prompt in the inference settings (tap the gear icon on a model card → expand "Custom System Prompt"). It applies to requests using that model, including requests from other clients and to `/generate` and `/v1/completions`. Audio transcription does not use it.
 
-For `/v1/chat/completions`, client `system` and `developer` messages are also used, but their delivery depends on tool calling:
+If a client sends its own system prompt to `/v1/chat/completions`, the model gets both. Make sure that they do not contradict each other, because the model can follow either one. On `/v1/messages`, the system prompt of the client replaces yours for that request.
 
-- With tools present, `tool_choice` other than `none`, and **Tool Schema Injection** enabled, OlliteRT combines the enabled per-model prompt first, followed by client `system` and `developer` messages in request order, into one native LiteRT system instruction.
-- With schema injection disabled, or when the request has no active tools, OlliteRT sends the enabled per-model prompt as the native system instruction. Client messages are instead rendered into the conversation text, usually with role labels such as `System:`.
-
-There is no numeric prompt weight or guaranteed resolution for conflicting instructions. Models can respond differently to the two delivery methods and may not follow either instruction reliably. The Anthropic `/v1/messages` endpoint uses the same chat pipeline, but an explicitly supplied `system` field suppresses the per-model prompt for that request. These details do not describe the separate `/v1/responses` pipeline.
+For the technical details, see [Architecture](ARCHITECTURE.md#tool-calling).
 
 ---
 

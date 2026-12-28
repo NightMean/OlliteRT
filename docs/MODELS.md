@@ -101,7 +101,6 @@ Tap the star on a model card to add it to Favorites. Favorite models appear at t
 Tap the **+** button on the Models screen to explore Hugging Face or ModelScope, or import your own models.
 
 **Explore Hugging Face:**
-- The Hugging Face mark in the import menu is an [official brand asset](https://huggingface.co/brand); it remains the property of Hugging Face.
 - Search and sort LiteRT-LM repositories, then select a repository and a `.litertlm` file. The link button also accepts a repository ID, model page, or direct file URL.
 - A direct file link selects that file. If it is already imported, choose another file manually. When a provider is offline, you can manage saved files. Connect to the provider to import a variant.
 - Check the model card for device compatibility. Select the accelerators and capabilities that the file supports, then tap **Import Model**. The model appears on Models, where you can start its download when ready.
@@ -111,13 +110,12 @@ Tap the **+** button on the Models screen to explore Hugging Face or ModelScope,
 - Most GPU / CPU files contain a context size that their author suggests. The file list shows it, and the import form uses it for **Default max tokens**. OlliteRT starts with 4,096 tokens at most to save memory. You can enter a larger value.
 - Tap **Show unsupported variants** to see the files that need other hardware or more memory. You can still import them. These checks do not test whether a file will run.
 - LiteRT Community repositories appear first within the results returned by Hugging Face. Check each model card for device compatibility.
-- Results load page by page and remain incomplete until loading finishes. For a failed page request, Retry continues from the last completed page. Invalid pagination requires a refresh; exceptionally large searches must be narrowed to protect device memory.
+- Results load page by page. If a page does not load, **Retry** continues from there. If a search has too many results, use a more specific one.
 - Some repositories require a Hugging Face token and acceptance of their terms before download. Configure the token in Settings and accept the terms on the model card if required.
 - The selected revision stays fixed. To select another revision or change the selected capabilities, delete its downloaded file, remove the entry from Models, and add it again. Added models are independent of model sources and their automatic updates.
 - The search only includes repositories tagged `litert-lm`. A matching file is not guaranteed to support chat or to run on your device. Web model files are excluded.
 
 **From ModelScope:**
-- The ModelScope mark in the import menu is an [official brand asset](https://modelscope.cn/models/modelscope/logos); it remains the property of ModelScope.
 - Browse and search repositories tagged `litert-lm`, or open a ModelScope repository or file link with the link button.
 - Choose International (`modelscope.ai`, the default) or China (`modelscope.cn`) in the browser. The sites have separate catalogs, so results can differ. Imported models keep their original site when you change the choice.
 - Select a `.litertlm` file and configure its capabilities and accelerators. The model is added to Models; start its download there when ready.
@@ -146,7 +144,7 @@ When importing a `.litertlm` file, the import dialog lets you configure the mode
 - **Sampling & accelerators** — configure default Top-K, Top-P, temperature, and compatible accelerators (sampling controls are disabled for NPU-only models)
 - **Capabilities** — toggle vision, audio, thinking, tools, and speculative decoding (MTP) support. These tell OlliteRT what to advertise — the model itself must actually support the capability
 
-You can also edit all of these settings after import via the model's inference settings (tap the gear icon on the model card). If the app stops during a file rename, it restores the old name or completes the rename when imported models are next loaded. The model's favorite and settings are preserved.
+You can also edit all of these settings after import via the model's inference settings (tap the gear icon on the model card). If you rename a model, it keeps its settings and stays a favorite.
 
 > [!IMPORTANT]
 > - Only `.litertlm` format is supported — **GGUF files cannot be used** (LiteRT runtime limitation)

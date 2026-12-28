@@ -19,7 +19,7 @@
 ## Prerequisites
 
 - **Android Studio** (latest stable) or the Android SDK command-line tools
-- **JDK 25** — use it for the JVM unit tests because LiteRT-LM 0.20.0 contains Java 25 bytecode. OlliteRT app code targets Java 11.
+- **JDK 25** — use it for the JVM unit tests because LiteRT-LM contains Java 25 bytecode. OlliteRT app code targets Java 11.
 - **Android SDK** — API level 36 (`compileSdk 36`), target SDK 35
 - **Gradle** 9.4.1 (bundled via wrapper)
 - **Git** — required at build time to embed the commit hash in `BuildConfig.GIT_HASH` and for auto-versioning (`APP_VERSION_CODE=auto`)
@@ -105,8 +105,6 @@ Flavor-specific Android resources are in:
 - `Android/src/app/src/main/res/` — stable (default)
 - `Android/src/app/src/dev/res/` — dev overrides
 - `Android/src/app/src/beta/res/` — beta overrides
-
-See the icon generation table in the App Icon section of the project's internal design reference for sizes and pre-padding requirements.
 
 ## Versioning
 
