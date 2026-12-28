@@ -202,8 +202,9 @@ internal class MultimodalPayloadDecoder(
 
   /**
    * Replaces unusable images and audio of earlier turns with a note, also when the model or the
-   * endpoint cannot read them ([hasImages], [hasAudio]). Caches valid decoded payloads so
-   * subsequent decoding in the same request avoids base64-decoding them again.
+   * endpoint cannot read them ([hasImages], [hasAudio]), or when there are too many for one request.
+   * Caches valid decoded payloads so subsequent decoding in the same request avoids
+   * base64-decoding them again.
    */
   fun prepareUnusableOldMedia(
     messages: List<ChatMessage>,
@@ -214,12 +215,17 @@ internal class MultimodalPayloadDecoder(
     val decodedImages = mutableMapOf<String, ByteArray>()
     val decodedAudio = mutableMapOf<String, ByteArray>()
     var cachedBytes = 0L
+    fun canRead(part: ContentPart) = (part.type == "image_url" && hasImages) || (part.type == "input_audio" && hasAudio)
+    // The newest images and audio matter most, so the oldest ones above the limit are not sent.
+    val tooMany = messages.sumOf { it.content.parts.count(::canRead) } - maxMediaItems
+    var oldMedia = 0
 
     val sanitized = messages.mapIndexed { index, message ->
       if (index >= currentTurn) return@mapIndexed message
       val parts = message.content.parts.map { part ->
         val isUsable = try {
           when {
+            canRead(part) && oldMedia++ < tooMany -> false
             part.type == "image_url" && hasImages -> {
               val uri = part.image_url?.url.orEmpty()
               val bytes = decodedImages[uri] ?: imageBytes(uri, maxMediaBytes)
@@ -250,6 +256,7 @@ internal class MultimodalPayloadDecoder(
       val text = parts.filter { it.type == "text" }.mapNotNull { it.text }.joinToString(" ")
       message.copy(content = ChatContent(text = text, parts = parts))
     }
+    if (tooMany > 0) Log.w(TAG, "The request has more than $maxMediaItems images and audio clips: $tooMany above the limit")
     return PreparedMultimodalMessages(sanitized, decodedImages, decodedAudio)
   }
 

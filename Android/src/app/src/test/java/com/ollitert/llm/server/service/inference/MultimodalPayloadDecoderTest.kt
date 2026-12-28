@@ -146,6 +146,25 @@ class MultimodalPayloadDecoderTest {
   }
 
   @Test
+  fun oldImagesAboveTheLimitBecomeANote() {
+    val decoder = MultimodalPayloadDecoder(
+      context = context, activeModelName = { "vision-model" }, maxMediaItems = 2,
+      base64Decoder = { JavaBase64.getMimeDecoder().decode(it) },
+    )
+    fun image(byte: Int) = imageMessage("data:image/png;base64,${JavaBase64.getEncoder().encodeToString(byteArrayOf(byte.toByte()))}")
+    fun sentImages(vararg messages: ChatMessage): List<Int> {
+      val answer = ChatMessage("assistant", ChatContent("I see"))
+      val prepared = decoder.prepareUnusableOldMedia(messages.flatMap { listOf(it, answer) }.dropLast(1), hasImages = true, hasAudio = false)
+      assertEquals("see [image not available]", prepared.messages[0].content.text)
+      return decoder.decodeMediaPayloads(prepared.messages, includeImages = true, includeAudio = false, prepared = prepared)
+        .first.map { it.single().toInt() }
+    }
+
+    assertEquals(listOf(2, 3), sentImages(image(1), image(2), image(3), ChatMessage("user", ChatContent("What was in the first one?"))))
+    assertEquals(listOf(2, 3), sentImages(image(1), image(2), image(3)))
+  }
+
+  @Test
   fun totalDecodedByteCapRejectsCumulativeOverflow() {
     val decoder = MultimodalPayloadDecoder(
       context = context,

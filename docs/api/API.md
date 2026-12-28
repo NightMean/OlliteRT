@@ -143,7 +143,7 @@ For vision and audio input, use content parts:
 }
 ```
 
-Supported audio formats: `wav`, `mp3`, `ogg`, `flac`. Audio must be mono — stereo is automatically downmixed. Sending images or audio to a model that does not support vision or audio returns HTTP `400`. This applies only to the current turn: in earlier turns the model gets a short note in place of such media, so a chat can continue after a change to a text-only model.
+Supported audio formats: `wav`, `mp3`, `ogg`, `flac`. Audio must be mono — stereo is automatically downmixed. Sending images or audio to a model that does not support vision or audio returns HTTP `400`. This applies only to the current turn: in earlier turns the model gets a short note in place of such media, so a chat can continue after a change to a text-only model. A request can use at most 16 images and audio clips. More than 16 in the current turn return HTTP `400`. In a longer chat, the oldest ones are replaced with the same note.
 
 > [!TIP]
 > For dedicated audio transcription, use the [`/v1/audio/transcriptions`](#audio-transcriptions--post-v1audiotranscriptions) endpoint instead.
