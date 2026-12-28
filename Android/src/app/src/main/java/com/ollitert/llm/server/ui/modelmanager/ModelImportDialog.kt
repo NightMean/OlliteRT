@@ -492,7 +492,8 @@ internal fun ModelImportSettingsDialog(
         TextButton(onClick = { pendingStorageModel = null }) { Text(stringResource(R.string.cancel)) }
       },
       dismissButton = {
-        TextButton(onClick = {
+        // The names can become unknown while this warning is open. The form behind it says why.
+        TextButton(enabled = modelNamesKnown, onClick = {
           pendingStorageModel = null
           // Proceed despite low storage — still check for duplicate name and allowlist conflict.
           if (storageModel.fileName in existingImportedModelNames) {
