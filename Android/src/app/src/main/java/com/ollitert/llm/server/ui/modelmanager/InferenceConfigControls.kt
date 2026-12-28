@@ -102,15 +102,17 @@ internal fun ParameterInputBox(
   showBorder: Boolean = false,
   // Says why the user cannot change the setting. The box is then disabled, but still shows its value.
   disabledReason: String? = null,
+  // A new key replaces the typed text with the value, also while the box has the focus.
+  resetKey: Any? = null,
 ) {
   val enabled = disabledReason == null
   val contentAlpha = if (enabled) 1f else DISABLED_ALPHA
   val focusRequester = remember { FocusRequester() }
   val focusManager = LocalFocusManager.current
-  var textValue by remember { mutableStateOf(value) }
+  var textValue by remember(resetKey) { mutableStateOf(value) }
   var isFocused by remember { mutableStateOf(false) }
   // An empty field is not a number, so it stands for the value from before the edit.
-  var valueBeforeEdit by remember { mutableStateOf(value) }
+  var valueBeforeEdit by remember(resetKey) { mutableStateOf(value) }
   if (!isFocused && textValue != value) {
     textValue = value
   }

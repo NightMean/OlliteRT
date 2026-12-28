@@ -37,6 +37,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -149,6 +153,8 @@ internal fun ThinkingBudgetCard(
 ) {
   val sliderMin = BUDGET_SLIDER_MIN.toInt()
   val sliderMax = maxTokens.coerceAtLeast(sliderMin + 1)
+  // The slider does not take the focus from the box, so the box must drop its typed text.
+  var sliderMoves by remember { mutableIntStateOf(0) }
   Column(
     modifier = modifier
       .fillMaxWidth()
@@ -180,7 +186,10 @@ internal fun ThinkingBudgetCard(
     Spacer(modifier = Modifier.height(4.dp))
     Slider(
       value = thinkingBudgetToPosition(budgetTokens.toFloat(), sliderMin, sliderMax),
-      onValueChange = { onValueChange(thinkingBudgetFromPosition(it, sliderMin, sliderMax)) },
+      onValueChange = {
+        sliderMoves++
+        onValueChange(thinkingBudgetFromPosition(it, sliderMin, sliderMax))
+      },
       valueRange = 0f..1f,
       colors = SliderDefaults.colors(thumbColor = OlliteRTPrimary, activeTrackColor = OlliteRTPrimary),
     )
@@ -196,6 +205,7 @@ internal fun ThinkingBudgetCard(
       onErrorStateChange = onErrorStateChange,
       containerColor = MaterialTheme.colorScheme.surface,
       showBorder = true,
+      resetKey = sliderMoves,
     )
   }
 }
