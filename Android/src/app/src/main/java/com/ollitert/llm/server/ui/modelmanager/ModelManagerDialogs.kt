@@ -92,11 +92,16 @@ import kotlinx.coroutines.launch
 
 private const val TAG = "OlliteRT.ModelMgrDlg"
 
+internal sealed interface ModelListUrlImportState {
+  data object Idle : ModelListUrlImportState
+  data object Loading : ModelListUrlImportState
+  data object Complete : ModelListUrlImportState
+  data class Failed(val error: ModelListError) : ModelListUrlImportState
+}
+
 class ModelManagerDialogState internal constructor() {
   var showImportModelSheet by mutableStateOf(false)
   var showImportUrlDialog by mutableStateOf(false)
-  internal var importUrlLoading by mutableStateOf(false)
-  internal var importUrlError by mutableStateOf<ModelListError?>(null)
   var showUnsupportedFileTypeDialog by mutableStateOf(false)
   var showUnsupportedWebModelDialog by mutableStateOf(false)
   internal val selectedLocalModelFileUri = mutableStateOf<Uri?>(null)
@@ -266,30 +271,25 @@ fun ModelManagerDialogs(
   }
 
   // Import model list from URL dialog
+  val urlImport by viewModel.modelListUrlImport.collectAsStateWithLifecycle()
+  if (urlImport == ModelListUrlImportState.Complete) {
+    LaunchedEffect(Unit) {
+      state.showImportUrlDialog = false
+      Toast.makeText(context, importModelListSuccessText, Toast.LENGTH_SHORT).show()
+      viewModel.dismissModelListUrlImport()
+    }
+  }
   if (state.showImportUrlDialog) {
     ImportModelListUrlDialog(
-      isLoading = state.importUrlLoading,
-      error = state.importUrlError,
+      isLoading = urlImport == ModelListUrlImportState.Loading,
+      error = (urlImport as? ModelListUrlImportState.Failed)?.error,
       onDismiss = {
-        if (!state.importUrlLoading) {
+        if (urlImport != ModelListUrlImportState.Loading) {
           state.showImportUrlDialog = false
-          state.importUrlError = null
+          viewModel.dismissModelListUrlImport()
         }
       },
-      onImport = { url ->
-        state.importUrlLoading = true
-        state.importUrlError = null
-        viewModel.importModelListFromUrl(url) { error ->
-          state.importUrlLoading = false
-          if (error != null) {
-            state.importUrlError = error
-          } else {
-            state.showImportUrlDialog = false
-            state.importUrlError = null
-            Toast.makeText(context, importModelListSuccessText, Toast.LENGTH_SHORT).show()
-          }
-        }
-      },
+      onImport = viewModel::importModelListFromUrl,
     )
   }
 

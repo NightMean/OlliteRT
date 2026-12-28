@@ -61,7 +61,6 @@ import com.ollitert.llm.server.data.allowlist.ModelAllowlistJson
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.data.model.ModelFile
-import com.ollitert.llm.server.data.allowlist.ModelListError
 import com.ollitert.llm.server.data.allowlist.ModelListImportManager
 import com.ollitert.llm.server.data.allowlist.RefreshResult
 import com.ollitert.llm.server.data.model.Repository
@@ -101,6 +100,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -1464,12 +1464,21 @@ internal constructor(
     lifecycleProvider.isAppInForeground = foreground
   }
 
-  fun importModelListFromUrl(url: String, onResult: (ModelListError?) -> Unit) {
+  // Kept here, because Android can recreate the activity during the import. A second import would add the list twice.
+  private val _modelListUrlImport = MutableStateFlow<ModelListUrlImportState>(ModelListUrlImportState.Idle)
+  internal val modelListUrlImport = _modelListUrlImport.asStateFlow()
+
+  internal fun importModelListFromUrl(url: String) {
+    if (_modelListUrlImport.getAndUpdate { ModelListUrlImportState.Loading } == ModelListUrlImportState.Loading) return
     viewModelScope.launch(ioDispatcher) {
       val error = importManager.importFromUrl(url)
       if (error == null) loadModelAllowlist()
-      withContext(mainDispatcher) { onResult(error) }
+      _modelListUrlImport.value = error?.let(ModelListUrlImportState::Failed) ?: ModelListUrlImportState.Complete
     }
+  }
+
+  internal fun dismissModelListUrlImport() {
+    _modelListUrlImport.update { if (it is ModelListUrlImportState.Loading) it else ModelListUrlImportState.Idle }
   }
 
   fun importModelList(uri: Uri, onResult: (String?) -> Unit) {
