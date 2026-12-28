@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,8 +110,9 @@ internal fun ParameterInputBox(
   val contentAlpha = if (enabled) 1f else DISABLED_ALPHA
   val focusRequester = remember { FocusRequester() }
   val focusManager = LocalFocusManager.current
-  var textValue by remember(resetKey) { mutableStateOf(value) }
-  var isFocused by remember { mutableStateOf(false) }
+  // Saved, because Android can stop the app while the text is above the limit. Then value is still an older number.
+  var textValue by rememberSaveable(resetKey) { mutableStateOf(value) }
+  var isFocused by rememberSaveable { mutableStateOf(false) }
   // An empty field is not a number, so it stands for the value from before the edit.
   var valueBeforeEdit by remember(resetKey) { mutableStateOf(value) }
   if (!isFocused && textValue != value) {
