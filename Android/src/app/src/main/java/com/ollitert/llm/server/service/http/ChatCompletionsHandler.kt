@@ -254,7 +254,8 @@ internal class ChatCompletionsHandler(
     // the new portion. We detect "this request extends the previous conversation"
     // by comparing the request's history (all but the last user message) to the
     // server's cached state, then log and dispatch the safe incremental path.
-    val requestSystemPrompt = req.messages
+    // The prepared messages, because the model saw a note in place of old media that it cannot read.
+    val requestSystemPrompt = messages
       .filter { it.role == "system" }
       .joinToString("\u0000") { it.content.text }
     val toolsHash = tools.hashCode()
@@ -283,7 +284,7 @@ internal class ChatCompletionsHandler(
     // Stage the user turns now, but publish them only after inference and response
     // processing succeed. Errors, cancellation, and stop-sequence truncation invalidate
     // the cache because native Conversation state is no longer safe to extend.
-    val sentTurns = req.messages
+    val sentTurns = messages
       .filter { it.role != "system" }
       .map { ServerLlmModelHelper.ConversationTurn(it.role, it.content.text) }
     val stagedCacheEntry = ServerLlmModelHelper.ConversationCacheEntry(
@@ -311,7 +312,7 @@ internal class ChatCompletionsHandler(
       val samplerConfig = sampler ?: model.configValues
       val decision = decideIncrementalReuse(
         modelName = model.name,
-        messages = req.messages,
+        messages = messages,
         systemPrompts = systemPrompts,
         toolsHash = toolsHash,
         samplerConfig = samplerConfig,
@@ -334,7 +335,7 @@ internal class ChatCompletionsHandler(
         incrementalUserText = decision.newUserText.takeIf { decision.kind == IncrementalDecision.Kind.EXTEND },
         cacheGeneration = decision.cacheGeneration,
         systemInstruction = (if (useSchemaInjection) {
-          SchemaInjectionBridge.systemInstructionText(perModelSystemPrompt, req.messages)
+          SchemaInjectionBridge.systemInstructionText(perModelSystemPrompt, messages)
         } else {
           perModelSystemPrompt.takeIf { it.isNotBlank() }
         })?.let { Contents.of(listOf(Content.Text(it))) },
