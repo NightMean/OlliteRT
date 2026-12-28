@@ -23,7 +23,6 @@ import com.ollitert.llm.server.service.http.*
 
 import android.util.Log
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -36,6 +35,10 @@ import kotlinx.serialization.json.jsonObject
 
 private const val TAG = "OlliteRT.ToolCallParser"
 private const val GEMMA_QUOTE = "<|\"|>"
+private const val GEMMA_CALL_START = "<|tool_call>"
+private const val GEMMA_CALL_END = "<tool_call|>"
+private const val XML_CALL_START = "<tool_call>"
+private const val XML_CALL_END = "</tool_call>"
 private const val CODE_FENCE = "```"
 
 /**
@@ -46,7 +49,7 @@ private const val CODE_FENCE = "```"
  * such calls. If no tool call pattern is found, returns null (treat output as
  * regular text).
  *
- * Recognized patterns (in priority order):
+ * Recognized patterns (2 has priority over 3, and both over the JSON patterns):
  * 1. `{"tool_call": {"name": "...", "arguments": {...}}}`
  * 2. `<tool_call>{"name": "...", "arguments": {...}}</tool_call>`
  * 3. `<|tool_call>call:FunctionName{...}<tool_call|>` — native Gemma/LiteRT format
@@ -59,16 +62,12 @@ object ToolCallParser {
 
   private val json = Json { ignoreUnknownKeys = true }
 
-  /** Regex to extract JSON between `<tool_call>` XML tags.
-   *  Note: `\}` must be escaped — Android's ICU regex engine (unlike standard Java) treats
-   *  unescaped `}` as a syntax error (PatternSyntaxException). */
-  private val xmlToolCallRegex = Regex("""<tool_call>\s*(\{.*?\})\s*</tool_call>""", RegexOption.DOT_MATCHES_ALL)
+  /** The start of an XML call, or of a native Gemma call with its name in group 1. */
+  private val callStartRegex = Regex("""<tool_call>\s*(?=\{)|<\|tool_call>call:([\w.-]+)\s*""")
+  private val gemmaEndRegex = Regex("""\s*<tool_call\|>""")
 
-  /** Regex for native Gemma/LiteRT tool call format: `<|tool_call>call:FunctionName{args}<tool_call|>`
-   *  Gemma models trained with native tool calling emit this format instead of JSON wrappers.
-   *  Group 1 = function name, Group 2 = JSON arguments (may be empty `{}`).
-   *  Note: `\|` escapes the pipe, `\}` escapes the brace for ICU regex. */
-  private val nativeToolCallRegex = Regex("""<\|tool_call>call:([\w.-]+)\s*(\{[\s\S]*?\})?\s*<tool_call\|>""", RegexOption.DOT_MATCHES_ALL)
+  /** `{"key":` or `{key:`. Other text in braces is prose or code. */
+  private val jsonStartRegex = Regex("""\{\s*(?:"[^"\n]*"|[\w-]+)\s*:""")
 
   /** Matches a complete string literal first, so that `{text: "a, b: c"}` keeps its string.
    *  Only a match with group 2 is an unquoted key. */
@@ -136,167 +135,142 @@ object ToolCallParser {
    * - Multiple `<tool_call>...</tool_call>` XML blocks
    * - Multiple `<|tool_call>call:Fn{...}<tool_call|>` native Gemma blocks
    * - JSON array of calls: `[{"name":"fn1","arguments":{...}},{"name":"fn2","arguments":{...}}]`
+   * - Object with a list of calls: `{"tool_calls": [...]}`
    * - Multiple bare JSON objects on separate lines
-   *
-   * Falls back to single-call detection if no multi-call pattern matches.
    */
   fun parseAll(output: String, availableTools: List<ToolSpec>): List<ToolCall> {
     val trimmed = output.trim()
     val toolNames = availableTools.map { it.function.name }.toSet()
 
-    // Try multi-call patterns first (order matters — more structured patterns first)
-    tryAllXmlWrapped(trimmed, toolNames).let { if (it.isNotEmpty()) return it }
-    tryAllNativeGemmaCalls(trimmed, toolNames).let { if (it.isNotEmpty()) return it }
-    tryJsonArray(trimmed, toolNames).let { if (it.isNotEmpty()) return it }
+    val calls = callsInText(trimmed, toolNames)
+    // Small models can write the same call in two formats, so only one format counts.
+    return CallFormat.entries.firstNotNullOfOrNull { format ->
+      withoutRepeats(calls.filter { it.format == format }).ifEmpty { null }
+    }.orEmpty()
+  }
 
-    // Fall back to single-call patterns (return as single-element list)
-    val single = tryXmlWrapped(trimmed, toolNames) ?: tryNativeGemmaCall(trimmed, toolNames)
-    return if (single != null) listOf(single) else parseJsonCalls(trimmed, toolNames)
+  /** The formats of a call, in the order of their priority. */
+  private enum class CallFormat { XML, GEMMA, JSON }
+
+  private class FoundCall(val call: ToolCall, val format: CallFormat, val isInCodeBlock: Boolean)
+
+  /**
+   * Reads [text] once from start to end. A call inside the arguments of another call, or inside
+   * other JSON, is only text. It can be a search for the words of a call, or belong to a tool that
+   * does not exist. The client would execute it, so this never looks there.
+   */
+  private fun callsInText(text: String, toolNames: Set<String>): List<FoundCall> {
+    val found = mutableListOf<FoundCall>()
+    val hasXmlEnd = XML_CALL_END in text
+    var isInXml = false
+    var isInCodeBlock = false
+    // Up to here, the text is in braces but is not JSON, such as code. JSON in it is not a call, and in a code block
+    // a marked call is not a call either.
+    var proseEnd = 0
+    var hasOpenBrace = false
+    var i = 0
+    while (i < text.length) {
+      if (text.startsWith(CODE_FENCE, i)) {
+        isInCodeBlock = !isInCodeBlock
+        i += CODE_FENCE.length
+        continue
+      }
+      if (text.startsWith(XML_CALL_END, i)) isInXml = false
+      val callStart = if (isInCodeBlock && i < proseEnd) null else callStartAt(text, i)
+      val isCode = isInCodeBlock || text.startsWith("{\n", i)
+      val isProse = callStart == null &&
+        (text[i] != '{' || (i < proseEnd || hasOpenBrace && !isCode) && !isJsonStart(text, i))
+      if (isProse) {
+        i++
+        continue
+      }
+      val start = callStart?.let { it.range.last + 1 } ?: i
+      val gemmaName = callStart?.groups?.get(1)?.value
+      if (callStart != null) isInXml = gemmaName == null
+      val hasObject = text.getOrNull(start) == '{'
+      val (end, isComplete) = if (hasObject) objectEnd(text, start) else start to true
+      val obj = when {
+        !isComplete -> null
+        !hasObject -> JsonObject(emptyMap())
+        gemmaName != null -> parseJsonObjectSafe(normalizeGemmaArgs(text.substring(start, end)))
+        else -> parseJsonObjectNormalized(text.substring(start, end))
+      }
+      when {
+        obj != null -> {
+          if (gemmaName == null) {
+            // Models sometimes forget the end tag of one call.
+            val format = if (isInXml && hasXmlEnd) CallFormat.XML else CallFormat.JSON
+            if (callStart != null || i >= proseEnd) callsIn(obj, toolNames).mapTo(found) { FoundCall(it, format, isInCodeBlock) }
+          } else if (gemmaName in toolNames && gemmaEndRegex.matchesAt(text, end)) {
+            found += FoundCall(toolCall(gemmaName, obj.toString()), CallFormat.GEMMA, isInCodeBlock)
+          }
+          i = end
+        }
+        callStart != null -> i = brokenCallEnd(text, start, end, if (gemmaName == null) XML_CALL_END else GEMMA_CALL_END)
+        // Incomplete JSON, for example at the token limit. A call in its last text is not a call.
+        isJsonStart(text, start) -> {
+          // A call after a quote on the same line is text in an argument that has no escapes.
+          val isQuoted = !isComplete && end < text.length && text.substring(start, end).trimEnd(' ').endsWith('"')
+          i = if (isQuoted) brokenCallEnd(text, start, end, if (text.startsWith(XML_CALL_START, end)) XML_CALL_END else GEMMA_CALL_END) else end
+        }
+        else -> {
+          // One brace without its end can be a part of a sentence. In code, the rest of the code is in it.
+          val codeEnd = if (isInCodeBlock) text.indexOf(CODE_FENCE, start).takeIf { it >= 0 } else null
+          if (isComplete || isCode) proseEnd = minOf(end, codeEnd ?: end) else hasOpenBrace = true
+          i = start + 1
+        }
+      }
+    }
+    return found
   }
 
   /**
-   * Patterns 1, 4 and 5: every JSON object in the text, bare or in a `tool_call` or `function`
-   * wrapper. Preserves identical parallel calls (each receives its own call ID).
+   * Where to continue after a call with broken JSON, so that the calls after it still count.
+   * [objectEnd] can be too far, because one wrong quote turns the text after it into a string.
    */
-  private fun parseJsonCalls(text: String, toolNames: Set<String>): List<ToolCall> {
-    val calls = jsonObjectsIn(text).mapNotNull { (jsonStr, isInCodeBlock) ->
-      val obj = parseJsonObjectNormalized(jsonStr) ?: return@mapNotNull null
-      val call = obj["tool_call"] as? JsonObject ?: obj["function"] as? JsonObject ?: obj
-      extractCall(call, toolNames)?.let { it to isInCodeBlock }
-    }.toList()
-    return withoutRepeats(calls)
+  private fun brokenCallEnd(text: String, start: Int, objectEnd: Int, endTag: String): Int {
+    val tag = text.indexOf(endTag, start)
+    if (tag < 0) return objectEnd
+    val nextCall = text.indexOfAny(listOf(XML_CALL_START, GEMMA_CALL_START), start)
+    // The broken call can quote the next one, and then the tag belongs to the quoted call.
+    val isQuoted = nextCall in start..minOf(objectEnd, tag)
+    return if (isQuoted) maxOf(objectEnd, tag) else minOf(objectEnd, tag)
+  }
+
+  // Android copies the complete text for each use of a regex, so these two first look at the next characters.
+  private fun isJsonStart(text: String, index: Int): Boolean {
+    var next = index + 1
+    while (next < text.length && text[next].isWhitespace()) next++
+    val isKey = next < text.length && (text[next] == '"' || text[next] == '-' || text[next] == '_' || text[next].isLetterOrDigit())
+    return isKey && jsonStartRegex.matchesAt(text, index)
+  }
+
+  private fun callStartAt(text: String, index: Int): MatchResult? =
+    if (text.startsWith(XML_CALL_START, index) || text.startsWith(GEMMA_CALL_START, index)) callStartRegex.matchAt(text, index) else null
+
+  private fun toolCall(name: String, arguments: String) =
+    ToolCall(id = BridgeUtils.generateToolCallId(), function = ToolCallFunction(name = name, arguments = arguments))
+
+  /**
+   * The call in [obj], in its `tool_call` or `function` wrapper, or the calls in `{"tool_calls": [...]}`.
+   * Objects in other places, such as the actions of an automation, are data and must not run.
+   */
+  private fun callsIn(obj: JsonObject, toolNames: Set<String>): List<ToolCall> {
+    val call = obj["tool_call"] as? JsonObject ?: obj["function"] as? JsonObject ?: obj
+    val list = call["tool_calls"] as? JsonArray ?: return listOfNotNull(extractCall(call, toolNames))
+    return list.filterIsInstance<JsonObject>().flatMap { callsIn(it, toolNames) }
   }
 
   /**
    * Small models often write a call as plain text and again in a code block. The client would
    * execute it twice, so a call in a code block is dropped when the plain text also has it.
-   * The Boolean tells if the call is in a code block.
+   * Identical parallel calls stay (each has its own call ID).
    */
-  private fun withoutRepeats(calls: List<Pair<ToolCall, Boolean>>): List<ToolCall> {
+  private fun withoutRepeats(calls: List<FoundCall>): List<ToolCall> {
     // The code block can have other spaces or another key order, so compare the parsed arguments.
-    fun ToolCall.content() = function.name to (parseJsonObjectSafe(function.arguments) ?: function.arguments)
-    val plainCalls = calls.filter { (_, isInCodeBlock) -> !isInCodeBlock }.map { (call, _) -> call.content() }.toSet()
-    return calls.filterNot { (call, isInCodeBlock) -> isInCodeBlock && call.content() in plainCalls }.map { it.first }
-  }
-
-  /** Parses each of the [matches] in [text]. A code fence inside a match is a part of its arguments. */
-  private fun parseMatches(text: String, matches: List<MatchResult>, parse: (MatchResult) -> ToolCall?): List<ToolCall> {
-    var isInCodeBlock = false
-    var end = 0
-    val calls = matches.mapNotNull { match ->
-      val fences = text.substring(end, match.range.first).split(CODE_FENCE).size - 1
-      if (fences % 2 == 1) isInCodeBlock = !isInCodeBlock
-      end = match.range.last + 1
-      parse(match)?.let { it to isInCodeBlock }
-    }
-    return withoutRepeats(calls)
-  }
-
-  /** Pattern 2: `<tool_call>{"name": "fn", "arguments": {...}}</tool_call>` */
-  private fun tryXmlWrapped(text: String, toolNames: Set<String>): ToolCall? {
-    val match = xmlToolCallRegex.find(text) ?: return null
-    val innerJson = match.groupValues[1]
-    val obj = parseJsonObjectNormalized(innerJson) ?: return null
-    return extractCall(obj, toolNames)
-  }
-
-  /** Pattern 3: `<|tool_call>call:FunctionName{args}<tool_call|>` — native Gemma/LiteRT format */
-  private fun tryNativeGemmaCall(text: String, toolNames: Set<String>): ToolCall? {
-    val match = nativeToolCallRegex.find(text) ?: return null
-    val name = match.groupValues[1]
-    if (name !in toolNames) return null
-    val rawArgs = match.groupValues.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: "{}"
-    val arguments = parseJsonObjectSafe(normalizeGemmaArgs(rawArgs)) ?: return null
-    return ToolCall(
-      id = BridgeUtils.generateToolCallId(),
-      function = ToolCallFunction(name = name, arguments = arguments.toString()),
-    )
-  }
-
-  // ── Multi-call parsers ───────────────────────────────────────────────────
-
-  /** Finds ALL `<tool_call>...</tool_call>` XML blocks in the output.
-   *  Returns empty list if fewer than 2 matches (single match handled by tryXmlWrapped). */
-  private fun tryAllXmlWrapped(text: String, toolNames: Set<String>): List<ToolCall> {
-    val matches = xmlToolCallRegex.findAll(text).toList()
-    if (matches.size < 2) return emptyList()
-    return parseMatches(text, matches) { match ->
-      parseJsonObjectNormalized(match.groupValues[1])?.let { extractCall(it, toolNames) }
-    }
-  }
-
-  /** Finds ALL `<|tool_call>call:Fn{...}<tool_call|>` native Gemma blocks.
-   *  Returns empty list if fewer than 2 matches. */
-  private fun tryAllNativeGemmaCalls(text: String, toolNames: Set<String>): List<ToolCall> {
-    val matches = nativeToolCallRegex.findAll(text).toList()
-    if (matches.size < 2) return emptyList()
-    return parseMatches(text, matches) { match ->
-      val name = match.groupValues[1]
-      if (name !in toolNames) return@parseMatches null
-      val rawArgs = match.groupValues.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: "{}"
-      val arguments = parseJsonObjectSafe(normalizeGemmaArgs(rawArgs)) ?: return@parseMatches null
-      ToolCall(
-        id = BridgeUtils.generateToolCallId(),
-        function = ToolCallFunction(name = name, arguments = arguments.toString()),
-      )
-    }
-  }
-
-  /** Parses a JSON array of tool call objects: `[{"name":"fn","arguments":{...}}, ...]`.
-   *  Models may output an array when prompted for parallel tool calls. */
-  private fun tryJsonArray(text: String, toolNames: Set<String>): List<ToolCall> {
-    // Find first [ ... ] balanced bracket pair (respecting both JSON strings and Gemma <|"|> strings)
-    val start = text.indexOf('[')
-    if (start == -1) return emptyList()
-    var depth = 0
-    var inString = false
-    var inGemmaString = false
-    var escape = false
-    var end = -1
-    var i = start
-    while (i < text.length) {
-      if (!inString && text.startsWith(GEMMA_QUOTE, i)) {
-        inGemmaString = !inGemmaString
-        i += GEMMA_QUOTE.length
-        continue
-      }
-      if (inGemmaString) { i++; continue }
-      val c = text[i]
-      if (escape) { escape = false; i++; continue }
-      if (c == '\\' && inString) { escape = true; i++; continue }
-      if (c == '"') { inString = !inString; i++; continue }
-      if (inString) { i++; continue }
-      when (c) {
-        '[' -> depth++
-        ']' -> { depth--; if (depth == 0) { end = i; break } }
-      }
-      i++
-    }
-    if (end == -1) return emptyList()
-    val arrayStr = text.substring(start, end + 1)
-    val array = try {
-      val candidate = if (arrayStr.contains(GEMMA_QUOTE)) normalizeGemmaArgs(arrayStr) else arrayStr
-      json.parseToJsonElement(candidate)
-    } catch (e: SerializationException) {
-      val normalized = normalizeGemmaArgs(arrayStr)
-      if (normalized != arrayStr) {
-        try {
-          json.parseToJsonElement(normalized)
-        } catch (retryEx: SerializationException) {
-          Log.w(TAG, "tool-call array JSON malformed: ${arrayStr.take(LOG_ERROR_PREVIEW_SHORT_CHARS)}", retryEx)
-          return emptyList()
-        }
-      } else {
-        Log.w(TAG, "tool-call array JSON malformed: ${arrayStr.take(LOG_ERROR_PREVIEW_SHORT_CHARS)}", e)
-        return emptyList()
-      }
-    }
-    if (array !is JsonArray) return emptyList()
-    val calls = array.mapNotNull { element ->
-      (element.withValidValues() as? JsonObject)?.let { extractCall(it, toolNames) }
-    }
-    // Only return if we got 2+ valid calls (single element arrays fall through to single-call parsing)
-    return if (calls.size >= 2) calls else emptyList()
+    fun FoundCall.content() = call.function.name to (parseJsonObjectSafe(call.function.arguments) ?: call.function.arguments)
+    val plainCalls = calls.filterNot { it.isInCodeBlock }.map { it.content() }.toSet()
+    return calls.filterNot { it.isInCodeBlock && it.content() in plainCalls }.map { it.call }
   }
 
   /**
@@ -322,10 +296,7 @@ object ToolCallParser {
       else -> arguments.toString()
     }
     if (explicitArguments == null && !isArgumentValues(argsStr)) return null
-    return ToolCall(
-      id = BridgeUtils.generateToolCallId(),
-      function = ToolCallFunction(name = name, arguments = argsStr),
-    )
+    return toolCall(name, argsStr)
   }
 
   /** False for the JSON schema of a tool, which has the same `parameters` key as some calls. */
@@ -345,56 +316,36 @@ object ToolCallParser {
   private fun JsonObject.schemaType(): String? = (this["type"] as? JsonPrimitive)?.contentOrNull?.lowercase()
 
   /**
-   * Finds the balanced top-level JSON objects `{...}` in the text.
+   * The position after the JSON object that starts at [start], and true if its last brace is there.
    * Manual bracket balancing because models embed tool call JSON in prose text —
    * a standard JSON parser would choke on the surrounding non-JSON content.
    * Tracks Gemma `<|"|>` string delimiters so unescaped quotes or braces inside them
-   * do not prematurely terminate the enclosing object.
-   * The Boolean tells if the object is in a Markdown code block.
+   * do not prematurely terminate the object.
    */
-  private fun jsonObjectsIn(text: String): Sequence<Pair<String, Boolean>> = sequence {
-    var isInCodeBlock = false
-    var start = -1
+  private fun objectEnd(text: String, start: Int): Pair<Int, Boolean> {
     var depth = 0
     var inString = false
     var inGemmaString = false
-    var escape = false
-    var i = 0
+    var i = start
     while (i < text.length) {
-      if (depth == 0) {
-        if (text.startsWith(CODE_FENCE, i)) {
-          isInCodeBlock = !isInCodeBlock
-          i += CODE_FENCE.length
-          continue
-        }
-        // Quotes and closing braces in the prose between objects have no meaning.
-        if (text[i] == '{') {
-          start = i
-          depth = 1
-          inString = false
-          inGemmaString = false
-          escape = false
-        }
-        i++
-        continue
-      }
-      if (!inString && text.startsWith(GEMMA_QUOTE, i)) {
-        inGemmaString = !inGemmaString
-        i += GEMMA_QUOTE.length
-        continue
-      }
-      if (inGemmaString) { i++; continue }
       val c = text[i]
-      if (escape) { escape = false; i++; continue }
-      if (c == '\\' && inString) { escape = true; i++; continue }
-      if (c == '"') { inString = !inString; i++; continue }
-      if (inString) { i++; continue }
-      when (c) {
-        '{' -> depth++
-        '}' -> if (--depth == 0) yield(text.substring(start, i + 1) to isInCodeBlock)
+      when {
+        !inString && text.startsWith(GEMMA_QUOTE, i) -> {
+          inGemmaString = !inGemmaString
+          i += GEMMA_QUOTE.length - 1
+        }
+        inGemmaString -> Unit
+        inString && c == '\\' -> i++
+        c == '"' -> inString = !inString
+        inString -> Unit
+        c == '{' -> depth++
+        c == '}' -> if (--depth == 0) return i + 1 to true
+        // JSON has a call only inside its strings, so this object is broken and a new call starts.
+        callStartAt(text, i) != null -> return i to false
       }
       i++
     }
+    return text.length to false
   }
 
   /** Parses [str] as a [JsonObject], applying [normalizeGemmaArgs] when needed. */

@@ -142,7 +142,7 @@ The heart of the app. Runs as an Android foreground service with a persistent no
 | `inference/TranscriptionFormatter.kt` | Formats transcription output (json, text, verbose_json) |
 | `inference/AudioPreprocessor.kt` | Audio format detection and stereo-to-mono downmix |
 | `inference/SchemaInjectionBridge.kt` | SDK tool schema injection — converts OpenAI tool specs to LiteRT `ToolProvider`, builds native `Message` history, converts native `ToolCall` objects back to API format |
-| `inference/ToolCallParser.kt` | Fallback text-based [tool call](TROUBLESHOOTING.md#tool-calling-experimental) detection — 5 single-call patterns (`tool_call` wrapper, `<tool_call>` XML, native Gemma `<\|tool_call>`, `function` wrapper, bare `name`+`arguments` JSON; `parameters` also works in place of `arguments`) and 3 multi-call patterns (multiple XML blocks, multiple Gemma blocks, JSON array) |
+| `inference/ToolCallParser.kt` | Fallback text-based [tool call](TROUBLESHOOTING.md#tool-calling-experimental) detection — 5 single-call patterns (`tool_call` wrapper, `<tool_call>` XML, native Gemma `<\|tool_call>`, `function` wrapper, bare `name`+`arguments` JSON; `parameters` also works in place of `arguments`) and 3 multi-call patterns (multiple XML blocks, multiple Gemma blocks, several JSON objects, also in an array or a `tool_calls` list) |
 | `inference/PromptBuilder.kt` | Prompt building, tool schema injection (prompt-based fallback), image/audio extraction, tool_choice resolution |
 | `inference/PromptCompactor.kt` | Context window overflow handling |
 | `http/PrometheusRenderer.kt` | Prometheus `/metrics` exposition format |

@@ -428,11 +428,99 @@ Done!"""
   }
 
   @Test
-  fun parseAllJsonArrayIgnoresSingleElement() {
-    // Single-element arrays should fall through to single-call parsing (not multi-call path)
+  fun parseAllDoesNotRunCallsInsideArguments() {
+    val inner = """{"name": "get_weather", "arguments": {"location": "Boston"}}"""
+    val output = """{"name": "search_docs", "arguments": {"query": "later", "actions": [$inner, $inner]}}"""
+    val automation = """{"alias": "Morning", "actions": [$inner, $inner]}"""
+
+    assertEquals(listOf("search_docs"), ToolCallParser.parseAll(output, tools).map { it.function.name })
+    assertEquals(emptyList<ToolCall>(), ToolCallParser.parseAll(automation, tools))
+
+    // A search for the text of a call is not that call.
+    val gemma = "<|tool_call>call:get_weather{}<tool_call|>"
+    val xml = """<tool_call>{"name": "get_weather", "arguments": {"location": "Boston"}}</tool_call>"""
+    for (query in listOf("\"$gemma\"", "\"$gemma $gemma\"", "<|\"|>$xml<|\"|>", "<|\"|>$xml $xml<|\"|>")) {
+      val search = """{"name": "search_docs", "arguments": {"query": $query}}"""
+      for (calls in listOf("[$search, $search]", "$search\n$search", "<tool_call>$search</tool_call>\n<tool_call>$search</tool_call>")) {
+        assertEquals(calls, listOf("search_docs", "search_docs"), ToolCallParser.parseAll(calls, tools).map { it.function.name })
+      }
+    }
+  }
+
+  @Test
+  fun parseAllKeepsTheOuterCallWhenItQuotesACall() {
+    val gemma = "<|tool_call>call:get_weather{}<tool_call|>"
+    val xml = """<tool_call>{\"name\": \"get_weather\"}</tool_call>"""
+    val rain = """{"name": "search_docs", "arguments": {"query": "rain"}}"""
+    fun search(query: String) = """{"name": "search_docs", "arguments": {"query": "$query"}}"""
+    val expectedCalls = mapOf(
+      """<|tool_call>call:search_docs{"query": "$gemma"}<tool_call|>""" to 1,
+      "<|tool_call>call:search_docs{query:<|\"|>$gemma<|\"|>}<tool_call|>" to 1,
+      "<tool_call>${search(xml)}</tool_call>\n<tool_call>$rain</tool_call>" to 2,
+      // The answer ended at the token limit, inside the text of the argument.
+      search(gemma).substringBeforeLast("\"") to 0,
+      "<|tool_call>call:search_docs{query:<|\"|>$gemma" to 0,
+      // The text before the call has a brace.
+      "Use { as the start. ${search(gemma)}" to 1,
+      "Use { as the start. $rain" to 1,
+      // The quoted call has no escapes.
+      search("say \"$gemma\" now") to 0,
+      search("say \" $gemma \" now") to 0,
+      // The answer ended inside of code, or of JSON that is not a call.
+      "async function run() {\n  await client.call($rain" to 0,
+      "```js\nif (isDry) { send($rain" to 0,
+      """{"Morning routine": [$rain, $rain""" to 0,
+      // A code block has an example, or a brace without its end.
+      "Use { as the start.\n```js\nfunction run() { send($rain) }\n```" to 0,
+      "```python\nprint(\"{\")\n```\n$rain" to 1,
+      "```js\nfunction example() { return \"$gemma\"; }\n```" to 0,
+      // The tool does not exist.
+      """<|tool_call>call:schedule{"name": "get_weather", "arguments": {"location": "Boston"}}<tool_call|>""" to 0,
+    )
+    val calls = expectedCalls.mapValues { (output, _) -> ToolCallParser.parseAll(output, tools).map { it.function.name } }
+    assertEquals(expectedCalls.mapValues { (_, count) -> List(count) { "search_docs" } }, calls)
+  }
+
+  @Test
+  fun parseAllFindsMarkedCallsAfterBrokenText() {
+    val xml = """<tool_call>{"name": "get_weather", "arguments": {}}</tool_call>"""
+    val gemma = "<|tool_call>call:get_weather{}<tool_call|>"
+    val brokenTexts = listOf(
+      "Use { as the start.", "The JSON must start with \"{\".", "{", """{"name": "get_weather", "arguments": {"location": "Rome"}""",
+      """<tool_call>{"name": "search_docs", "arguments": {"query": "5" pipe"}}</tool_call>""",
+      "<|tool_call>call:search_docs{query:<|\"|>rain}<tool_call|>",
+    )
+    val outputs = brokenTexts.flatMap { listOf("$it $xml", "$it $gemma") }
+    assertEquals(
+      outputs.associateWith { listOf("{}") },
+      outputs.associateWith { output -> ToolCallParser.parseAll(output, tools).map { it.function.arguments } },
+    )
+
+    val rain = """{"name": "search_docs", "arguments": {"query": "rain"}}"""
+    val expectedCalls = mapOf(
+      // An end tag is missing.
+      "<tool_call>$rain\n$xml" to listOf("search_docs", "get_weather"),
+      "$xml\n<tool_call>$rain" to listOf("get_weather", "search_docs"),
+      // The first call has a comma too many.
+      """<tool_call>{"name": "search_docs", "arguments": {"query": "sun",}}
+        $rain</tool_call>""" to listOf("search_docs"),
+      // The quoted call has no escapes.
+      """<tool_call>{"name": "search_docs", "arguments": {"query": "say "$xml" now"}}</tool_call>""" to emptyList(),
+    )
+    assertEquals(expectedCalls, expectedCalls.mapValues { (output, _) -> ToolCallParser.parseAll(output, tools).map { it.function.name } })
+  }
+
+  @Test
+  fun parseAllReadsCallsInAToolCallsList() {
+    val output = """{"tool_calls": [{"name": "get_weather", "arguments": {"location": "Boston"}}, {"type": "function", "function": {"name": "search_docs", "arguments": {"query": "rain"}}}]}"""
+
+    assertEquals(listOf("get_weather", "search_docs"), ToolCallParser.parseAll(output, tools).map { it.function.name })
+  }
+
+  @Test
+  fun parseAllReadsJsonArrayWithSingleElement() {
     val output = """[{"name": "get_weather", "arguments": {"location": "Boston"}}]"""
     val results = ToolCallParser.parseAll(output, tools)
-    // Should still find 1 via the fallback bare-call parser (extracts the inner JSON object)
     assertEquals(1, results.size)
   }
 
@@ -441,7 +529,6 @@ Done!"""
     // One valid, one with unknown function name — only valid one returned
     val output = """[{"name": "get_weather", "arguments": {}}, {"name": "unknown_fn", "arguments": {}}]"""
     val results = ToolCallParser.parseAll(output, tools)
-    // Array has 2 entries but only 1 is valid → falls back to single-call (array needs 2+ valid)
     assertEquals(1, results.size)
     assertEquals("get_weather", results[0].function.name)
   }
