@@ -27,6 +27,9 @@ import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import java.util.concurrent.atomic.AtomicReference
 
+/** Starts the error of a request whose model did not load. */
+internal const val MODEL_INIT_FAILED = "model_init_failed:"
+
 /**
  * Shared per-request dispatch state used by BOTH the blocking path
  * ([InferenceRunner.runLlm]) and the streaming path
@@ -119,7 +122,7 @@ internal class ConversationDispatchSession(
       throw java.util.concurrent.CancellationException("cancelled_while_queued")
     }
     val initErr = reinitIfNeeded()
-    if (initErr != null) throw RuntimeException("model_init_failed: $initErr")
+    if (initErr != null) throw RuntimeException("$MODEL_INIT_FAILED $initErr")
     onInferenceStarted()
     if (logId != null) RequestLogStore.update(logId) { it.copy(isGenerating = true) }
     prepareConversation?.invoke()?.let { prepared ->

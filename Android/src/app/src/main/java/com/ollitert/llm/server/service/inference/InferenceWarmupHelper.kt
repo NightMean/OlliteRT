@@ -19,6 +19,7 @@ package com.ollitert.llm.server.service.inference
 import android.content.Context
 import android.os.SystemClock
 import androidx.annotation.WorkerThread
+import com.ollitert.llm.server.common.AppStateException
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
 import com.ollitert.llm.server.data.model.Model
@@ -55,11 +56,11 @@ internal object InferenceWarmupHelper {
       )
     }
     val elapsedMs = SystemClock.elapsedRealtime() - startMs
-    if (error != null && error.startsWith("model_init_failed:")) {
-      throw RuntimeException(error.removePrefix("model_init_failed: "))
+    if (error != null && error.startsWith(MODEL_INIT_FAILED)) {
+      throw RuntimeException(error.removePrefix("$MODEL_INIT_FAILED "))
     }
     // An Error, such as running out of memory, arrives without the prefix of a failed load.
-    if (model.instance == null) throw RuntimeException(error ?: "The model did not load")
+    if (model.instance == null) throw if (error != null) RuntimeException(error) else AppStateException("The model did not load")
     val snippet = result?.take(LOG_ERROR_PREVIEW_SHORT_CHARS)?.replace("\n", " ") ?: "no response"
     RequestLogStore.addEvent(
       "Sending a warmup message: \"$WARMUP_MESSAGE\" → \"$snippet\" (${elapsedMs}ms)",

@@ -23,6 +23,8 @@ import com.ollitert.llm.server.service.inference.*
 import com.ollitert.llm.server.service.http.*
 
 import com.ollitert.llm.server.diagnostics.Log
+import com.ollitert.llm.server.diagnostics.recordHang
+import com.ollitert.llm.server.diagnostics.recordInferenceFailure
 import com.ollitert.llm.server.data.prefs.BLOCKING_TIMEOUT_SECONDS
 import com.ollitert.llm.server.data.prefs.STREAMING_TIMEOUT_SECONDS
 import kotlinx.coroutines.CancellationException
@@ -76,6 +78,7 @@ private fun reportGatewayFailure(
     Log.w(TAG, "Throwable reporter failed while handling: $message", reportingFailure)
   }
   Log.w(TAG, message, throwable)
+  recordInferenceFailure("request", message, throwable)
 }
 
 object InferenceGateway {
@@ -162,7 +165,7 @@ object InferenceGateway {
 
     fun awaitTerminal(timeoutSeconds: Long): ExecutionOutcome {
       if (!terminalSignal.await(timeoutSeconds, TimeUnit.SECONDS)) {
-        complete(ExecutionOutcome.Timeout)
+        if (complete(ExecutionOutcome.Timeout)) recordHang("timeout", "The model did not finish its answer in $timeoutSeconds seconds")
       }
       return requireNotNull(outcome.get())
     }
@@ -560,6 +563,7 @@ object InferenceGateway {
     {
       if (!execution.isSettled() && runtimeHealth.quarantine(runtimeOwner)) {
         Log.w(TAG, "Inference runtime quarantined after native $step exceeded ${timeoutMs}ms")
+        recordHang("hang", "The model runtime did not return from the $step in $timeoutMs ms")
       }
     },
     timeoutMs,

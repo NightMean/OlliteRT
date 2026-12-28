@@ -18,7 +18,12 @@
 package com.ollitert.llm.server.runtime
 
 import android.content.Context
+import android.os.SystemClock
+import com.ollitert.llm.server.diagnostics.CREATING_ENGINE
+import com.ollitert.llm.server.diagnostics.ENGINE_TAG
+import com.ollitert.llm.server.diagnostics.EngineCreationException
 import com.ollitert.llm.server.diagnostics.Log
+import com.ollitert.llm.server.diagnostics.recordIncident
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
@@ -62,7 +67,7 @@ import java.io.File
 import java.io.IOException
 import kotlin.random.Random
 import com.ollitert.llm.server.data.prefs.isVerboseDebugEnabled
-private const val TAG = "OlliteRT.EngineFactory"
+private const val TAG = ENGINE_TAG
 
 internal fun Map<String, Any>?.samplerSeedOrRandom(): Int =
   (this?.get(SAMPLER_SEED_CONFIG_KEY) as? Number)?.toInt()
@@ -153,7 +158,6 @@ object LiteRtEngineFactory {
     val latest = model.latestModelFile
     val isLatest = latest == null || (model.version == latest.commitHash && model.downloadFileName == latest.fileName)
     if (isLatest && !model.isZip && model.sizeInBytes > 0 && actualBytes != model.sizeInBytes) {
-      Log.e(TAG, "Model file size mismatch: on-disk=$actualBytes, expected=${model.sizeInBytes}")
       return context.getString(R.string.error_model_file_size_mismatch, actualBytes, model.sizeInBytes)
     }
     return null
@@ -268,9 +272,14 @@ object LiteRtEngineFactory {
     enableConversationConstrainedDecoding: Boolean,
     onDone: (String) -> Unit,
   ) {
+    // This app writes these texts, so they can go to the log.
+    fun refuse(error: String) {
+      Log.e(TAG, "'${model.name}' cannot be loaded: $error")
+      onDone(error)
+    }
     val validationError = validateModelFile(context, model)
     if (validationError != null) {
-      onDone(validationError)
+      refuse(validationError)
       return
     }
 
@@ -283,6 +292,7 @@ object LiteRtEngineFactory {
     val npuLibraryDir = if (!model.usesNpu) "" else try {
       NpuRuntime.libraryDir(context)
     } catch (e: IOException) {
+      Log.e(TAG, "'${model.name}' cannot be loaded without the NPU libraries", e)
       onDone(e.message.orEmpty())
       return
     }
@@ -298,7 +308,7 @@ object LiteRtEngineFactory {
     )
     val storageError = storageErrorFor(preferredBackend)
     if (storageError != null) {
-      onDone(storageError)
+      refuse(storageError)
       return
     }
 
@@ -325,7 +335,7 @@ object LiteRtEngineFactory {
         (modelInfo as? ModelInfo.Llm)?.hasSpeculativeDecodingSupport() == true
       }
     } catch (e: Exception) {
-      Log.w(TAG, "Capabilities probe failed for '${model.name}': ${e.message}")
+      Log.w(TAG, "Capabilities probe failed for '${model.name}'", EngineCreationException(e))
       false
     }
 
@@ -359,9 +369,9 @@ object LiteRtEngineFactory {
         modelName = model.name,
         category = EventCategory.MODEL,
       )
-    } catch (e: Exception) {
-      Log.e(TAG, "Engine init failed for '${model.name}' with ${preferredBackend::class.simpleName}: " +
-        "[${e::class.simpleName}] ${e.message}", e)
+    } catch (failure: Exception) {
+      Log.e(TAG, "Engine init failed for '${model.name}' with ${preferredBackend::class.simpleName}", failure)
+      val e = failure.withoutWrapper()
       // Safety-net: retry with CPU fallback if GPU init failed. A model on the CPU can also use the
       // GPU, for its vision or audio part.
       val mediaUsedGpu = (supportImage && visionBackend is Backend.GPU) || (supportAudio && audioBackend is Backend.GPU)
@@ -370,14 +380,15 @@ object LiteRtEngineFactory {
         Log.w(TAG, "GPU initialization failed, retrying with CPU backend")
         ServerMetrics.onCpuFallbackStarted()
         RequestLogStore.addEvent(
-          "GPU init failed, retrying with CPU: ${e.message?.take(LOG_ERROR_PREVIEW_SHORT_CHARS)}",
+          "GPU init failed, retrying with CPU",
+          unsafeDetails = "${e.message?.take(LOG_ERROR_PREVIEW_SHORT_CHARS)}",
           level = LogLevel.WARNING,
           modelName = model.name,
           category = EventCategory.MODEL,
         )
         val cpuStorageError = storageErrorFor(Backend.CPU())
         if (cpuStorageError != null) {
-          onDone(cpuStorageError)
+          refuse(cpuStorageError)
           return
         }
         try {
@@ -415,11 +426,12 @@ object LiteRtEngineFactory {
           )
           onDone("")
           return
-        } catch (fallbackEx: Exception) {
-          Log.e(TAG, "CPU fallback also failed for '${model.name}': " +
-            "[${fallbackEx::class.simpleName}] ${fallbackEx.message}", fallbackEx)
+        } catch (fallbackFailure: Exception) {
+          Log.e(TAG, "CPU fallback also failed for '${model.name}'", fallbackFailure)
+          val fallbackEx = fallbackFailure.withoutWrapper()
           RequestLogStore.addEvent(
-            "CPU fallback failed: [${fallbackEx::class.simpleName}] ${fallbackEx.message?.take(LOG_ERROR_PREVIEW_LONG_CHARS)}",
+            "CPU fallback failed",
+            unsafeDetails = "[${fallbackEx::class.simpleName}] ${fallbackEx.message?.take(LOG_ERROR_PREVIEW_LONG_CHARS)}",
             level = LogLevel.ERROR,
             modelName = model.name,
             category = EventCategory.MODEL,
@@ -427,7 +439,8 @@ object LiteRtEngineFactory {
         }
       } else {
         RequestLogStore.addEvent(
-          "${preferredBackend::class.simpleName} init failed: [${e::class.simpleName}] ${e.message?.take(LOG_ERROR_PREVIEW_LONG_CHARS)}",
+          "${preferredBackend::class.simpleName} init failed",
+          unsafeDetails = "[${e::class.simpleName}] ${e.message?.take(LOG_ERROR_PREVIEW_LONG_CHARS)}",
           level = LogLevel.ERROR,
           modelName = model.name,
           category = EventCategory.MODEL,
@@ -439,6 +452,9 @@ object LiteRtEngineFactory {
     }
     onDone("")
   }
+
+  /** The user sees the error of the runtime. */
+  private fun Exception.withoutWrapper(): Throwable = if (this is EngineCreationException) cause ?: this else this
 
   /**
    * Builds an [Engine] from [engineConfig], initializes it, and creates the initial
@@ -463,10 +479,22 @@ object LiteRtEngineFactory {
     initialMessages: List<Message>,
   ): LlmModelInstance = withNativeFlagScope(engineConfig.backend) {
     var engine: Engine? = null
+    // Before the native calls, because they can end the app without an error.
+    val setup = "${describe(engineConfig)}, MTP=$speculativeDecodingEnabled"
+    val incidentKind = "load-${engineConfig.backend::class.simpleName}"
+    Log.noteWithState(TAG, "$CREATING_ENGINE$setup")
+    val startMs = SystemClock.elapsedRealtime()
     try {
-      val initializedEngine = Engine(engineConfig)
-      engine = initializedEngine
-      initializedEngine.initialize()
+      val initializedEngine = try {
+        Engine(engineConfig).also {
+          engine = it
+          it.initialize()
+        }
+      } catch (e: Exception) {
+        throw EngineCreationException(e)
+      }
+      // From here on, the runtime has the system prompt. The filter of the system log needs this message.
+      Log.i(TAG, "Creating the conversation")
       ExperimentalFlags.enableConversationConstrainedDecoding =
         enableConversationConstrainedDecoding
       // NPU backends reject custom sampler configs, so only non-NPU gets one.
@@ -493,14 +521,25 @@ object LiteRtEngineFactory {
       )
       val (conversation, chatTemplate) =
         ChatTemplateCompatibility.createConversation(File(engineConfig.modelPath), create = ::newConversation)
+      Log.noteWithState(TAG, "Engine ready after ${SystemClock.elapsedRealtime() - startMs} ms")
       LlmModelInstance(initializedEngine, conversation, chatTemplate, speculativeDecodingEnabled)
     } catch (failure: Throwable) {
+      // This also ends the time without a prompt when the creation failed. The filter of the system log needs this message.
+      Log.i(TAG, "The engine is not ready")
       try { engine?.close() } catch (closeEx: Exception) {
         Log.w(TAG, "Engine.close() failed during init cleanup", closeEx)
       }
       System.gc()
+      // By backend, because a phone without a usable GPU fails here before each load on the CPU.
+      recordIncident(incidentKind, "Could not create the engine: $setup", failure)
       throw failure
     }
+  }
+
+  private fun describe(config: EngineConfig): String {
+    val file = File(config.modelPath)
+    return "${file.name} (${file.length()} bytes), backend=${config.backend::class.simpleName}, vision=${config.visionBackend?.let { it::class.simpleName }}, " +
+      "audio=${config.audioBackend?.let { it::class.simpleName }}, contextTokens=${config.maxNumTokens}"
   }
 
   @OptIn(ExperimentalApi::class)

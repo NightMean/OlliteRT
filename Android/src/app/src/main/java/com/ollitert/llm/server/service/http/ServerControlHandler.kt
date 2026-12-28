@@ -87,6 +87,7 @@ class ServerControlHandler(
    * Handles POST /v1/server/stop — triggers graceful shutdown via the service Stop action.
    */
   fun handleServerStop(): HttpResponse {
+    Log.note(TAG, "Stop requested through the API")
     val stopIntent = Intent(serviceContext, ServerService::class.java).apply {
       action = ServerService.ACTION_STOP
     }

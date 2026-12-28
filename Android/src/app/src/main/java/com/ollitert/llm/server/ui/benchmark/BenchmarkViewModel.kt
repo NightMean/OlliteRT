@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.ui.benchmark
 
 import android.content.Context
+import com.ollitert.llm.server.diagnostics.EngineCreationException
 import com.ollitert.llm.server.diagnostics.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -225,6 +226,7 @@ constructor(
         val modelPath = model.getPath(context = appContext)
         CpuWeightCache.storageError(appContext, backend, File(modelPath), File(cacheDirPath), hasMediaParts = false)
           ?.let { throw IOException(it) }
+        Log.noteWithState(TAG, "Benchmark of ${model.name} on $accelerator, $runCount runs, $prefillTokens + $decodeTokens tokens")
         for (i in 0 until runCount) {
           ensureActive()
           Log.d(TAG, "Start running #$i...")
@@ -305,7 +307,8 @@ constructor(
       } catch (e: Exception) {
         // A stopped library download exits the blocking code with an IOException.
         ensureActive()
-        Log.e(TAG, "Benchmark failed: ${e.message}", e)
+        // A benchmark has no prompt of the user.
+        Log.e(TAG, "Benchmark failed", EngineCreationException(e))
         val rawMsg = cleanUpLiteRtErrorMessage(e.message ?: appContext.getString(R.string.error_unknown))
         val userMsg = when {
           rawMsg.contains("Failed to create engine", ignoreCase = true) ->

@@ -40,6 +40,12 @@ object Log {
     return android.util.Log.i(tag, message)
   }
 
+  /** A [note] with the memory, storage, and heat at this moment. */
+  fun noteWithState(tag: String, message: String): Int {
+    diagnosticLog?.write('I', tag, message, error = null, isImportant = true, hasState = true)
+    return android.util.Log.i(tag, message)
+  }
+
   fun w(tag: String, message: String, error: Throwable? = null): Int {
     diagnosticLog?.write('W', tag, message, error, isImportant = true)
     return if (error == null) android.util.Log.w(tag, message) else android.util.Log.w(tag, message, error)

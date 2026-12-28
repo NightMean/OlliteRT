@@ -22,8 +22,14 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.SystemClock
+import com.ollitert.llm.server.data.model.EventCategory
+import com.ollitert.llm.server.data.model.LogLevel
+import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.diagnostics.Log
+import com.ollitert.llm.server.diagnostics.describeError
+import com.ollitert.llm.server.diagnostics.stackTraceOf
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -221,16 +227,14 @@ internal suspend fun extractZipArchive(
 
 private sealed interface DownloadOutcome {
   data object Completed : DownloadOutcome
-  data class Failed(val output: Data = Data.EMPTY) : DownloadOutcome
+  data class Failed(val output: Data = Data.EMPTY, val cause: Exception? = null) : DownloadOutcome
 }
 
 private class DownloadFile(val url: String, val fileName: String, val expectedBytes: Long)
 
-private fun logDownloadFailure(operation: String, error: Exception) {
-  // Network exception messages and their causes can contain full signed URLs.
-  val appFrame = error.stackTrace.firstOrNull { it.className.startsWith("com.ollitert.llm.server.") }
-  Log.e(TAG, "$operation (${error.javaClass.simpleName})${appFrame?.let { " at $it" }.orEmpty()}")
-}
+/** Without the error itself, because the system log would show its text with the secrets of signed links. */
+private fun logDownloadFailure(operation: String, error: Exception) =
+  Log.e(TAG, "$operation: ${describeError(error)}\n${stackTraceOf(error)}")
 
 private class InvalidArtifactException(val problem: ArtifactProblem) : IOException("Invalid downloaded artifact: $problem")
 
@@ -280,20 +284,42 @@ class DownloadWorker @AssistedInject internal constructor(
 
   override suspend fun doWork(): Result {
     val modelName = inputData.getString(KEY_MODEL_NAME) ?: "Model"
+    Log.noteWithState(TAG, "Download started: $modelName, ${inputData.getLong(KEY_MODEL_TOTAL_BYTES, 0L)} bytes, attempt ${runAttemptCount + 1}")
     val outcome = try {
       ModelDownloadLocks.withModel(modelName) { download(modelName) }
     } catch (e: CancellationException) {
+      val reason = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ", WorkManager stop reason $stopReason" else ""
+      Log.note(TAG, "Download stopped: $modelName$reason")
       throw e
     } catch (e: Exception) {
       logDownloadFailure("Model download did not complete", e)
-      DownloadOutcome.Failed(workDataOf(KEY_MODEL_DOWNLOAD_ERROR_MESSAGE to applicationContext.getString(R.string.error_unknown)))
+      DownloadOutcome.Failed(workDataOf(KEY_MODEL_DOWNLOAD_ERROR_MESSAGE to applicationContext.getString(R.string.error_unknown)), e)
     }
     currentCoroutineContext().ensureActive()
+    when (outcome) {
+      DownloadOutcome.Completed -> Log.note(TAG, "Download finished: $modelName")
+      is DownloadOutcome.Failed -> reportFailure(modelName, outcome)
+    }
     if (!isStopped) completionNotifier.post(modelName, succeeded = outcome == DownloadOutcome.Completed)
     return when (outcome) {
       DownloadOutcome.Completed -> Result.success()
       is DownloadOutcome.Failed -> Result.failure(outcome.output)
     }
+  }
+
+  private fun reportFailure(modelName: String, failure: DownloadOutcome.Failed) {
+    val message = failure.output.getString(KEY_MODEL_DOWNLOAD_ERROR_MESSAGE) ?: failure.output.getString("error") ?: applicationContext.getString(R.string.error_unknown)
+    RequestLogStore.addEvent(
+      "Download failed: $modelName: $message",
+      level = LogLevel.ERROR,
+      modelName = modelName,
+      category = EventCategory.MODEL,
+      body = listOfNotNull(
+        failure.cause?.let { "cause: ${describeError(it)}" },
+        "size: ${inputData.getLong(KEY_MODEL_TOTAL_BYTES, 0L)} bytes",
+        "free storage: ${externalFilesDir?.usableSpace} bytes",
+      ).joinToString("\n"),
+    )
   }
 
   private suspend fun download(modelName: String): DownloadOutcome {
@@ -573,7 +599,8 @@ class DownloadWorker @AssistedInject internal constructor(
             Data.Builder().putString(
               KEY_MODEL_DOWNLOAD_ERROR_MESSAGE,
               applicationContext.getString(R.string.download_error_zip_corrupted)
-            ).build()
+            ).build(),
+            e,
           )
         } catch (e: IOException) {
           logDownloadFailure("Download I/O failed", e)
@@ -612,7 +639,8 @@ class DownloadWorker @AssistedInject internal constructor(
           val deniedSite = if (!isDiskFull) (e as? ModelScopeDownloadAccessException)?.site?.name else null
           DownloadOutcome.Failed(
             Data.Builder().putString(KEY_MODEL_DOWNLOAD_ERROR_MESSAGE, errorMessage)
-              .putString(KEY_MODELSCOPE_ACCESS_DENIED_SITE, deniedSite).build()
+              .putString(KEY_MODELSCOPE_ACCESS_DENIED_SITE, deniedSite).build(),
+            e,
           )
         } catch (e: Exception) {
           logDownloadFailure("Unexpected error during download", e)
@@ -623,7 +651,8 @@ class DownloadWorker @AssistedInject internal constructor(
             Data.Builder().putString(
               KEY_MODEL_DOWNLOAD_ERROR_MESSAGE,
               applicationContext.getString(if (isDiskFull) R.string.download_error_disk_full else R.string.download_error_network)
-            ).build()
+            ).build(),
+            e,
           )
         }
       }

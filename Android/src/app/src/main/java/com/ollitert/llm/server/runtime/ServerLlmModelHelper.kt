@@ -20,6 +20,7 @@ package com.ollitert.llm.server.runtime
 import android.content.Context
 import com.ollitert.llm.server.common.AppStateException
 import com.ollitert.llm.server.diagnostics.Log
+import com.ollitert.llm.server.diagnostics.recordInferenceFailure
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.Engine
@@ -335,6 +336,7 @@ object ServerLlmModelHelper {
             } else {
               Log.e(TAG, "Incremental inference onError for '${model.name}'", throwable)
               onError("Error: ${throwable.message}")
+              recordInferenceFailure("inference", "Inference with '${model.name}' failed", throwable)
             }
           }
         },
@@ -374,6 +376,7 @@ object ServerLlmModelHelper {
           } else {
             Log.e(TAG, "Inference onError for '${model.name}'", throwable)
             onError("Error: ${throwable.message}")
+            recordInferenceFailure("inference", "Inference with '${model.name}' failed", throwable)
           }
         }
       },

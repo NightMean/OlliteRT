@@ -39,6 +39,7 @@ import com.ollitert.llm.server.worker.UpdateCheckWorker
 import com.ollitert.llm.server.diagnostics.DiagnosticLog
 import com.ollitert.llm.server.diagnostics.noteAppStart
 import com.ollitert.llm.server.diagnostics.recordExits
+import com.ollitert.llm.server.diagnostics.recordStateRegularly
 import com.ollitert.llm.server.diagnostics.startDiagnosticLog
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -177,6 +178,7 @@ class OlliteRTApplication : Application(), Configuration.Provider, SingletonImag
 
     // After the log persistence, so that the event about a crash is also stored.
     diagnosticLog?.let { diagnosticsScope.recordExits(this, it) }
+    diagnosticsScope.recordStateRegularly()
 
     // Clean up stale .tmp files from interrupted model imports to reclaim storage.
     // Runs early in startup so disk space is freed before the server or UI tries to load models.

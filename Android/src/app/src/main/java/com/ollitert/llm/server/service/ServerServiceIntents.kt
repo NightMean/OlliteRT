@@ -45,6 +45,7 @@ fun ServerService.Companion.start(context: Context, port: Int = DEFAULT_PORT, mo
     }
 
 fun ServerService.Companion.stop(context: Context) {
+      Log.note(TAG, "Stop requested in the app")
       try {
         context.stopService(Intent(context, ServerService::class.java))
       } catch (e: Exception) {

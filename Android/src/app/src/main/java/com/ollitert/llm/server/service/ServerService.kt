@@ -224,6 +224,7 @@ class ServerService : Service() {
 
     // Handle stop action from notification
     if (intent?.action == ACTION_STOP) {
+      Log.note(TAG, "Stop requested from the notification or the API")
       stopSelf()
       return START_NOT_STICKY
     }
@@ -252,7 +253,7 @@ class ServerService : Service() {
     // ForegroundServiceStartNotAllowedException when the app is in the background.
     // Just stop immediately to avoid a crash loop.
     if (intent == null || (intent.action == null && intent.getStringExtra(EXTRA_MODEL_NAME) == null)) {
-      Log.i(TAG, "No intent or model specified — stopping to avoid crash loop")
+      Log.note(TAG, "Android restarted the service without a model. The server stays off, to avoid a crash loop")
       stopSelf()
       return START_NOT_STICKY
     }
@@ -544,6 +545,7 @@ class ServerService : Service() {
   }
 
   private fun stopAfterFailure() {
+    Log.note(TAG, "Stopping the server after a failure")
     preserveStartupError = true
     stopSelf()
   }
@@ -679,10 +681,12 @@ class ServerService : Service() {
 
   override fun onTaskRemoved(rootIntent: Intent?) {
     super.onTaskRemoved(rootIntent)
+    Log.note(TAG, "The user removed the app from the recent apps, stopping the server")
     stopSelf()
   }
 
   override fun onDestroy() {
+    Log.noteWithState(TAG, "Service ends with status ${ServerMetrics.status.value}")
     activeInstance = null
     // First, so that the load thread and running requests cannot start the server again or
     // show its notification after the stop.

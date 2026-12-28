@@ -33,6 +33,9 @@ import java.util.concurrent.atomic.AtomicInteger
 internal const val DIAGNOSTIC_LOG_TAG = "OlliteRT.DiagnosticLog"
 private const val MAX_QUEUED_LINES = 500
 private const val MAX_MESSAGE_CHARS = 2_000
+
+/** More than a message can have in the file, because the removal of private data can make it shorter. */
+private const val MAX_QUEUED_MESSAGE_CHARS = 4 * MAX_MESSAGE_CHARS
 private const val IDLE_THREAD_SECONDS = 30L
 private const val MAX_TRACKED_MESSAGES = 200
 private const val COMPARED_CHARS = 80
@@ -121,17 +124,24 @@ internal class DiagnosticLog(
     error: Throwable?,
     isImportant: Boolean,
     time: Long = System.currentTimeMillis(),
+    hasState: Boolean = level == 'E',
   ) {
-    // A client that repeats a failing request all day must not push out the rest.
-    val file = if (isImportant && !isRepeatedOften("$level$tag$message", time)) important else details
-    // Here and not in the writer thread, because the memory can be free again a moment later.
-    val state = if (level == 'E' && file === important) stateOrNull() else null
     try {
+      // A message can contain a value of a client with many MB, and many messages can wait.
+      val text = message.take(MAX_QUEUED_MESSAGE_CHARS)
+      // A client that repeats a failing request all day must not push out the rest.
+      val file = if (isImportant && !isRepeatedOften("$level$tag$text", time)) important else details
+      val needsState = hasState && file === important
+      // An error needs the memory of this moment. A note must not hold up its caller, often the main thread.
+      val stateOfError = if (needsState && level == 'E') stateOrNull() else null
       writer.execute {
-        append(file, time, level, tag, message, error)
+        append(file, time, level, tag, text, error)
+        val state = stateOfError ?: if (needsState) stateOrNull() else null
         if (state != null) append(file, time, level, tag, "State: $state", null)
       }
-    } catch (_: RejectedExecutionException) {
+    } catch (_: Throwable) {
+      // The queue is full, or there is no memory, also not for the writer thread, which ends when it
+      // has no work. The caller often handles a failure and must still clean up.
       lostMessages.incrementAndGet()
     }
   }
