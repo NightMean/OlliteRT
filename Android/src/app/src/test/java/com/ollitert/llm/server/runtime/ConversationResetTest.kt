@@ -62,7 +62,7 @@ class ConversationResetTest {
     every { context.getString(R.string.error_conversation_tokenizer_unsupported) } returns tokenizerDetail
     val recoveredConversation = mockk<Conversation>(relaxed = true)
     val nextConversation = mockk<Conversation>(relaxed = true)
-    every { LiteRtEngineFactory.createConversation(engine, "adapted", model, any(), any(), any(), any(), any()) } throws LiteRtLmJniException(
+    every { LiteRtEngineFactory.createConversation(engine, "adapted", model, any(), any(), any(), any(), any(), any()) } throws LiteRtLmJniException(
       "Failed to create conversation: INVALID_ARGUMENT: " +
         "Constrained decoding is only supported for SentencePiece tokenizer.",
     ) andThen nextConversation
@@ -87,7 +87,7 @@ class ConversationResetTest {
     every { context.getString(R.string.error_conversation_litert_status, any<String>()) } answers {
       "LiteRT status: ${secondArg<Array<out Any>>().single()}"
     }
-    every { LiteRtEngineFactory.createConversation(engine, "adapted", model, any(), any(), any(), any(), any()) } throws LiteRtLmJniException(
+    every { LiteRtEngineFactory.createConversation(engine, "adapted", model, any(), any(), any(), any(), any(), any()) } throws LiteRtLmJniException(
       "Failed to create conversation config: INVALID_ARGUMENT: $privateInput",
     )
     every { LiteRtEngineFactory.createIdleConversation(engine) } throws

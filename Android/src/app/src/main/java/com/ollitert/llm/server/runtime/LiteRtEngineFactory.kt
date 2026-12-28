@@ -473,10 +473,6 @@ object LiteRtEngineFactory {
       val useSampler = engineConfig.backend !is Backend.NPU
       fun newConversation(chatTemplate: String?) = initializedEngine.createConversation(
         ConversationConfig(
-          // Flag only gates whether per-message ResponseFormat is permitted —
-          // it has no effect unless a request actually passes one. Always-on
-          // so json_schema requests can use native constrained decoding.
-          enableResponseFormat = true,
           samplerConfig =
             if (useSampler) {
               SamplerConfig(
@@ -517,6 +513,7 @@ object LiteRtEngineFactory {
     tools: List<ToolProvider>,
     initialMessages: List<Message>,
     enableConversationConstrainedDecoding: Boolean,
+    enableResponseFormat: Boolean,
   ): Conversation {
     val config = requestConfig ?: model.configValues
     val topK = config.configTopK() ?: DEFAULT_TOPK
@@ -531,10 +528,9 @@ object LiteRtEngineFactory {
       val isNpuBackend = accelerator == Accelerator.NPU.label || accelerator == Accelerator.TPU.label
       engine.createConversation(
         ConversationConfig(
-          // Flag only gates whether per-message ResponseFormat is permitted —
-          // it has no effect unless a request actually passes one. Always-on
-          // so json_schema requests can use native constrained decoding.
-          enableResponseFormat = true,
+          // Makes the runtime build a grammar engine over the whole vocabulary, which takes about
+          // a second for each conversation. Only a request with a JSON schema needs it.
+          enableResponseFormat = enableResponseFormat,
           samplerConfig =
             if (!isNpuBackend) {
               SamplerConfig(

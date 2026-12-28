@@ -43,6 +43,7 @@ class ConversationDispatchSessionTest {
     enableThinkingOverride: Boolean? = null,
     thinkingBudgetTokens: Int? = null,
     schemaInjectionProviders: List<ToolProvider> = emptyList(),
+    responseFormatSchema: String? = null,
   ): ConversationDispatchSession = ConversationDispatchSession(
     context = context,
     debugLogTag = "TestTag",
@@ -64,6 +65,7 @@ class ConversationDispatchSessionTest {
     schemaInjectionMessages = emptyList(),
     reinitIfNeeded = { null },
     logId = null,
+    responseFormatSchema = responseFormatSchema,
     thinkingBudgetTokens = thinkingBudgetTokens,
   )
 
@@ -103,6 +105,31 @@ class ConversationDispatchSessionTest {
       session.runInference("input", onPartial = { _, _, _ -> }, onError = {})
 
       assertEquals(listOf(rome, madrid), session.capturedNativeToolCalls.get())
+    } finally {
+      unmockkObject(ServerLlmModelHelper)
+    }
+  }
+
+  /** The runtime rejects a schema without the flag, and the flag costs about a second for each request. */
+  @Test
+  fun onlyJsonSchemaRequestsEnableTheResponseFormat() {
+    mockkObject(ServerLlmModelHelper)
+    try {
+      val enabled = mutableListOf<Boolean>()
+      every {
+        ServerLlmModelHelper.resetConversation(
+          context = any(), model = any(), supportImage = any(), supportAudio = any(), systemInstruction = any(),
+          tools = any(), initialMessages = any(), enableConversationConstrainedDecoding = any(),
+          enableResponseFormat = capture(enabled), conversationCacheGeneration = any(), requestConfig = any(),
+        )
+      } answers {}
+
+      for (schema in listOf("{}", null)) {
+        sessionFor(Model(name = "model"), responseFormatSchema = schema)
+          .resetConversation(cancelledWhileQueued = false, onInferenceStarted = {})
+      }
+
+      assertEquals(listOf(true, false), enabled)
     } finally {
       unmockkObject(ServerLlmModelHelper)
     }

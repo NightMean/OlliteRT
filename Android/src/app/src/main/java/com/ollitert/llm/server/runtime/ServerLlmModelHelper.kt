@@ -128,6 +128,8 @@ object ServerLlmModelHelper {
     tools: List<ToolProvider> = listOf(),
     initialMessages: List<Message> = listOf(),
     enableConversationConstrainedDecoding: Boolean = false,
+    /** Needed to pass a JSON schema to [runInference]. Slow, see [LiteRtEngineFactory.createConversation]. */
+    enableResponseFormat: Boolean = false,
     conversationCacheGeneration: Long? = null,
     /** Sampler settings of one request. Null uses the saved settings of [model]. */
     requestConfig: Map<String, Any>?,
@@ -147,6 +149,7 @@ object ServerLlmModelHelper {
         tools = tools,
         initialMessages = initialMessages,
         enableConversationConstrainedDecoding = enableConversationConstrainedDecoding,
+        enableResponseFormat = enableResponseFormat,
       )
     } catch (failure: Exception) {
       val detail = conversationFailureDetail(context, failure)
@@ -284,8 +287,7 @@ object ServerLlmModelHelper {
     incrementalUserText: String? = null,
     conversationCacheGeneration: Long? = null,
     // When non-null, the response is natively constrained to this JSON schema
-    // (LiteRT-LM ResponseFormat) — requires enableResponseFormat=true on the
-    // conversation config, which createConversation always sets.
+    // (LiteRT-LM ResponseFormat) — requires enableResponseFormat=true in resetConversation.
     responseFormatSchema: String? = null,
     // When non-null, natively controls the thinking channel for this turn
     // (enable flag + reasoning token budget).

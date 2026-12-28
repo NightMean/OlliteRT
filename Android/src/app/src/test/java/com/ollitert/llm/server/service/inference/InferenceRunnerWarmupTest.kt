@@ -52,7 +52,7 @@ class InferenceRunnerWarmupTest {
       every { ServerPrefs.getTimeoutWarmup(any()) } returns 5L
       every { ServerPrefs.isEagerVisionInit(any()) } returns false
       every {
-        ServerLlmModelHelper.resetConversation(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        ServerLlmModelHelper.resetConversation(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
       } just Runs
       every {
         ServerLlmModelHelper.runInference(

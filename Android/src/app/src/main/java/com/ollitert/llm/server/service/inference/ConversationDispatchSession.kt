@@ -138,6 +138,7 @@ internal class ConversationDispatchSession(
         tools = schemaInjectionProviders,
         initialMessages = schemaInjectionMessages,
         enableConversationConstrainedDecoding = schemaInjectionProviders.isNotEmpty(),
+        enableResponseFormat = responseFormatSchema != null,
         conversationCacheGeneration = preparedCacheGeneration,
         requestConfig = configSnapshot,
       )
