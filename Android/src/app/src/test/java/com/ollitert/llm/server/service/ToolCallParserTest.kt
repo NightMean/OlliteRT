@@ -201,6 +201,7 @@ Let me know if you need more."""
       """{"name": "get_weather", "parameters": {"type": "object"}}""",
       """{"name": "get_weather", "parameters": {"location": {"type": "STRING"}}}""",
       """{"name": "get_weather", "parameters": {"properties": {"location": {"type": "string"}}}}""",
+      """{"name": "get_weather", "parameters": {"properties": {"location": {"enum": ["Boston", "NYC"]}}}}""",
       """{"type": "function", "function": $described}""",
       """[$described, {"name": "search_docs", "description": "Search docs"}]""",
       """{"name": "get_weather", "location": "Boston"}""",

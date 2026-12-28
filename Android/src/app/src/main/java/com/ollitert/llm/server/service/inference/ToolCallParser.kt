@@ -337,9 +337,9 @@ object ToolCallParser {
     return !isSchema
   }
 
-  /** True for `{"city": {"type": "string"}}`. A tool can also have an argument with the name "properties". */
+  /** True for `{"city": {"type": "string"}}` and `{"city": {"enum": ["Rome"]}}`. A tool can also have an argument with the name "properties". */
   private fun JsonObject.isPropertyDefinitions(): Boolean =
-    isNotEmpty() && values.all { (it as? JsonObject)?.schemaType() in schemaTypes }
+    isNotEmpty() && values.all { it is JsonObject && (it.schemaType() in schemaTypes || it["enum"] is JsonArray) }
 
   /** Gemma writes the types in upper case. */
   private fun JsonObject.schemaType(): String? = (this["type"] as? JsonPrimitive)?.contentOrNull?.lowercase()
