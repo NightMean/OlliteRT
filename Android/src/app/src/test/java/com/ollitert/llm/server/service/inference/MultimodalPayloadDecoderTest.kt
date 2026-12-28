@@ -31,6 +31,7 @@ import io.mockk.unmockkAll
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -102,6 +103,23 @@ class MultimodalPayloadDecoderTest {
     assertTrue(audio.isEmpty())
     assertArrayEquals(oldBytes, images[0])
     assertArrayEquals(newBytes, images[1])
+  }
+
+  @Test
+  fun aNewImageLinkIsRefusedWhenTheClientStartsTheAnswer() {
+    val decoder = MultimodalPayloadDecoder(context = context, activeModelName = { "vision-model" })
+    val question = imageMessage("https://example.com/new.png")
+    val start = ChatMessage("assistant", ChatContent("I see"))
+
+    val prepared = decoder.prepareUnusableOldMedia(
+      listOf(imageMessage("https://example.com/old.png"), start, question, start), hasImages = true, hasAudio = false,
+    )
+
+    assertTrue(prepared.messages[0].content.parts.none { it.type == "image_url" })
+    assertEquals(question, prepared.messages[2])
+    assertThrows(InvalidMediaException::class.java) {
+      decoder.decodeMediaPayloads(prepared.messages, includeImages = true, includeAudio = false, prepared = prepared)
+    }
   }
 
   @Test

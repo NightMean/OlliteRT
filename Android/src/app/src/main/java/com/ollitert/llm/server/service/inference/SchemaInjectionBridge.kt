@@ -124,11 +124,14 @@ object SchemaInjectionBridge {
   private fun openToolResults(msgs: List<ChatMessage>): List<ChatMessage> =
     (if (msgs.last().role == "tool") msgs else msgs.dropLast(1)).takeLastWhile { it.role == "tool" }
 
-  /** Messages belonging to the final turn (sent via [buildLastUserInput]), not [buildInitialMessages]. */
+  /** The messages whose images and audio go with [buildLastUserInput]. The history has only text. */
   internal fun lastTurnMessages(msgs: List<ChatMessage>): List<ChatMessage> {
-    if (msgs.isEmpty()) return emptyList()
-    val newUserText = if (msgs.last().role == "tool") 0 else 1
-    return msgs.takeLast(openToolResults(msgs).size + newUserText)
+    // Some clients end with the start of the answer. The question before it is still the current turn.
+    val question = msgs.dropLastWhile { it.role == "assistant" }
+    if (question.isEmpty()) return msgs
+    val newUserText = if (question.last().role == "tool") 0 else 1
+    val answerStart = msgs.size - question.size
+    return msgs.takeLast(openToolResults(question).size + newUserText + answerStart)
   }
 
   /** Replaces media parts in earlier turns with text placeholders so they are not detached onto the last turn. */

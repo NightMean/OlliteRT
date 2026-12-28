@@ -160,6 +160,8 @@ class SchemaInjectionBridgeTest {
     assertEquals(2, initial.size)
     assertEquals("[image] [audio] Earlier photo", initial[0].toString())
     assertEquals(listOf(msgs.last()), SchemaInjectionBridge.lastTurnMessages(msgs))
+    // Some clients end with the start of the answer. The media of the question must still be sent.
+    assertEquals(msgs.take(2), SchemaInjectionBridge.lastTurnMessages(msgs.take(2)))
   }
 
   @Test

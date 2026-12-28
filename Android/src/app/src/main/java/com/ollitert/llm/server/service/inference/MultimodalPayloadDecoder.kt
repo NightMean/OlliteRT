@@ -204,7 +204,8 @@ internal class MultimodalPayloadDecoder(
     hasImages: Boolean,
     hasAudio: Boolean,
   ): PreparedMultimodalMessages {
-    val lastAnswer = messages.indexOfLast { it.role == "assistant" }
+    // Some clients end with the start of the answer. The question before it is still the current turn.
+    val lastAnswer = messages.dropLastWhile { it.role == "assistant" }.indexOfLast { it.role == "assistant" }
     val decodedImages = mutableMapOf<String, ByteArray>()
     val decodedAudio = mutableMapOf<String, ByteArray>()
     var cachedBytes = 0L
