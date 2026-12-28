@@ -18,6 +18,7 @@ package com.ollitert.llm.server.data.db
 
 import android.content.Context
 import com.ollitert.llm.server.diagnostics.Log
+import com.ollitert.llm.server.diagnostics.forgetEarlierExits
 import com.ollitert.llm.server.data.prefs.DEFAULT_IN_MEMORY_LOG_CAP
 import com.ollitert.llm.server.data.prefs.HARD_MAX_PERSISTED_LOG_ENTRIES
 import com.ollitert.llm.server.data.prefs.HARD_MAX_RETAINED_LOG_BODY_CHARS
@@ -118,6 +119,7 @@ class RequestLogPersistence @Inject constructor(
     databaseWriter.enqueue("clear persisted entries") {
       deleteAll()
     }
+    scope.launch { forgetEarlierExits(context) }
   }
 
   // --- Public operations for Settings UI ---

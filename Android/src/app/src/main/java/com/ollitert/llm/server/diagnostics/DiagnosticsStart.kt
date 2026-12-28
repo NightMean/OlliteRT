@@ -22,7 +22,13 @@ import android.os.Process
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.common.BuildInfo
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
+/** Every start of the app begins with this text in the log. */
+internal const val APP_START_MARK = "=== App start"
+
+internal const val CRASH_TAG = "OlliteRT.Crash"
 private const val CRASH_FLUSH_TIMEOUT_MS = 500L
 
 internal fun diagnosticsDirectory(context: Context) = File(context.noBackupFilesDir, "diagnostics")
@@ -38,15 +44,25 @@ internal fun startDiagnosticLog(context: Context): DiagnosticLog {
 /** The first line of each app start. */
 internal fun noteAppStart() = Log.note(
   "OlliteRT.App",
-  "=== App start: process ${Process.myPid()}, ${BuildConfig.VERSION_NAME} (${BuildInfo.gitHash}, ${BuildConfig.BUILD_TYPE}), " +
+  "$APP_START_MARK: process ${Process.myPid()}, ${BuildConfig.VERSION_NAME} (${BuildInfo.gitHash}, ${BuildConfig.BUILD_TYPE}), " +
     "${Build.MANUFACTURER} ${Build.MODEL}, API ${Build.VERSION.SDK_INT} ===",
 )
+
+/** Reports why the previous process ended, and stores what this one does for the next report. */
+internal fun CoroutineScope.recordExits(context: Context, log: DiagnosticLog) = launch {
+  val recorder = ExitRecorder(context, log, IncidentFiles(diagnosticsDirectory(context)))
+  val previous = recorder.readPreviousState()
+  // Not a child of this job, so that a failed report does not end it.
+  this@recordExits.launch { recorder.storeServerState() }
+  recorder.showEarlierExits()
+  previous?.let { recorder.recordPreviousExit(it) }
+}
 
 private fun recordCrashes(log: DiagnosticLog) {
   val next = Thread.getDefaultUncaughtExceptionHandler()
   Thread.setDefaultUncaughtExceptionHandler { thread, error ->
     try {
-      log.writeNow('E', "OlliteRT.Crash", "The app crashed in thread '${thread.name}'", error)
+      log.writeNow('E', CRASH_TAG, "The app crashed in thread '${thread.name}'", error)
       log.flush(CRASH_FLUSH_TIMEOUT_MS)
     } catch (_: Throwable) {
       // For example no memory is left. The crash itself must still reach Android.

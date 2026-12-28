@@ -36,7 +36,9 @@ import com.ollitert.llm.server.data.storage.cleanupStaleImportTmpFiles
 import com.ollitert.llm.server.data.db.RequestLogPersistence
 import com.ollitert.llm.server.worker.AllowlistRefreshWorker
 import com.ollitert.llm.server.worker.UpdateCheckWorker
+import com.ollitert.llm.server.diagnostics.DiagnosticLog
 import com.ollitert.llm.server.diagnostics.noteAppStart
+import com.ollitert.llm.server.diagnostics.recordExits
 import com.ollitert.llm.server.diagnostics.startDiagnosticLog
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -45,6 +47,10 @@ import dagger.hilt.android.EarlyEntryPoints
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody.Companion.asResponseBody
@@ -137,12 +143,17 @@ class OlliteRTApplication : Application(), Configuration.Provider, SingletonImag
       .build()
   }
 
+  private val diagnosticsScope = CoroutineScope(
+    SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> Log.e(TAG, "Could not record the last exit", e) },
+  )
+
   override fun onCreate() {
     // The first message of the diagnostic log contains the commit hash.
     BuildInfo.load(assets)
     // First, so that it also records a crash in the rest of the start.
+    var diagnosticLog: DiagnosticLog? = null
     try {
-      startDiagnosticLog(this)
+      diagnosticLog = startDiagnosticLog(this)
       noteAppStart()
     } catch (e: Exception) {
       // Without the log on disk, only the system log can show this in a report.
@@ -163,6 +174,9 @@ class OlliteRTApplication : Application(), Configuration.Provider, SingletonImag
     } catch (e: Exception) {
       Log.e(TAG, "Failed to initialize log persistence — logs will be in-memory only", e)
     }
+
+    // After the log persistence, so that the event about a crash is also stored.
+    diagnosticLog?.let { diagnosticsScope.recordExits(this, it) }
 
     // Clean up stale .tmp files from interrupted model imports to reclaim storage.
     // Runs early in startup so disk space is freed before the server or UI tries to load models.
