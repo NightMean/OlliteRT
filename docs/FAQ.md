@@ -6,7 +6,8 @@
 - [Can I use GGUF models?](#can-i-use-gguf-models)
 - [How do I connect my client?](#how-do-i-connect-my-client)
 - [Is my data private / does it work offline?](#is-my-data-private--does-it-work-offline)
-- [What's the difference between GPU and CPU mode?](#whats-the-difference-between-gpu-and-cpu-mode)
+- [What's the difference between GPU, CPU, and NPU?](#whats-the-difference-between-gpu-cpu-and-npu)
+- [Why don't I see an NPU variant for my device?](#why-dont-i-see-an-npu-variant-for-my-device)
 - [Can I run multiple models at once?](#can-i-run-multiple-models-at-once)
 - [Can multiple clients connect simultaneously?](#can-multiple-clients-connect-simultaneously)
 - [Can I access it from outside my home network?](#can-i-access-it-from-outside-my-home-network)
@@ -74,9 +75,17 @@ Inference runs on your device. After you download or import a model, you can run
 
 ---
 
-### What's the difference between GPU and CPU mode?
+### What's the difference between GPU, CPU, and NPU?
 
 **GPU** (default) uses your phone's graphics processor for model processing — significantly faster. **CPU** uses the main processor and is noticeably slower. Stick with GPU unless you're experiencing issues, in which case try CPU as a fallback. See [Troubleshooting → Performance](TROUBLESHOOTING.md#performance) for speed tips.
+
+**NPU** (TPU on Pixel devices) is often faster than the GPU and uses less battery, but it needs a model variant that was made for your chip. Its answers can be less accurate. If quality matters more than speed, use the GPU / CPU variant.
+
+---
+
+### Why don't I see an NPU variant for my device?
+
+Only some chips are supported, and not every model has a variant for each of them. See [NPU Support](SDK_COMPATIBILITY.md#npu-support) for the supported chips. If your chip is in the list, search for more models with **+** on the Models screen. To see the files for other chips, tap **Show unsupported variants**.
 
 ---
 

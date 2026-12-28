@@ -103,6 +103,14 @@ See [Importing Your Own Models](MODELS.md#importing-your-own-models) for the ful
 - **Not enough storage** — imported models are copied to app storage, so you need at least double the model's file size in free space. The original file can be safely deleted after import
 - **Corrupted file** — if the model fails to load after import, the file may be corrupted or incomplete. Try re-downloading it from the source or re-importing it if it was manually imported.
 
+### NPU model doesn't start or gives wrong answers
+
+- **"The NPU libraries could not be downloaded"** — on Snapdragon devices, the first start of an NPU model needs an internet connection. Check the connection and start the model again
+- **"Start this model from the Models screen to accept Qualcomm's license"** — the server cannot ask you for the license when it starts a model by itself. Open the Models screen and start the model there once
+- **The model does not load** — OlliteRT does not switch to the GPU or CPU by itself. Use the GPU / CPU variant instead
+- **The answers are wrong or repeat themselves** — NPU variants can be less accurate. Use the GPU / CPU variant of the same model
+- **Temperature, Top-K, or Top-P cannot be changed** — LiteRT does not support them on the NPU yet. See [LiteRT-LM issue 5240](https://github.com/google-ai-edge/LiteRT-LM/issues/5240)
+
 ### Long conversations fail / context window exceeded
 
 When a conversation exceeds the model's context window, the request may fail with an error. By default, OlliteRT does not automatically handle this. Enable prompt compaction in Settings → Context Management to automatically truncate older messages when the context is full. See the [FAQ](FAQ.md#what-is-prompt-compaction) for details on the two available strategies.
