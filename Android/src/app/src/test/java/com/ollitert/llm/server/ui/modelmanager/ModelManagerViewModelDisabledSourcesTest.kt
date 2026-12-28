@@ -132,12 +132,21 @@ class ModelManagerViewModelDisabledSourcesTest {
     assertEquals(listOf(model.name), viewModel.uiState.value.models.map { it.name })
     assertEquals(catalogStatus, viewModel.uiState.value.modelDownloadStatus[model.name])
     assertEquals(recoveryMessage, viewModel.uiState.value.loadingModelAllowlistError)
+    // An import could otherwise replace a model without a question.
+    assertFalse(viewModel.uiState.value.modelNamesKnown)
 
     coEvery { protoRepository.readExistingImportedModels() } returns listOf(local)
     viewModel.loadModelAllowlist(isManualRetry = true)
     advanceUntilIdle()
     assertEquals(listOf(model.name, "Local"), viewModel.uiState.value.models.map { it.name })
     assertEquals("", viewModel.uiState.value.loadingModelAllowlistError)
+    assertTrue(viewModel.uiState.value.modelNamesKnown)
+
+    // A failed rename takes the model off the list, so its name is unknown again.
+    coEvery { protoRepository.readImportedModels() } throws IOException("Unavailable journal")
+    viewModel.renameImportedModel("Local.litertlm", "New.litertlm", "New") {}
+    advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.modelNamesKnown)
   }
 
   @Test

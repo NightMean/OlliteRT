@@ -137,6 +137,7 @@ fun ModelManagerDialogs(
   importedModelNames: Set<String>,
   allowlistModelNames: Set<String>,
   modelNamesKnown: Boolean,
+  importedModelsUnreadable: Boolean,
   snackbarHostState: SnackbarHostState,
   serverStatus: ServerStatus,
   activeModelName: String?,
@@ -305,6 +306,7 @@ fun ModelManagerDialogs(
         existingImportedModelNames = importedModelNames,
         allowlistModelNames = allowlistModelNames,
         modelNamesKnown = modelNamesKnown,
+        importedModelsUnreadable = importedModelsUnreadable,
       )
     }
   }

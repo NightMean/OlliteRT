@@ -100,8 +100,9 @@ fun ModelImportDialog(
   existingImportedModelNames: Set<String> = emptySet(),
   /** Names of allowlist models — used to prevent importing with conflicting names. */
   allowlistModelNames: Set<String> = emptySet(),
-  /** False while the names above still load. Without them an import could replace a model without a question. */
+  /** False while some of the names above are missing. An import could then replace a model without a question. */
   modelNamesKnown: Boolean = true,
+  importedModelsUnreadable: Boolean = false,
 ) {
   val context = LocalContext.current
   val info = remember(uri) { getFileSizeAndDisplayNameFromUri(context = context, uri = uri) }
@@ -122,6 +123,7 @@ fun ModelImportDialog(
     existingImportedModelNames = existingImportedModelNames,
     allowlistModelNames = allowlistModelNames,
     modelNamesKnown = modelNamesKnown,
+    importedModelsUnreadable = importedModelsUnreadable,
     target = target,
     checking = checking,
   )
@@ -137,6 +139,7 @@ internal fun ModelImportSettingsDialog(
   existingImportedModelNames: Set<String> = emptySet(),
   allowlistModelNames: Set<String> = emptySet(),
   modelNamesKnown: Boolean = true,
+  importedModelsUnreadable: Boolean = false,
   remote: Boolean = false,
   /** What the file itself says about its settings, or null while it is not known. */
   target: ModelFileTarget? = null,
@@ -253,6 +256,7 @@ internal fun ModelImportSettingsDialog(
           modifier = Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+          if (importedModelsUnreadable) WarningBanner(stringResource(R.string.imported_model_recovery_error))
           if (target is ModelFileTarget.Compiled && !target.runsOn(SOC)) {
             WarningBanner(
               message = stringResource(R.string.import_other_chip_body, stringResource(target.npuNameResId), target.displayName),

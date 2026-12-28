@@ -147,7 +147,13 @@ data class ModelManagerUiState(
   val requiredVersion: String? = null,
   val droppedByVersionFilter: Int = 0,
   val totalBeforeFilters: Int = 0,
-)
+  /** False until the imported models are read. A failed read or rename leaves some out of [models]. */
+  val importedModelsKnown: Boolean = false,
+) {
+  /** Without all names, an import could replace a model without a question. */
+  val modelNamesKnown: Boolean get() = importedModelsKnown && (models.isNotEmpty() || !loadingModelAllowlist)
+  val importedModelsUnreadable: Boolean get() = !importedModelsKnown && !loadingModelAllowlist
+}
 
 internal fun preserveActiveDownloadStatuses(
   loaded: Map<String, ModelDownloadStatus>,
@@ -620,6 +626,8 @@ internal constructor(
               modelDownloadStatus = current.modelDownloadStatus - model.name,
             )
           }
+          // The removal stopped a load that would have read the imported models.
+          if (!_uiState.value.importedModelsKnown) loadModelAllowlist()
         } else {
           // File removal can fail partway; reload the authoritative disk status.
           notifyStorageChanged()
@@ -1145,7 +1153,9 @@ internal constructor(
         } catch (e: Exception) {
           Log.e(TAG, "Imported model rename did not complete; checking recovery", e)
           // The file may already have moved, so do not leave the old card actionable.
-          _uiState.update { state -> state.copy(models = state.models.filterNot { it.name == oldId }) }
+          _uiState.update { state ->
+            state.copy(models = state.models.filterNot { it.name == oldId }, importedModelsKnown = false)
+          }
           try {
             val records = protoDataStoreRepository.readImportedModels()
             refreshFavoriteModels()
@@ -1404,6 +1414,7 @@ internal constructor(
         modelInitializationStatus = previous.modelInitializationStatus.filterKeys(cachedNames::contains) + freshlyLoaded.modelInitializationStatus,
         loadingModelAllowlist = false,
         loadingModelAllowlistError = freshlyLoaded.loadingModelAllowlistError,
+        importedModelsKnown = freshlyLoaded.importedModelsKnown,
       )
     } else freshlyLoaded
     val inspectedActiveNames = downloadWork?.let { work ->
@@ -1514,6 +1525,7 @@ internal constructor(
       modelDownloadStatus = modelDownloadStatus,
       modelInitializationStatus = modelInstances,
       loadingModelAllowlistError = importedModelsError,
+      importedModelsKnown = importedModelsError.isEmpty(),
     )
   }
 
