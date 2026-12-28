@@ -100,6 +100,8 @@ data class RequestLogEntry(
   val hasToolCalls: Boolean = false,
   /** Classified error type, set when inference fails. Null for successful requests. */
   val errorKind: ErrorKind? = null,
+  /** The error without text of the client or of a library, for the diagnostic log. Not in the database. */
+  val loggableError: String? = null,
   // ── Per-request performance metrics ──
   // Computed at inference completion and stored per-entry for the Logs info popup.
   /** Time to first token in ms (0 if unavailable, e.g. non-streaming without TTFB tracking). */

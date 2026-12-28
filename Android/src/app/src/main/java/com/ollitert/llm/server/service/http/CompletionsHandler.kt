@@ -48,7 +48,7 @@ internal class CompletionsHandler(
     val req = try {
       json.decodeFromString<CompletionRequest>(body)
     } catch (e: IllegalArgumentException) {
-      return httpBadRequest("Invalid JSON: ${e.message}")
+      return httpBadRequest("Invalid JSON: ${e.message}", e)
     }
     validateNParam(req.n)?.let { (param, msg) ->
       logEvent("request_rejected id=$requestId endpoint=/v1/completions param=$param value=${req.n}")

@@ -19,7 +19,7 @@ package com.ollitert.llm.server.worker
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.prefs.ServerPrefs

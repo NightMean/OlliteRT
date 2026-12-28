@@ -21,6 +21,7 @@ import com.ollitert.llm.server.service.inference.*
 
 import com.ollitert.llm.server.data.model.ErrorKind
 import com.ollitert.llm.server.service.inference.ModelLifecycle
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,6 +55,21 @@ class HttpResponseHelpersTest {
     assertTrue(resp.body.contains("\"message\""))
     assertTrue(resp.body.contains("\"type\":\"invalid_request_error\""))
     assertTrue(resp.body.contains("\"param\":null"))
+  }
+
+  @Test
+  fun theDiagnosticLogGetsAnErrorWithoutTheQuotedRequest() {
+    val error = AnthropicConversionError("invalid_request_error", "Invalid JSON: call private", NumberFormatException("call private"))
+    listOf(httpBadRequest("Invalid JSON: call private", error), toAnthropicError(Json, httpAnthropicError(400, error))).forEach {
+      assertTrue(it.body.contains("private"))
+      assertEquals("AnthropicConversionError: (text removed, 26 characters) ← NumberFormatException: (text removed, 12 characters)", it.loggableError)
+    }
+
+    val quoting = AnthropicConversionError("invalid_request_error", "my private") { "type '$it'" }
+    listOf(httpBadRequest("my private") { "type '$it'" }, toAnthropicError(Json, httpAnthropicError(400, quoting))).forEach {
+      assertTrue(it.body.contains("type 'my private'"))
+      assertTrue(it.loggableError!!.endsWith("type 'unknown (10 characters)'"))
+    }
   }
 
   // ── httpNotFound ────────────────────────────────────────────────────────

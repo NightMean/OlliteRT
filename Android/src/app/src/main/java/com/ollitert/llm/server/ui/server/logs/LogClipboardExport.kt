@@ -19,7 +19,7 @@ package com.ollitert.llm.server.ui.server.logs
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.ollitert.llm.server.BuildConfig

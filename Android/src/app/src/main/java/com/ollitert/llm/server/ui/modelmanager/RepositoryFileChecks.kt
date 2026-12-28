@@ -15,7 +15,7 @@
  */
 package com.ollitert.llm.server.ui.modelmanager
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
 import com.ollitert.llm.server.data.allowlist.runsOn
 import kotlinx.coroutines.CancellationException
@@ -46,8 +46,7 @@ internal suspend fun checkModelFiles(
           } catch (e: CancellationException) {
             throw e
           } catch (e: Exception) {
-            // Network errors can include signed storage links, so log only the error type.
-            Log.w(TAG, "Could not check $path: ${e.javaClass.simpleName}")
+            Log.w(TAG, "Could not check $path", e)
             ModelFileTarget.Unknown
           }
         }

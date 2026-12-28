@@ -47,7 +47,7 @@ class RequestLogEntityFieldSyncTest {
     val covered = entityColumns + extrasFields
 
     // A value of a clock that starts again with the phone.
-    val notStored = setOf("createdAtElapsedMs")
+    val notStored = setOf("createdAtElapsedMs", "loggableError")
 
     val missing = entryFields - covered - notStored
     if (missing.isNotEmpty()) {

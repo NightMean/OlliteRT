@@ -17,7 +17,7 @@ package com.ollitert.llm.server.service
 
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.prefs.ClientIpAccessPolicy
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.common.ServerMetrics

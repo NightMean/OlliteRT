@@ -18,7 +18,7 @@ package com.ollitert.llm.server.data.prefs
 import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.Model
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean

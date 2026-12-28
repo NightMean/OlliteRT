@@ -6,6 +6,10 @@
 # R8 still removes unused code (tree-shaking) and optimizes, just skips renaming.
 -dontobfuscate
 
+# The diagnostic log keeps the text of the errors of this app, but not of a library, which can quote a
+# prompt. It uses the class name, so R8 must not merge an error of a library into one of these classes.
+-keep,allowshrinking class com.ollitert.llm.server.** extends java.lang.Throwable
+
 # --- kotlinx.serialization ---
 # Keep serialization-related metadata and generated serializers
 -keepattributes *Annotation*, InnerClasses
@@ -66,4 +70,8 @@
 -assumenosideeffects class android.util.Log {
     public static int d(...);
     public static int v(...);
+}
+-assumenosideeffects class com.ollitert.llm.server.diagnostics.Log {
+    public int d(...);
+    public static int d$default(...);
 }

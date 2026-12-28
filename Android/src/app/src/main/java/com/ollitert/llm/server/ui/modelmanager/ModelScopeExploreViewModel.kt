@@ -17,7 +17,7 @@
 package com.ollitert.llm.server.ui.modelmanager
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ollitert.llm.server.data.allowlist.DiscoveredProvider

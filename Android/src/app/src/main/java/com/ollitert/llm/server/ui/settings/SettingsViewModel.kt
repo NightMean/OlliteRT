@@ -17,7 +17,7 @@
 package com.ollitert.llm.server.ui.settings
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf

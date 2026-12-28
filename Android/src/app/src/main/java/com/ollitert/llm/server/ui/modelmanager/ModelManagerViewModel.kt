@@ -20,7 +20,7 @@ package com.ollitert.llm.server.ui.modelmanager
 import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.Operation

@@ -67,7 +67,7 @@ object AnthropicConverter {
     try {
       json.decodeFromString(AnthropicMessagesRequest.serializer(), body)
     } catch (e: IllegalArgumentException) {
-      throw AnthropicConversionError("invalid_request_error", "Invalid JSON: ${e.message}")
+      throw AnthropicConversionError("invalid_request_error", "Invalid JSON: ${e.message}", e)
     }
 
   /**
@@ -342,7 +342,7 @@ object AnthropicConverter {
       json.parseToJsonElement(oaiResponseBody).jsonObject
     } catch (e: Exception) {
       // Caller already returned this string; treat parse failure as opaque api_error.
-      throw AnthropicConversionError("api_error", "Failed to re-shape upstream response: ${e.message}")
+      throw AnthropicConversionError("api_error", "Failed to re-shape upstream response: ${e.message}", e)
     }
     // Every field below is null-tolerant: kotlinx.serialization with encodeDefaults=true
     // emits "tool_calls":null, "usage":null, "logprobs":null, etc. on the wire, and

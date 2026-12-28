@@ -16,7 +16,7 @@
 
 package com.ollitert.llm.server.ui.modelmanager
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.allowlist.ModelUrlResult
 import com.ollitert.llm.server.data.allowlist.ProviderToken
 import com.ollitert.llm.server.data.allowlist.ProviderTokenVerifier

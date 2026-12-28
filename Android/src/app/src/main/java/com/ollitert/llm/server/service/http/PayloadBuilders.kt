@@ -24,7 +24,7 @@ import com.ollitert.llm.server.service.inference.*
 
 import android.content.Context
 import android.os.SystemClock
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.common.BuildInfo
 import com.ollitert.llm.server.data.model.Model

@@ -18,7 +18,8 @@ package com.ollitert.llm.server.service.inference
 
 import android.content.Context
 import android.util.Base64
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
+import com.ollitert.llm.server.diagnostics.QuotesClient
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
@@ -29,7 +30,14 @@ import com.ollitert.llm.server.service.http.ChatMessage
 import com.ollitert.llm.server.service.http.ContentPart
 
 /** An image or audio clip of the request cannot be used. The message is for the client. */
-internal class InvalidMediaException(message: String) : IllegalArgumentException(message)
+internal class InvalidMediaException(message: String, cause: Exception? = null) : IllegalArgumentException(message, cause)
+
+/** The client sent input that cannot be used. This app writes the text, so the diagnostic log keeps it. */
+internal class InvalidInputException(message: String, override val loggableMessage: String = message) :
+  IllegalArgumentException(message), QuotesClient {
+  /** For a [text] that quotes [clientText]. */
+  constructor(clientText: String?, text: (String?) -> String) : this(text(clientText), text(BridgeUtils.safeClientLabel(clientText)))
+}
 
 internal const val MAX_MEDIA_ITEMS_PER_REQUEST = 16
 internal const val MAX_REQUEST_MEDIA_BYTES = MAX_FILE_SIZE_BYTES
@@ -284,12 +292,13 @@ internal class MultimodalPayloadDecoder(
     Log.w(TAG, "Failed to decode $kind data", e)
     val reason = e.message?.take(LOG_ERROR_PREVIEW_SHORT_CHARS) ?: context.getString(R.string.error_unknown)
     RequestLogStore.addEvent(
-      "Failed to decode $kind: $reason",
+      "Failed to decode $kind",
+      unsafeDetails = reason,
       level = LogLevel.ERROR,
       modelName = activeModelName(),
       category = EventCategory.SERVER,
     )
-    throw e as? InvalidMediaException ?: InvalidMediaException("Invalid $kind data: $reason")
+    throw e as? InvalidMediaException ?: InvalidMediaException("Invalid $kind data: $reason", e)
   }
 
   companion object {

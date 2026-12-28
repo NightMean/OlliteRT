@@ -17,7 +17,7 @@
 package com.ollitert.llm.server.common
 
 import android.content.res.AssetManager
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 
 private const val TAG = "OlliteRT.BuildInfo"
 private const val GIT_HASH_ASSET = "git_hash.txt"

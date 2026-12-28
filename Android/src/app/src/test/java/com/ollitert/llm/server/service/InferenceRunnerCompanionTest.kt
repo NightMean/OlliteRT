@@ -165,33 +165,21 @@ class InferenceRunnerCompanionTest {
   // ── extractActualTokenCounts() ───────────────────────────────────────────
 
   @Test
-  fun extractActualTokenCountsValidPattern() {
-    val result = InferenceRunner.extractActualTokenCounts("6579 >= 4000")
-    assertEquals(6579L to 4000L, result)
-  }
-
-  @Test
-  fun extractActualTokenCountsWithExtraSpaces() {
-    val result = InferenceRunner.extractActualTokenCounts("6579  >=  4000")
-    assertEquals(6579L to 4000L, result)
-  }
-
-  @Test
-  fun extractActualTokenCountsInLongerMessage() {
+  fun extractActualTokenCountsFromTheRuntimeError() {
     val result = InferenceRunner.extractActualTokenCounts(
-      "Expected number of tokens in prompt is 6579 >= 4000 max context length"
+      "INVALID_ARGUMENT: Input token ids are too long. Exceeding the maximum number of tokens allowed: 6579 >= 4000"
     )
     assertEquals(6579L to 4000L, result)
   }
 
   @Test
   fun extractActualTokenCountsNoMatchReturnsNull() {
-    assertNull(InferenceRunner.extractActualTokenCounts("some other error"))
+    assertNull(InferenceRunner.extractActualTokenCounts("Failed to create LLGuidance constraint: Invalid type: 6579 >= 4000"))
   }
 
   @Test
   fun extractActualTokenCountsZeroValuesReturnsNull() {
-    assertNull(InferenceRunner.extractActualTokenCounts("0 >= 0"))
+    assertNull(InferenceRunner.extractActualTokenCounts("Exceeding the maximum number of tokens allowed: 0 >= 0"))
   }
 
   @Test

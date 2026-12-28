@@ -22,7 +22,8 @@ import com.ollitert.llm.server.common.ServerMetrics
 import android.app.Application
 import android.app.Activity
 import android.os.Bundle
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.DIAGNOSTIC_LOG_TAG
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil3.ImageLoader
@@ -35,6 +36,8 @@ import com.ollitert.llm.server.data.storage.cleanupStaleImportTmpFiles
 import com.ollitert.llm.server.data.db.RequestLogPersistence
 import com.ollitert.llm.server.worker.AllowlistRefreshWorker
 import com.ollitert.llm.server.worker.UpdateCheckWorker
+import com.ollitert.llm.server.diagnostics.noteAppStart
+import com.ollitert.llm.server.diagnostics.startDiagnosticLog
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EarlyEntryPoint
@@ -135,8 +138,17 @@ class OlliteRTApplication : Application(), Configuration.Provider, SingletonImag
   }
 
   override fun onCreate() {
-    super.onCreate()
+    // The first message of the diagnostic log contains the commit hash.
     BuildInfo.load(assets)
+    // First, so that it also records a crash in the rest of the start.
+    try {
+      startDiagnosticLog(this)
+      noteAppStart()
+    } catch (e: Exception) {
+      // Without the log on disk, only the system log can show this in a report.
+      Log.e(DIAGNOSTIC_LOG_TAG, "Failed to start the diagnostic log", e)
+    }
+    super.onCreate()
 
     val floatingMonitorEntryPoint = EntryPointAccessors.fromApplication(this, FloatingMonitorEntryPoint::class.java)
     registerActivityLifecycleCallbacks(ForegroundLifecycleCallbacks(floatingMonitorEntryPoint.lifecycleProvider()))

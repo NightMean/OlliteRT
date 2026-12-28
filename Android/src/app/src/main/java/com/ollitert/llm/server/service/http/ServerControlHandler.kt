@@ -25,7 +25,7 @@ import com.ollitert.llm.server.service.inference.*
 
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.EventCategory
@@ -194,7 +194,7 @@ class ServerControlHandler(
     val obj = try {
       Json.parseToJsonElement(body).jsonObject
     } catch (e: Exception) {
-      return httpBadRequest("Invalid JSON body: ${e.message?.take(200) ?: "parse error"}")
+      return httpBadRequest("Invalid JSON body: ${e.message?.take(200) ?: "parse error"}", e)
     }
     return try {
       val reqTemperature = parseConfigDouble(obj, "temperature")
@@ -244,9 +244,9 @@ class ServerControlHandler(
         }
       }
     } catch (e: ConfigFieldException) {
-      httpBadRequest(e.message ?: "Invalid config field '${e.fieldName}'")
+      httpBadRequest(e.message ?: "Invalid config field '${e.fieldName}'", e)
     } catch (e: Exception) {
-      httpBadRequest("Invalid request body: ${e.message?.take(200) ?: "unknown error"}")
+      httpBadRequest("Invalid request body: ${e.message?.take(200) ?: "unknown error"}", e)
     }
   }
 

@@ -16,6 +16,7 @@
  */
 
 package com.ollitert.llm.server.data.model
+import com.ollitert.llm.server.common.AppStateException
 import com.ollitert.llm.server.data.prefs.Config
 import com.ollitert.llm.server.data.prefs.ConfigKey
 import com.ollitert.llm.server.data.prefs.ValueType
@@ -326,7 +327,7 @@ data class Model(
 
   fun getPath(context: Context, fileName: String = downloadFileName): String {
     val externalDir = context.getExternalFilesDir(null)?.absolutePath
-      ?: throw IllegalStateException("External storage unavailable — cannot access model files")
+      ?: throw AppStateException("External storage unavailable — cannot access model files")
 
     if (imported) {
       return listOf(externalDir, fileName)

@@ -17,7 +17,7 @@
 package com.ollitert.llm.server.ui.modelmanager
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.GitHubConfig
@@ -267,6 +267,8 @@ class AllowlistLoadCoordinator internal constructor(
         val detail = repo.lastError.ifEmpty { "unreachable" }
         RequestLogStore.addEvent(
           "Model source refresh failed: $name ($detail)",
+          // Without a name of its own, a source has its link as its name.
+          loggableMessage = "Model source refresh failed: ${repo.id} ($detail)",
           level = LogLevel.DEBUG,
           category = EventCategory.UPDATE,
         )

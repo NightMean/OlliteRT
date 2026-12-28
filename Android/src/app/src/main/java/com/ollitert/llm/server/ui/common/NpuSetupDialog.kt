@@ -17,7 +17,7 @@ package com.ollitert.llm.server.ui.common
 
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

@@ -20,7 +20,7 @@ package com.ollitert.llm.server.service.inference
 import com.ollitert.llm.server.common.ServerMetrics
 import android.content.Context
 import android.os.SystemClock
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.LogLevel
@@ -302,7 +302,7 @@ internal class InferenceStreamingCoordinator(
                 logEvent("request_error id=$requestId endpoint=$endpoint error=stream_write_failed streaming=true")
                 if (logId != null) {
                   val errorJson = ResponseRenderer.renderJsonError("stream_write_failed")
-                  RequestLogStore.update(logId) { it.copy(partialText = null, responseBody = errorJson, isPending = false, latencyMs = state.elapsedMs(), level = LogLevel.ERROR) }
+                  RequestLogStore.update(logId) { it.copy(partialText = null, responseBody = errorJson, loggableError = "stream_write_failed", isPending = false, latencyMs = state.elapsedMs(), level = LogLevel.ERROR) }
                 }
                 try { writer.finish() } catch (e2: Exception) { Log.w(TAG, "writer.finish() failed during cleanup", e2) }
                 channel.close()

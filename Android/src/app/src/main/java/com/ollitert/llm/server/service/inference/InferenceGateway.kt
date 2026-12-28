@@ -22,7 +22,7 @@ import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 import com.ollitert.llm.server.service.http.*
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.prefs.BLOCKING_TIMEOUT_SECONDS
 import com.ollitert.llm.server.data.prefs.STREAMING_TIMEOUT_SECONDS
 import kotlinx.coroutines.CancellationException

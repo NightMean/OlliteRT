@@ -47,7 +47,7 @@ import com.ollitert.llm.server.data.storage.KEY_MODEL_UNZIPPED_DIR
 import com.ollitert.llm.server.data.storage.KEY_MODEL_URL
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder

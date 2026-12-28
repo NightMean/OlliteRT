@@ -17,7 +17,7 @@
 package com.ollitert.llm.server.service.inference
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.isThinkingEnabled

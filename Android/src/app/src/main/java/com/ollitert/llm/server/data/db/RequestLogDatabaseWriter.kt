@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.db
 
+import com.ollitert.llm.server.common.AppStateException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -77,7 +78,7 @@ internal class RequestLogDatabaseWriter(
     if (result.isFailure) {
       onFailure(
         description,
-        result.exceptionOrNull() ?: IllegalStateException("Request-log database queue is unavailable"),
+        result.exceptionOrNull() ?: AppStateException("Request-log database queue is unavailable"),
       )
       return
     }
@@ -85,7 +86,7 @@ internal class RequestLogDatabaseWriter(
     if (totalDropped > 0 && totalDropped % DROP_WARN_EVERY == 1L) {
       onFailure(
         "request-log database queue overflow",
-        IllegalStateException("$totalDropped operation(s) dropped — database writes are stalled"),
+        AppStateException("$totalDropped operation(s) dropped — database writes are stalled"),
       )
     }
   }

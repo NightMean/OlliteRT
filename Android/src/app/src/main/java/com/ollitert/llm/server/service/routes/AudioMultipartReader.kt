@@ -38,7 +38,7 @@ private const val MAX_AUDIO_FORM_FIELD_CHARS = 65_536
 // Upper bound on UTF-8 bytes for MAX_AUDIO_FORM_FIELD_CHARS (at most 4 bytes per code point).
 private const val MAX_AUDIO_FORM_FIELD_BYTES = MAX_AUDIO_FORM_FIELD_CHARS.toLong() * 4L
 
-internal class AudioMultipartLimitException(message: String) : IOException(message)
+internal class AudioMultipartLimitException(message: String, cause: Exception? = null) : IOException(message, cause)
 internal data class AudioMultipart(val fileBytes: ByteArray?, val fields: Map<String, String>)
 
 internal suspend fun readAudioMultipart(call: ApplicationCall): AudioMultipart {
@@ -126,7 +126,7 @@ internal suspend fun readAudioMultipart(call: ApplicationCall): AudioMultipart {
     // Ktor's multipart body scanner throws a plain IOException when a part exceeds maxPartSize.
     val msg = e.message.orEmpty()
     if (msg.startsWith("Multipart content length exceeds limit") || msg.startsWith("Limit of ")) {
-      throw AudioMultipartLimitException(msg)
+      throw AudioMultipartLimitException(msg, e)
     }
     throw e
   }

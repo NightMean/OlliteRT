@@ -19,7 +19,7 @@ package com.ollitert.llm.server.ui.modelmanager
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement

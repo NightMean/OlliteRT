@@ -16,7 +16,7 @@
 
 package com.ollitert.llm.server.runtime
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ExperimentalApi
 import com.google.ai.edge.litertlm.LiteRtLmJniException
@@ -72,7 +72,7 @@ internal object ChatTemplateCompatibility {
       }
       closeQuietly(adapted)
     } catch (e: LiteRtLmJniException) {
-      Log.w(TAG, "The adapted chat template was not accepted: ${e.message}")
+      Log.w(TAG, "The adapted chat template was not accepted", e)
     }
     Log.w(TAG, "Using the original chat template of '${modelFile.name}', although its check failed")
     return Result(create(null), null)
@@ -82,7 +82,7 @@ internal object ChatTemplateCompatibility {
     val template = try {
       readJinjaTemplate(modelFile)
     } catch (e: IOException) {
-      Log.w(TAG, "Could not read the chat template of '${modelFile.name}': ${e.message}")
+      Log.w(TAG, "Could not read the chat template of '${modelFile.name}'", e)
       return null
     }
     if (template == null) Log.w(TAG, "'${modelFile.name}' has no chat template to adapt")
@@ -97,7 +97,7 @@ internal object ChatTemplateCompatibility {
     val rendered = renderProbe(conversation)
     PROBE_TEXT in rendered && "\"$PROBE_TEXT\"" !in rendered
   } catch (e: LiteRtLmJniException) {
-    Log.i(TAG, "Template check failed: ${e.message}")
+    Log.i(TAG, "Template check failed", e)
     false
   }
 
@@ -109,7 +109,7 @@ internal object ChatTemplateCompatibility {
     try {
       conversation.close()
     } catch (e: Exception) {
-      Log.w(TAG, "Conversation close failed: ${e.javaClass.simpleName}")
+      Log.w(TAG, "Conversation close failed", e)
     }
   }
 

@@ -20,7 +20,7 @@ import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -75,7 +75,7 @@ class KtorSseWriterImpl(
           clientDisconnected()
         } catch (e: Exception) {
           if (e is CancellationException) throw e
-          Log.w(TAG, "SSE write failed (unexpected): ${e.javaClass.simpleName}: ${e.message}")
+          Log.w(TAG, "SSE write failed (unexpected)", e)
           clientDisconnected()
         }
       }

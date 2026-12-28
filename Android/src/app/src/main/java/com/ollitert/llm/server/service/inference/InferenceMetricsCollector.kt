@@ -31,8 +31,8 @@ import com.ollitert.llm.server.data.prefs.isVerboseDebugEnabled
  */
 object InferenceMetricsCollector {
 
-  // Parses "N >= M" from LiteRT native overflow errors (N=input tokens, M=context limit)
-  private val TOKEN_OVERFLOW_REGEX = Regex("(\\d+)\\s*>=\\s*(\\d+)")
+  // The input tokens and the context limit in an overflow error of LiteRT
+  private val TOKEN_OVERFLOW_REGEX = Regex("Exceeding the maximum number of tokens allowed: (\\d+) >= (\\d+)")
 
   /**
    * Classify an opaque LLM error string and return the enriched message with a
@@ -49,11 +49,11 @@ object InferenceMetricsCollector {
 
   /**
    * Extract actual token counts from LiteRT error messages.
-   * LiteRT reports context overflow as "N >= M" (e.g. "6579 >= 4000").
+   * Only for the error of the runtime itself, because a reply can quote the request.
    * Returns (actualInputTokens, maxContextTokens) or null if not a context overflow error.
    */
-  fun extractActualTokenCounts(responseBody: String): Pair<Long, Long>? {
-    val match = TOKEN_OVERFLOW_REGEX.find(responseBody) ?: return null
+  fun extractActualTokenCounts(error: String): Pair<Long, Long>? {
+    val match = TOKEN_OVERFLOW_REGEX.find(error) ?: return null
     val actual = match.groupValues[1].toLongOrNull() ?: return null
     val max = match.groupValues[2].toLongOrNull() ?: return null
     if (actual <= 0 || max <= 0) return null

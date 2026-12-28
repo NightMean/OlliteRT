@@ -230,6 +230,12 @@ object ServerMetrics {
   private val _lastError = MutableStateFlow<String?>(null)
   val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+  /** [lastError] for the diagnostic log, without text that a library or a client decides. */
+  @Volatile
+  var loggableLastError: String? = null
+    get() = field.takeIf { lastError.value != null }
+    private set
+
   /** Count of concurrent in-flight inference requests. */
   private val _inferringCount = AtomicInteger(0)
 
@@ -351,7 +357,9 @@ object ServerMetrics {
     if (preserveError) _activeModelName.value = null
   }
 
-  @Synchronized fun onServerError(message: String? = null) {
+  /** A [message] with the text of an exception needs its own [loggableMessage]. */
+  @Synchronized fun onServerError(message: String? = null, loggableMessage: String? = message) {
+    loggableLastError = loggableMessage
     applyLifecycleState(stateMachine.process(ServerLifecycleEvent.ErrorOccurred(message)))
   }
 

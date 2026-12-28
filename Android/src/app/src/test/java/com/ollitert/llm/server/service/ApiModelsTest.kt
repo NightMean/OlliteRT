@@ -24,6 +24,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -559,5 +560,15 @@ class ApiModelsTest {
     val input = """{"model":"m","messages":[{"role":"user","content":"hi"}]}"""
     val req = json.decodeFromString<ChatRequest>(input)
     assertNull(req.response_format)
+  }
+
+  @Test
+  fun theDiagnosticLogGetsNoKeyThatAClientSentAsAName() {
+    val key = BridgeUtils.generateBearerToken()
+    val uuid = "0f8fad5b-d9cb-469f-a165-70867728950e"
+    listOf(key, "/v1/models/$key", uuid, "sk-1234").forEach { assertFalse(it, it in BridgeUtils.safeClientLabel(it)) }
+    listOf("/v1/chat/completions", "litert-community/gemma-4-E2B-it-litert-lm", "ask-weather", "getCurrentWeatherForLocation").forEach {
+      assertEquals(it, BridgeUtils.safeClientLabel(it))
+    }
   }
 }

@@ -16,10 +16,12 @@
 
 package com.ollitert.llm.server.service
 
+import com.ollitert.llm.server.common.AppStateException
 import com.ollitert.llm.server.common.ServerMetrics
 import android.content.Context
 import android.os.SystemClock
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
+import com.ollitert.llm.server.diagnostics.describeError
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ErrorCategory
 import com.ollitert.llm.server.data.model.EventCategory
@@ -79,7 +81,7 @@ internal class ServerModelLoader(
       // Two models at the same time can use all the memory of the phone, and Android then
       // stops the app.
       if (!ServerCleanupCoordinator.awaitCleanup(previousCleanup)) {
-        throw IllegalStateException(context.getString(R.string.error_previous_model_still_unloading))
+        throw AppStateException(context.getString(R.string.error_previous_model_still_unloading))
       }
       modelLifecycle.awaitIdleCleanup()
       if (loadGeneration.get() != thisGeneration) return
@@ -224,6 +226,8 @@ internal class ServerModelLoader(
       ServerLlmModelHelper.safeCleanup(model)
       return
     }
+    // Before the cleanup, so that the log shows the memory at the time of the failure.
+    emitDebugStackTrace(t, "model_load", model.name)
     if (t is OutOfMemoryError) {
       onOomRecover()
       try {
@@ -235,15 +239,14 @@ internal class ServerModelLoader(
       // The cleanup can take seconds. A stop or a new load in this time owns the state now.
       if (loadGeneration.get() != thisGeneration) return
     }
-    Log.e(TAG, "Failed to load model ${model.name}", t)
-    emitDebugStackTrace(t, "model_load", model.name)
     pendingReloadAfterLoad.set(null)
     val msg = t.message?.take(LOG_ERROR_PREVIEW_LONG_CHARS) ?: context.getString(R.string.error_model_init_unknown)
     val category = if (t is OutOfMemoryError) ErrorCategory.SYSTEM else ErrorCategory.MODEL_LOAD
-    ServerMetrics.onServerError(msg)
+    ServerMetrics.onServerError(msg, loggableMessage = describeError(t))
     ServerMetrics.incrementErrorCount(category)
     RequestLogStore.addEvent(
-      "Model load failed: $msg",
+      "Model load failed",
+      unsafeDetails = msg,
       level = LogLevel.ERROR,
       modelName = model.name,
       category = EventCategory.MODEL,

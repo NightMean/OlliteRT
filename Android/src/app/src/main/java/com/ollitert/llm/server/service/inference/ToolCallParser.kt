@@ -21,6 +21,7 @@ import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 import com.ollitert.llm.server.service.http.*
 
+// Not the Log of this app: the messages quote the answer of the model, which must not go to the disk.
 import android.util.Log
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
 import kotlinx.serialization.json.Json

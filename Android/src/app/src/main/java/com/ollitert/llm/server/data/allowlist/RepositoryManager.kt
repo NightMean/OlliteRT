@@ -21,7 +21,7 @@ import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.common.SemVer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

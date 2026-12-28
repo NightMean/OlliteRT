@@ -20,13 +20,14 @@ package com.ollitert.llm.server.service.inference
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.model.isThinkingEnabled
+import com.ollitert.llm.server.diagnostics.knownPartsOf
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
 import android.content.Context
 import android.os.SystemClock
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.R
@@ -479,9 +480,10 @@ class ModelLifecycle(
       } ?: listedModel
       val initErr = if (model == null) "model not found" else initializeEngine(model)
       if (model == null || initErr.isNotEmpty()) {
-        Log.e(TAG, "Keep-alive: model reload failed: $initErr")
+        Log.e(TAG, "Keep-alive: model reload failed: ${knownPartsOf(initErr)}")
         RequestLogStore.addEvent(
-          "Keep-alive reload failed: $initErr",
+          "Keep-alive reload failed",
+          unsafeDetails = initErr,
           level = LogLevel.ERROR,
           modelName = modelName,
           category = EventCategory.MODEL,
@@ -753,7 +755,13 @@ class ModelLifecycle(
   /** Result of [selectModel]: either the active model or a descriptive error. */
   sealed class ModelSelection {
     data class Ok(val model: Model) : ModelSelection()
-    data class Error(val statusCode: Int, val message: String, val retryAfterSeconds: Int? = null) : ModelSelection()
+    data class Error(
+      val statusCode: Int,
+      val message: String,
+      val retryAfterSeconds: Int? = null,
+      /** Without text of the client, for the diagnostic log. */
+      val loggableMessage: String = message,
+    ) : ModelSelection()
   }
 
   /**
@@ -802,7 +810,8 @@ class ModelLifecycle(
       return ModelSelection.Error(
         400,
         "Model '${requested}' is not loaded. Currently loaded: '${active.name}'. " +
-          "Please select '${active.name}' in your client or load the requested model on the device first."
+          "Please select '${active.name}' in your client or load the requested model on the device first.",
+        loggableMessage = "Model '${BridgeUtils.safeClientLabel(requested)}' is not loaded. Currently loaded: '${active.name}'",
       )
     }
   }

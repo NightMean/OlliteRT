@@ -18,7 +18,7 @@
 package com.ollitert.llm.server.runtime
 
 import android.os.Build
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.common.SOC
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel

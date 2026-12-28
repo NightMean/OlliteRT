@@ -49,7 +49,7 @@ internal class ResponsesHandler(
     val req = try {
       json.decodeFromString<ResponsesRequest>(body)
     } catch (e: IllegalArgumentException) {
-      return httpBadRequest("Invalid JSON: ${e.message}")
+      return httpBadRequest("Invalid JSON: ${e.message}", e)
     }
     validateMaxTokensParam("max_output_tokens", req.max_output_tokens)?.let { (param, msg) ->
       logEvent("request_rejected id=$requestId endpoint=/v1/responses param=$param value=${req.max_output_tokens}")
@@ -58,7 +58,7 @@ internal class ResponsesHandler(
     val (messages, tools) = try {
       ResponsesConverter.toChatMessages(req) to ResponsesConverter.toToolSpecs(req.tools)
     } catch (e: IllegalArgumentException) {
-      return httpBadRequest(e.message ?: "Invalid request")
+      return httpBadRequest(e.message ?: "Invalid request", e)
     }
     val toolChoiceStr = PromptBuilder.resolveToolChoice(req.tool_choice)
     PromptBuilder.validateToolChoice(tools, toolChoiceStr)?.let { errMsg ->
@@ -138,7 +138,7 @@ internal class ResponsesHandler(
         prepared = preparedMedia,
       )
     } catch (e: InvalidMediaException) {
-      return httpBadRequest(e.message.orEmpty())
+      return httpBadRequest(e.message.orEmpty(), e)
     }
     val images = if (model.llmSupportImage) {
       sentCompaction.remainingImages(decodedImages, prompt)

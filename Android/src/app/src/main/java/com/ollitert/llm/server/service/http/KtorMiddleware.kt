@@ -25,7 +25,8 @@ import com.ollitert.llm.server.service.inference.*
 import com.ollitert.llm.server.data.prefs.isResolveClientHostnames
 import android.content.Context
 import android.os.SystemClock
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
+import com.ollitert.llm.server.diagnostics.describeError
 import com.ollitert.llm.server.common.ErrorCategory
 import com.ollitert.llm.server.data.prefs.CORS_PREFLIGHT_MAX_AGE_SECONDS
 import com.ollitert.llm.server.data.prefs.ClientIpAccessPolicy
@@ -49,6 +50,7 @@ import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.application.install
 import io.ktor.server.plugins.PayloadTooLargeException
 import io.ktor.server.plugins.cors.routing.CORS
+import io.ktor.server.request.path
 import io.ktor.server.request.receiveText
 import io.ktor.server.request.uri
 import io.ktor.server.response.respondBytes
@@ -143,7 +145,7 @@ private suspend fun requireAuthToken(call: ApplicationCall, expected: String): B
   if (BridgeUtils.isApiKeyAuthorized(expected, apiKey)) return true
   // /v1/messages* must fail with the Anthropic envelope — Anthropic SDKs reject
   // the OpenAI error shape (see RouteResolver.isAnthropicApiPath).
-  call.respondHttpResponse(
+  call.refuse(
     if (RouteResolver.isAnthropicApiPath(call.request.uri)) {
       httpAnthropicError(401, "authentication_error", "unauthorized")
     } else {
@@ -151,6 +153,16 @@ private suspend fun requireAuthToken(call: ApplicationCall, expected: String): B
     },
   )
   return false
+}
+
+private const val MAX_LOGGED_PATH_CHARS = 100
+
+/** The diagnostic log gets other requests from their entry in the Logs tab when they end, but not these. */
+internal suspend fun ApplicationCall.refuse(response: HttpResponse.Json) {
+  // What the client can change comes last, because the log finds repetitions by the start.
+  Log.w(TAG, "Request refused: ${response.statusCode} ${response.loggableError} for ${BridgeUtils.safeClientLabel(request.local.method.value)} " +
+    "${request.path().take(MAX_LOGGED_PATH_CHARS)} bytes=${request.headers[HttpHeaders.ContentLength]?.toLongOrNull()}")
+  respondHttpResponse(response)
 }
 
 internal fun isJsonContentType(values: List<String>): Boolean {
@@ -168,7 +180,7 @@ internal fun isJsonContentType(values: List<String>): Boolean {
 internal suspend fun requireServerControlJson(call: ApplicationCall): Boolean {
   // Even bodyless control actions need a non-safelisted content type so browsers preflight them.
   if (isJsonContentType(call.request.headers.getAll(HttpHeaders.ContentType) ?: emptyList())) return true
-  call.respondHttpResponse(httpJsonError(415, "Content-Type must be application/json"))
+  call.refuse(httpJsonError(415, "Content-Type must be application/json"))
   return false
 }
 
@@ -231,13 +243,13 @@ internal suspend fun requireInferenceRequestForSettings(
         allowedOrigins,
       )) {
       val message = "Browser origin is not trusted; enable bearer authentication or configure a trusted CORS origin"
-      call.respondHttpResponse(if (anthropic) httpAnthropicError(403, "permission_error", message) else httpJsonError(403, message))
+      call.refuse(if (anthropic) httpAnthropicError(403, "permission_error", message) else httpJsonError(403, message))
       return false
     }
   }
   if (requireJson && !isJsonContentType(call.request.headers.getAll(HttpHeaders.ContentType) ?: emptyList())) {
     val message = "Content-Type must be application/json"
-    call.respondHttpResponse(if (anthropic) httpAnthropicError(415, "invalid_request_error", message) else httpJsonError(415, message))
+    call.refuse(if (anthropic) httpAnthropicError(415, "invalid_request_error", message) else httpJsonError(415, message))
     return false
   }
   return true
@@ -277,7 +289,7 @@ fun Application.configureClientIpAccess(
       ),
     )
     applicationCall.response.headers.append("x-request-id", logId)
-    applicationCall.respondHttpResponse(response)
+    applicationCall.refuse(response)
     finish()
   }
 }
@@ -324,7 +336,7 @@ fun Application.configureCors(serviceContext: Context) {
           }
           allowHost(hostWithPort, schemes = listOf(url.protocol.name))
         } catch (e: Exception) {
-          Log.w(TAG, "CORS: failed to parse origin \"$origin\", using raw host fallback: ${e.message}")
+          Log.w(TAG, "CORS: failed to parse an allowed origin, using raw host fallback: ${e.javaClass.simpleName}")
           allowHost(origin.removePrefix("http://").removePrefix("https://"))
         }
       }
@@ -392,7 +404,7 @@ internal suspend fun withGetLoggingForSettings(
   } catch (e: Error) {
     RequestLogStore.unregisterCancellation(logId)
     RequestLogStore.update(logId) {
-      it.copy(isPending = false, statusCode = 500, level = LogLevel.ERROR, latencyMs = SystemClock.elapsedRealtime() - startMs)
+      it.copy(isPending = false, statusCode = 500, loggableError = describeError(e), level = LogLevel.ERROR, latencyMs = SystemClock.elapsedRealtime() - startMs)
     }
     throw e
   }
@@ -681,6 +693,8 @@ private suspend fun withRequestLoggingBody(
     }
     throw kotlinx.coroutines.CancellationException("Client disconnected")
   } catch (t: Throwable) {
+    // Before the unload, so that the log shows the memory at the time of the failure.
+    emitDebugStackTrace(t, "ktor_serve_catch_all", null)
     if (t is OutOfMemoryError) {
       // Route through ModelLifecycle: the previous direct `defaultModel = null`
       // write from this coroutine bypassed keepAliveLock and could close the
@@ -688,12 +702,11 @@ private suspend fun withRequestLoggingBody(
       val isRecoverable = modelLifecycle.emergencyUnloadOnOom()
       // During a load, the load itself reports the result.
       if (!isRecoverable && ServerMetrics.status.value != ServerStatus.LOADING) {
-        ServerMetrics.onServerError(t.message ?: "Out of memory")
+        ServerMetrics.onServerError(t.message ?: "Out of memory", loggableMessage = describeError(t))
       }
     }
     val errorCategory = if (t is OutOfMemoryError) ErrorCategory.INFERENCE else ErrorCategory.SYSTEM
     ServerMetrics.incrementErrorCount(errorCategory)
-    emitDebugStackTrace(t, "ktor_serve_catch_all", null)
     responseBodySnapshot = t.message
     val errorMsg = if (t is OutOfMemoryError) "out_of_memory" else "internal_error"
     // The app's own memory was full, which a large request causes. Most model memory is outside of it.
@@ -776,11 +789,7 @@ fun finalizeLogEntry(
       else -> LogLevel.INFO
     }
     val finalResponseBody = if (isStreaming) it.responseBody
-    else (responseBodySnapshot ?: it.responseBody)
-    // Only error texts have these numbers. An answer such as "6579 >= 4000" is normal text.
-    val actualTokens = finalResponseBody?.takeIf { statusCode !in 200..299 }?.let { body ->
-      InferenceRunner.extractActualTokenCounts(body)
-    }
+    else (responseBodySnapshot ?: it.responseBody ?: (response as? HttpResponse.Json)?.body?.takeIf { statusCode !in 200..299 })
     // The metrics belong to the last generation, not to requests without one.
     // The Anthropic beta client adds "?beta=true".
     val path = it.path.substringBefore('?')
@@ -794,6 +803,7 @@ fun finalizeLogEntry(
     it.copy(
       requestBody = requestBodySnapshot ?: it.requestBody,
       responseBody = finalResponseBody,
+      loggableError = (response as? HttpResponse.Json)?.loggableError ?: it.loggableError,
       statusCode = statusCode,
       latencyMs = if (isStreaming) it.latencyMs else elapsedMs,
       isStreaming = isStreaming,
@@ -801,9 +811,6 @@ fun finalizeLogEntry(
       modelName = defaultModelName,
       level = level,
       isPending = if (isStreaming) it.isPending else false,
-      inputTokenEstimate = actualTokens?.first ?: it.inputTokenEstimate,
-      maxContextTokens = actualTokens?.second ?: it.maxContextTokens,
-      isExactTokenCount = actualTokens != null || it.isExactTokenCount,
       ttfbMs = perReqTtfb,
       decodeSpeed = perReqDecode,
       prefillSpeed = perReqPrefill,

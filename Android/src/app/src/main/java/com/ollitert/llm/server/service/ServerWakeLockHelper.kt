@@ -22,7 +22,7 @@ import com.ollitert.llm.server.service.inference.*
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.PowerManager
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 
 private const val TAG = "OlliteRT.WakeLock"
 

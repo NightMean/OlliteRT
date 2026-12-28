@@ -19,7 +19,7 @@ package com.ollitert.llm.server.data.storage
 import com.ollitert.llm.server.data.model.IMPORTS_DIR
 import com.ollitert.llm.server.data.prefs.bytesToMb
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import java.io.File
 
 private const val TAG = "OlliteRT.Storage"
@@ -68,7 +68,7 @@ fun cleanupStaleImportTmpFiles(externalFilesDir: File?) {
       file.delete()
     }
   } catch (e: Exception) {
-    Log.w(TAG, "Failed to clean up stale import temp files: ${e.message}")
+    Log.w(TAG, "Failed to clean up stale import temp files", e)
   }
 }
 

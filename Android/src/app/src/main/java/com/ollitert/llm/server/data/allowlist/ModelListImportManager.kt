@@ -21,7 +21,7 @@ import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.R
 import java.io.ByteArrayOutputStream
 import java.io.File

@@ -19,7 +19,7 @@ package com.ollitert.llm.server.runtime
 import android.content.Context
 import android.os.Environment
 import android.os.StatFs
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.google.ai.edge.litertlm.Backend
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.prefs.MIN_STORAGE_FOR_MODEL_INIT_BYTES
@@ -57,7 +57,7 @@ object CpuWeightCache {
     val available = try {
       StatFs(Environment.getDataDirectory().path).availableBytes
     } catch (e: IllegalArgumentException) {
-      Log.w(TAG, "Failed to read the free storage: ${e.message}")
+      Log.w(TAG, "Failed to read the free storage", e)
       return null
     }
     if (available >= required) return null
@@ -76,7 +76,7 @@ object CpuWeightCache {
     val mainPart = try {
       RandomAccessFile(modelFile, "r").use(ModelFileHeader::read)?.let(::mainPartBytes)
     } catch (e: IOException) {
-      Log.w(TAG, "Failed to read the header of ${modelFile.name}: ${e.message}")
+      Log.w(TAG, "Failed to read the header of ${modelFile.name}", e)
       null
     } ?: return null
     val cacheName = "${modelFile.name}_${modelFile.lastModified() / 1000}_${modelFile.length()}.xnnpack_cache"

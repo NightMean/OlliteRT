@@ -16,7 +16,7 @@
 
 package com.ollitert.llm.server.data.repository
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.datastore.core.DataStore
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.PendingImportedCopy

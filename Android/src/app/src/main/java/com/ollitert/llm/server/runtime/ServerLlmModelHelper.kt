@@ -18,7 +18,8 @@
 package com.ollitert.llm.server.runtime
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.common.AppStateException
+import com.ollitert.llm.server.diagnostics.Log
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.Engine
@@ -137,7 +138,7 @@ object ServerLlmModelHelper {
     Log.d(TAG, "Resetting conversation for model '${model.name}'")
     closeConversation(model, conversationCacheGeneration)
     val instance = model.instance as? LlmModelInstance
-      ?: throw IllegalStateException(context.getString(R.string.error_model_instance_not_initialized))
+      ?: throw AppStateException(context.getString(R.string.error_model_instance_not_initialized))
 
     try {
       instance.conversation = LiteRtEngineFactory.createConversation(
@@ -154,11 +155,11 @@ object ServerLlmModelHelper {
     } catch (failure: Exception) {
       val detail = conversationFailureDetail(context, failure)
       val event = context.getString(R.string.logs_event_conversation_reset_failed, detail)
-      Log.e(TAG, event)
+      Log.e(TAG, event, failure)
       try {
         RequestLogStore.addEvent(event, level = LogLevel.ERROR, modelName = model.name)
       } catch (logFailure: Exception) {
-        Log.w(TAG, "Could not record conversation reset failure: ${logFailure.javaClass.simpleName}")
+        Log.w(TAG, "Could not record conversation reset failure", logFailure)
       }
 
       // Rebuild an idle conversation so the next request can use this engine.
@@ -168,11 +169,11 @@ object ServerLlmModelHelper {
         instance.conversation = LiteRtEngineFactory.createIdleConversation(instance.engine)
         recovered = true
       } catch (recoveryFailure: Exception) {
-        Log.w(TAG, "Could not recover conversation: ${conversationFailureDetail(context, recoveryFailure)}")
+        Log.w(TAG, "Could not recover conversation", recoveryFailure)
       } finally {
         if (!recovered) discardFailedInstance(model, instance)
       }
-      throw IllegalStateException(context.getString(R.string.error_conversation_reset_failed, detail))
+      throw AppStateException(context.getString(R.string.error_conversation_reset_failed, detail))
     } catch (fatal: Error) {
       discardFailedInstance(model, instance)
       throw fatal
@@ -195,7 +196,7 @@ object ServerLlmModelHelper {
     try {
       if (conversation.isAlive) conversation.close()
     } catch (e: Exception) {
-      Log.w(TAG, "Conversation close failed: ${e.javaClass.simpleName}")
+      Log.w(TAG, "Conversation close failed", e)
     }
   }
 
@@ -205,12 +206,12 @@ object ServerLlmModelHelper {
     try {
       instance.engine.close()
     } catch (closeFailure: Exception) {
-      Log.w(TAG, "Engine close failed after conversation reset: ${closeFailure.javaClass.simpleName}")
+      Log.w(TAG, "Engine close failed after conversation reset", closeFailure)
     }
     try {
       listener?.invoke()
     } catch (listenerFailure: Exception) {
-      Log.w(TAG, "Conversation cleanup listener failed: ${listenerFailure.javaClass.simpleName}")
+      Log.w(TAG, "Conversation cleanup listener failed", listenerFailure)
     }
     System.gc()
   }
@@ -235,7 +236,7 @@ object ServerLlmModelHelper {
     try {
       cleanUp(model) {}
     } catch (e: Exception) {
-      Log.w(TAG, "Error during model cleanup: ${e.message}")
+      Log.w(TAG, "Error during model cleanup", e)
     }
     model.instance = null
     System.gc()
@@ -247,13 +248,13 @@ object ServerLlmModelHelper {
     try {
       if (instance.conversation.isAlive) instance.conversation.close()
     } catch (e: Exception) {
-      Log.e(TAG, "Failed to close the conversation: ${e.message}")
+      Log.e(TAG, "Failed to close the conversation", e)
     }
 
     try {
       instance.engine.close()
     } catch (e: Exception) {
-      Log.e(TAG, "Failed to close the engine: ${e.message}")
+      Log.e(TAG, "Failed to close the engine", e)
     }
 
     cleanUpListeners.remove(model.name)?.invoke()
@@ -332,8 +333,7 @@ object ServerLlmModelHelper {
               Log.i(TAG, "The inference is cancelled (incremental).")
               resultListener("", true, null)
             } else {
-              Log.e(TAG, "Incremental inference onError for '${model.name}': " +
-                "[${throwable::class.simpleName}] ${throwable.message}", throwable)
+              Log.e(TAG, "Incremental inference onError for '${model.name}'", throwable)
               onError("Error: ${throwable.message}")
             }
           }
@@ -372,8 +372,7 @@ object ServerLlmModelHelper {
             Log.i(TAG, "The inference is cancelled.")
             resultListener("", true, null)
           } else {
-            Log.e(TAG, "Inference onError for '${model.name}': " +
-              "[${throwable::class.simpleName}] ${throwable.message}", throwable)
+            Log.e(TAG, "Inference onError for '${model.name}'", throwable)
             onError("Error: ${throwable.message}")
           }
         }

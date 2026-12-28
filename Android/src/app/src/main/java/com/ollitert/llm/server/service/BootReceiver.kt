@@ -22,7 +22,7 @@ import com.ollitert.llm.server.data.prefs.isAutoStartOnBoot
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.MAX_VALID_PORT
 import com.ollitert.llm.server.data.prefs.MIN_VALID_PORT
@@ -55,7 +55,7 @@ class BootReceiver : BroadcastReceiver() {
       Log.i(TAG, "Auto-starting server on boot: model=$modelName, port=$port")
       ServerService.start(context, port, modelName, source = ServerService.SOURCE_BOOT)
     } catch (e: Exception) {
-      Log.e(TAG, "Auto-start on boot failed: ${e.message}", e)
+      Log.e(TAG, "Auto-start on boot failed", e)
     }
   }
 

@@ -19,7 +19,7 @@ import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.prefs.HTTP_CONNECT_TIMEOUT_MS
 import com.ollitert.llm.server.data.prefs.HTTP_READ_TIMEOUT_MS
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import java.io.IOException
 import java.io.Reader
 import java.net.HttpURLConnection
@@ -61,9 +61,9 @@ sealed class FetchResult {
   data object PublicHttpRefused : FetchResult()
 }
 
-/** Users attach the log to public issues, and a query or user info can hold an access token. */
+/** Users attach the log to public issues, and each other part of a link can hold an access token. */
 private fun loggableUrl(url: String): String =
-  try { URL(url).run { "$protocol://$host$path" } } catch (_: MalformedURLException) { "invalid URL" }
+  try { URL(url).run { "$protocol://$host" + if (port >= 0) ":$port" else "" } } catch (_: MalformedURLException) { "invalid URL" }
 
 fun fetchBounded(
   url: String,

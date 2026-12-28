@@ -11,6 +11,7 @@
 package com.ollitert.llm.server.ui.benchmark
 
 import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
+import com.ollitert.llm.server.common.AppStateException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -53,7 +54,7 @@ internal class BenchmarkPersistenceWriter(
     if (result.isFailure) {
       onFailure(
         description,
-        result.exceptionOrNull() ?: IllegalStateException("Benchmark persistence queue unavailable"),
+        result.exceptionOrNull() ?: AppStateException("Benchmark persistence queue unavailable"),
       )
     }
   }

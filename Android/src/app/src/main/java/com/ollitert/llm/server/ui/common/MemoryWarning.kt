@@ -21,7 +21,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import androidx.core.content.edit
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row

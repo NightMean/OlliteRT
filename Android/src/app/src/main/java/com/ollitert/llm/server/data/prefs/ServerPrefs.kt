@@ -19,7 +19,7 @@ import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.common.FloatingMonitorPlacement
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.BuildConfig
 import androidx.core.content.edit
 
@@ -544,7 +544,8 @@ object ServerPrefs {
     cachedPrefs = null
   }
 
-  private val SENSITIVE_KEYS = setOf(KEY_BEARER_TOKEN, KEY_HF_TOKEN, KEY_CLIENT_IP_RULES, "modelscope_ai_token", "modelscope_cn_token")
+  private val SENSITIVE_KEYS = setOf(KEY_BEARER_TOKEN, KEY_HF_TOKEN, KEY_CLIENT_IP_RULES, "modelscope_ai_token", "modelscope_cn_token",
+    "stt_transcription_prompt_text", "cors_allowed_origins")
   private val SENSITIVE_PREFIXES = listOf(KEY_PREFIX_SYSTEM_PROMPT, KEY_PREFIX_INFERENCE_CONFIG)
 
   private fun isSensitiveKey(key: String): Boolean =

@@ -16,7 +16,7 @@
 
 package com.ollitert.llm.server.runtime
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -53,7 +53,7 @@ internal object ModelFileHeader {
       NPU_BUILD_STAMP in String(start, Charsets.ISO_8859_1)
     }
   } catch (e: IOException) {
-    Log.w(TAG, "Failed to check $partType in ${modelFile.name}: ${e.message}")
+    Log.w(TAG, "Failed to check $partType in ${modelFile.name}", e)
     false
   }
 

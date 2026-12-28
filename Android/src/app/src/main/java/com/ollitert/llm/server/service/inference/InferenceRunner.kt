@@ -19,6 +19,7 @@ package com.ollitert.llm.server.service.inference
 
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.maxContextTokens
+import com.ollitert.llm.server.diagnostics.knownPartsOf
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -26,7 +27,6 @@ import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.data.prefs.isVerboseDebugEnabled
 import android.content.Context
 import android.os.SystemClock
-import android.util.Log
 import androidx.annotation.WorkerThread
 import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.R
@@ -273,7 +273,7 @@ class InferenceRunner(
 
     return if (result.error != null) {
       // Error counting is done by the caller after classifying the error via enrichLlmError()
-      logEvent("request_error id=$requestId endpoint=$endpoint error=${result.error} totalMs=${result.totalMs} ttfbMs=${result.ttfbMs} outputChars=${result.output?.length ?: 0}")
+      logEvent("request_error id=$requestId endpoint=$endpoint error=${knownPartsOf(result.error)} totalMs=${result.totalMs} ttfbMs=${result.ttfbMs} outputChars=${result.output?.length ?: 0}")
       LlmRunResult(text = null, error = result.error)
     } else {
       val outputLen = result.output?.length ?: 0
@@ -654,10 +654,10 @@ class InferenceRunner(
 
     /**
      * Extract actual token counts from LiteRT error messages.
-     * LiteRT reports context overflow as "N >= M" (e.g. "6579 >= 4000").
+     * Only for the error of the runtime itself, because a reply can quote the request.
      * Returns (actualInputTokens, maxContextTokens) or null if not a context overflow error.
      */
-    fun extractActualTokenCounts(responseBody: String): Pair<Long, Long>? =
-      InferenceMetricsCollector.extractActualTokenCounts(responseBody)
+    fun extractActualTokenCounts(error: String): Pair<Long, Long>? =
+      InferenceMetricsCollector.extractActualTokenCounts(error)
   }
 }

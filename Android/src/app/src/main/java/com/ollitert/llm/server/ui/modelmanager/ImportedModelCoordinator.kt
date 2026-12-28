@@ -19,7 +19,7 @@ package com.ollitert.llm.server.ui.modelmanager
 import android.content.Context
 import android.net.Uri
 import com.ollitert.llm.server.R
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.model.IMPORTS_DIR
 import com.ollitert.llm.server.data.repository.IMPORT_STAGE_PREFIX
 import com.ollitert.llm.server.data.repository.IMPORT_STAGE_SUFFIX

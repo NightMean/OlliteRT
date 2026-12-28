@@ -47,7 +47,7 @@ internal class GenerateHandler(
     val req = try {
       json.decodeFromString<GenReq>(body)
     } catch (e: IllegalArgumentException) {
-      return httpBadRequest("Invalid JSON: ${e.message}")
+      return httpBadRequest("Invalid JSON: ${e.message}", e)
     }
     val model = when (val sel = modelLifecycle.selectModel(null)) {
       is ModelLifecycle.ModelSelection.Ok -> sel.model

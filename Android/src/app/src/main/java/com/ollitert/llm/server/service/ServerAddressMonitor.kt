@@ -22,7 +22,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 
 /**
  * Reports changes of the local network, so that the shown server address stays correct. After a

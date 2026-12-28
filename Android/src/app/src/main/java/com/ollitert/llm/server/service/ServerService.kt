@@ -33,7 +33,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import android.os.SystemClock
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import android.widget.Toast
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.OlliteRTApplication
@@ -772,8 +772,8 @@ class ServerService : Service() {
   }
 
   /**
-   * Emits a DEBUG-level log entry with the full stack trace of a caught [Throwable].
-   * Only logs when verbose debug mode is enabled. Called from model load, inference
+   * Records the full stack trace of a caught [Throwable] in the diagnostic log.
+   * Verbose debug mode also adds it to the Logs tab. Called from model load, inference
    * gateway catch blocks, and the serve() catch-all to preserve stack traces that
    * would otherwise be reduced to just [Throwable.message].
    *
@@ -782,6 +782,8 @@ class ServerService : Service() {
    * @param modelName Optional model name for log entry context
    */
   private fun emitDebugStackTrace(t: Throwable, source: String, modelName: String? = null) {
+    // Always, because the client only gets a general error and the user cannot repeat every problem.
+    Log.e(TAG, "Exception in $source${modelName?.let { " ($it)" }.orEmpty()}", t)
     if (!ServerPrefs.isVerboseDebugEnabled(this)) return
     val traceText = "Source: $source\n${t.stackTraceToString()}"
     RequestLogStore.addEvent(

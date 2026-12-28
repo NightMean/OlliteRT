@@ -23,7 +23,7 @@ import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.prefs.ClientIpAccessPolicy
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
@@ -129,7 +129,7 @@ class KtorServer(
       }
       install(StatusPages) {
         exception<PayloadTooLargeException> { call, _ ->
-          call.respondHttpResponse(errorForPath(call, httpPayloadTooLarge("Request body exceeds the 50MB limit")))
+          call.refuse(errorForPath(call, httpPayloadTooLarge("Request body exceeds the 50MB limit")))
         }
         status(HttpStatusCode.MethodNotAllowed) { call, _ ->
           withGetLogging(call) { errorForPath(call, httpMethodNotAllowed()) }

@@ -26,9 +26,21 @@ import com.ollitert.llm.server.data.prefs.BASE64_COMPACT_THRESHOLD_CHARS
 
 object BridgeUtils {
   private val NON_ALPHANUMERIC_REGEX = Regex("[^a-z0-9]")
+  private val CLIENT_LABEL = Regex("[A-Za-z0-9._:/-]{1,100}")
+
+  /** A client can send its key in the wrong place: a long random part, a UUID, or a known start. */
+  private val KEY_IN_LABEL =
+    Regex("(?=[A-Za-z]*[0-9])[A-Za-z0-9]{24}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-|(?:^|[/:])(?:sk-|AIza)")
 
   fun normalizeModelKey(value: String): String =
     value.lowercase().replace(NON_ALPHANUMERIC_REGEX, "")
+
+  /**
+   * The diagnostic log is shared in public, and a client can send any text as a name. [normalizeModelKey]
+   * ignores most characters, so also a model name that the server accepts can contain other text.
+   */
+  fun safeClientLabel(text: String?): String =
+    if (text == null || (CLIENT_LABEL.matches(text) && KEY_IN_LABEL !in text)) text.toString() else "unknown (${text.length} characters)"
 
   fun resolveRequestedModelId(requested: String?): String {
     if (requested.isNullOrBlank()) return "local"

@@ -18,7 +18,7 @@
 package com.ollitert.llm.server.data.allowlist
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.BuildConfig
 import java.io.File
 

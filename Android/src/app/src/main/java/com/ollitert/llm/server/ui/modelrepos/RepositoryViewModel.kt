@@ -18,7 +18,7 @@ package com.ollitert.llm.server.ui.modelrepos
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ollitert.llm.server.BuildConfig

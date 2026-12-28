@@ -20,7 +20,7 @@ package com.ollitert.llm.server.service.inference
 import com.ollitert.llm.server.common.ServerMetrics
 import android.content.Context
 import android.os.SystemClock
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.prefs.LOG_STREAMING_PREVIEW_DEBOUNCE_MS
 import com.ollitert.llm.server.data.model.LogLevel
@@ -29,6 +29,7 @@ import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.model.maxContextTokens
 import com.ollitert.llm.server.common.ErrorSuggestions
+import com.ollitert.llm.server.diagnostics.knownPartsOf
 import com.ollitert.llm.server.service.formats.StreamingFormat
 import com.ollitert.llm.server.service.http.FinishReason
 import com.ollitert.llm.server.service.http.ResponseRenderer
@@ -248,7 +249,7 @@ internal class StreamState(
         append(fullText)
       }
     } catch (e: Exception) {
-      Log.e(TAG, "Error building thinking preview: ${e.message}", e)
+      Log.e(TAG, "Error building thinking preview", e)
       fullText.toString()
     }
     RequestLogStore.updatePartialText(logId, previewText)
@@ -388,7 +389,7 @@ internal class StreamState(
     markCompleted()
     val (enrichedError, kind) = InferenceMetricsCollector.enrichLlmError(error, context)
     ServerMetrics.incrementErrorCount(kind.category)
-    onLogEvent("request_error id=$requestId endpoint=$endpoint error=${error.take(200)} streaming=true")
+    onLogEvent("request_error id=$requestId endpoint=$endpoint error=${knownPartsOf(error)} streaming=true")
     val suggestion = ErrorSuggestions.suggest(kind, context)
     val oaiErrorJson = ResponseRenderer.renderJsonError(enrichedError, suggestion, kind)
     val logErrorJson = format.buildLogErrorJson(enrichedError, suggestion, kind, oaiErrorJson)
@@ -398,6 +399,7 @@ internal class StreamState(
         it.copy(
           partialText = null,
           responseBody = logErrorJson,
+          loggableError = knownPartsOf(error),
           isPending = false,
           latencyMs = elapsedMs(),
           level = LogLevel.ERROR,

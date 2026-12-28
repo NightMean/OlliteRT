@@ -16,7 +16,7 @@
 
 package com.ollitert.llm.server.service
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.prefs.CLEANUP_AWAIT_TIMEOUT_SECONDS
 import com.ollitert.llm.server.data.storage.ModelDownloadLocks
 import java.util.concurrent.CountDownLatch

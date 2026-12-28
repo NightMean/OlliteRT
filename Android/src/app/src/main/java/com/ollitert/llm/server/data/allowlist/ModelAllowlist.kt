@@ -38,7 +38,7 @@ import com.ollitert.llm.server.data.prefs.SOC
 import com.ollitert.llm.server.data.prefs.createLlmChatConfigs
 import com.ollitert.llm.server.data.prefs.createLlmChatConfigsForNpuModel
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import com.ollitert.llm.server.common.GitHubConfig

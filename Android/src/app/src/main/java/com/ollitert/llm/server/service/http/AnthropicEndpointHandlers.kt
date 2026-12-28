@@ -57,15 +57,15 @@ class AnthropicEndpointHandlers(
     val anthropicReq = try {
       AnthropicConverter.parseRequest(json, body)
     } catch (e: AnthropicConversionError) {
-      return httpAnthropicError(400, e.errorType, e.message)
+      return httpAnthropicError(400, e)
     }
 
     val convertedReq = try {
       AnthropicConverter.toInternalChatRequest(anthropicReq)
     } catch (e: AnthropicConversionError) {
-      return httpAnthropicError(400, e.errorType, e.message)
+      return httpAnthropicError(400, e)
     } catch (e: IllegalArgumentException) {
-      return httpAnthropicError(400, "invalid_request_error", "Invalid request: ${e.message}")
+      return httpAnthropicError(400, AnthropicConversionError("invalid_request_error", "Invalid request: ${e.message}", e))
     }
     ServerMetrics.incrementMessagesRequests()
 
@@ -146,7 +146,7 @@ class AnthropicEndpointHandlers(
     val anthropicReq = try {
       AnthropicConverter.parseRequest(json, body)
     } catch (e: AnthropicConversionError) {
-      return httpAnthropicError(400, e.errorType, e.message)
+      return httpAnthropicError(400, e)
     }
     // count_tokens accepts the same body as /v1/messages but max_tokens is not required.
     val converted = try {
@@ -154,9 +154,9 @@ class AnthropicEndpointHandlers(
         anthropicReq.copy(max_tokens = anthropicReq.max_tokens ?: 1)
       )
     } catch (e: AnthropicConversionError) {
-      return httpAnthropicError(400, e.errorType, e.message)
+      return httpAnthropicError(400, e)
     } catch (e: IllegalArgumentException) {
-      return httpAnthropicError(400, "invalid_request_error", "Invalid request: ${e.message}")
+      return httpAnthropicError(400, AnthropicConversionError("invalid_request_error", "Invalid request: ${e.message}", e))
     }
 
     val tools = converted.tools.orEmpty()
@@ -212,13 +212,10 @@ internal fun reshapeAnthropicJsonResponse(
         matchedStopSequence = matchedStopSequence,
       )
     } catch (e: AnthropicConversionError) {
-      return httpAnthropicError(500, e.errorType, e.message)
+      return httpAnthropicError(500, e)
     } catch (e: Exception) {
-      return httpAnthropicError(
-        500,
-        "api_error",
-        "Failed to re-shape upstream response: ${e.message ?: e.javaClass.simpleName}",
-      )
+      val message = "Failed to re-shape upstream response: ${e.message ?: e.javaClass.simpleName}"
+      return httpAnthropicError(500, AnthropicConversionError("api_error", message, e))
     }
     return response.copy(body = body)
   }

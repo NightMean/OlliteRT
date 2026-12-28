@@ -20,6 +20,7 @@ import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
+import com.ollitert.llm.server.diagnostics.QuotesClient
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
@@ -157,7 +158,13 @@ data class AnthropicErrorBody(
  * internal [ChatRequest]. The handler maps this to a 400 Anthropic-shaped error
  * response using [errorType] (e.g. "invalid_request_error") and [message].
  */
-class AnthropicConversionError(
+internal class AnthropicConversionError(
   val errorType: String,
   override val message: String,
-) : RuntimeException(message)
+  cause: Throwable? = null,
+  override val loggableMessage: String = message,
+) : RuntimeException(message, cause), QuotesClient {
+  /** For a [text] that quotes [clientText]. */
+  constructor(errorType: String, clientText: String?, text: (String?) -> String) :
+    this(errorType, text(clientText), loggableMessage = text(BridgeUtils.safeClientLabel(clientText)))
+}

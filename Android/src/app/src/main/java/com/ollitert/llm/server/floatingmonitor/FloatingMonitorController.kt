@@ -23,7 +23,7 @@ import android.graphics.Point
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import android.view.Gravity
 import android.view.WindowManager
 import com.ollitert.llm.server.MainActivity

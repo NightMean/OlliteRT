@@ -17,7 +17,7 @@
 package com.ollitert.llm.server.ui.modelmanager
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
@@ -102,7 +102,7 @@ internal suspend fun checkLocalModelFile(open: () -> FileInputStream?): ModelFil
   } catch (e: Exception) {
     if (e is CancellationException) throw e
     // Some file providers do not allow reads at a position. The user can still enter the settings.
-    Log.w(TAG, "Could not check the model file: ${e.javaClass.simpleName}")
+    Log.w(TAG, "Could not check the model file", e)
     null
   }
 }

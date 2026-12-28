@@ -17,7 +17,7 @@
 package com.ollitert.llm.server.data.prefs
 
 import android.content.SharedPreferences
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.core.content.edit
 
 private const val TAG = "OlliteRT.PrefsMigration"

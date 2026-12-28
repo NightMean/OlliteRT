@@ -20,7 +20,7 @@ import com.ollitert.llm.server.common.ServerMetrics
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy

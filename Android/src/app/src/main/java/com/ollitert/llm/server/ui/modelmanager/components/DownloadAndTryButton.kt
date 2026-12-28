@@ -21,7 +21,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Environment
 import android.os.StatFs
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts

@@ -19,7 +19,7 @@ package com.ollitert.llm.server.service.formats
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.model.ErrorKind
 
 private const val TAG = "OlliteRT.AnthropicFormat"

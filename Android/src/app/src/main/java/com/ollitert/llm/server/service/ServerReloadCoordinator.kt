@@ -17,7 +17,7 @@
 package com.ollitert.llm.server.service
 
 import com.ollitert.llm.server.common.ServerMetrics
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.repository.RequestLogStore

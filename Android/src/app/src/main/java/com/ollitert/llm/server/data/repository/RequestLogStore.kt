@@ -21,7 +21,10 @@ import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.RequestLogEntry
 import com.ollitert.llm.server.data.prefs.HARD_MAX_IN_MEMORY_ENTRIES
 import com.ollitert.llm.server.data.prefs.HARD_MAX_RETAINED_LOG_BODY_CHARS
+import com.ollitert.llm.server.diagnostics.Log
 
+import com.ollitert.llm.server.diagnostics.knownPartsOf
+import com.ollitert.llm.server.service.inference.BridgeUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -138,6 +141,12 @@ object RequestLogStore {
    */
   private val earlyStops = ConcurrentHashMap<String, CancelSource>()
 
+  /**
+   * Requests that did not end yet, without their texts. A full or cleared list does not have them any
+   * more when they end, but the diagnostic log still needs their failure.
+   */
+  private val running = ConcurrentHashMap<String, RequestLogEntry>()
+
   private val _entries = MutableStateFlow<List<RequestLogEntry>>(emptyList())
   val entries: StateFlow<List<RequestLogEntry>> = _entries.asStateFlow()
 
@@ -163,6 +172,7 @@ object RequestLogStore {
         if (size > cap) removeAt(lastIndex)
       }.enforceBodyBudget(bodyBudgetChars)
     }
+    if (entry.isPending) running[entry.id] = entry.withoutTexts()
     persistenceCallback?.onEntryAdded(entry)
   }
 
@@ -197,6 +207,14 @@ object RequestLogStore {
       current.toMutableList().also { it[index] = transformed }.enforceBodyBudget(bodyBudgetChars)
     }
 
+    val isListed = newEntry != null
+    running.computeIfPresent(id) { _, entry ->
+      if (!isListed) {
+        oldEntry = entry
+        newEntry = transform(entry)
+      }
+      newEntry?.takeIf { it.isPending }?.withoutTexts()
+    }
     val old = oldEntry ?: return
     val updated = newEntry ?: return
     // Only notify persistence for terminal state changes (pending→complete or cancelled).
@@ -204,12 +222,13 @@ object RequestLogStore {
     val isTerminal = (old.isPending && !updated.isPending) ||
       (!old.isCancelled && updated.isCancelled)
     if (isTerminal) {
+      recordFailedRequest(updated)
       earlyStops.remove(id)
       _pendingPartialText.update { current ->
         if (current.first == id) "" to null else current
       }
     }
-    persistenceCallback?.onEntryUpdated(updated, isTerminal)
+    if (isListed) persistenceCallback?.onEntryUpdated(updated, isTerminal)
   }
 
   /** Register a cancellation callback for an in-flight request. */
@@ -286,7 +305,7 @@ object RequestLogStore {
       cancelled.clear()
       current.map { entry ->
         if (entry.isPending) {
-          val updated = entry.copy(isPending = false, isCancelled = true, statusCode = 499)
+          val updated = entry.asCancelled()
           cancelled += updated
           updated
         } else entry
@@ -298,7 +317,17 @@ object RequestLogStore {
         if (current.first in cancelledIds) "" to null else current
       }
     }
-    cancelled.forEach { persistenceCallback?.onEntryUpdated(it, isTerminal = true) }
+    cancelled.forEach {
+      running.remove(it.id)
+      recordFailedRequest(it)
+      persistenceCallback?.onEntryUpdated(it, isTerminal = true)
+    }
+    val listed = _entries.value.mapTo(HashSet()) { it.id }
+    for (id in running.keys - listed) {
+      val entry = running.remove(id)?.asCancelled() ?: continue
+      recordFailedRequest(entry)
+      cancelled += entry
+    }
     for (entry in cancelled) {
       if (entry.id in callbacks) continue
       earlyStops[entry.id] = source
@@ -399,6 +428,10 @@ object RequestLogStore {
    *     "text": "full prompt text..."
    *   }
    *   ```
+   *
+   * @param loggableMessage Replaces [message] in the diagnostic log, for a message with text of the client.
+   * @param unsafeDetails Text of a library, such as an error. The Logs tab shows it after [message], and
+   *   the diagnostic log gets only its known parts.
    */
   fun addEvent(
     message: String,
@@ -406,12 +439,15 @@ object RequestLogStore {
     modelName: String? = null,
     category: EventCategory = EventCategory.GENERAL,
     body: String? = null,
+    unsafeDetails: String? = null,
+    loggableMessage: String? = null,
   ) {
+    recordEvent(loggableMessage ?: message, level, category, unsafeDetails)
     add(
       RequestLogEntry(
         id = "event-${System.currentTimeMillis()}-${idCounter.incrementAndGet()}",
         method = "EVENT",
-        path = message,
+        path = listOfNotNull(message, unsafeDetails).joinToString(": "),
         requestBody = body,
         level = level,
         modelName = modelName,
@@ -426,6 +462,7 @@ object RequestLogStore {
    */
   fun resetForTesting() {
     _entries.value = emptyList()
+    running.clear()
     _pendingPartialText.value = "" to null
     pendingCancellations.clear()
     earlyStops.clear()
@@ -436,6 +473,37 @@ object RequestLogStore {
   }
 }
 
+private const val DIAGNOSTIC_TAG = "OlliteRT.Activity"
+
+/** Copies an event to the diagnostic log. Its body stays out, because it can contain prompts. */
+private fun recordEvent(message: String, level: LogLevel, category: EventCategory, unsafeDetails: String?) {
+  // Changed prompts follow the colon, and the warmup answer of the model follows the arrow.
+  val safeMessage = if (category == EventCategory.PROMPT) message.substringBefore(':') else message.substringBefore(" → \"")
+  val text = safeMessage + unsafeDetails?.let { ": ${knownPartsOf(it)}" }.orEmpty()
+  when (level) {
+    LogLevel.ERROR -> Log.e(DIAGNOSTIC_TAG, text)
+    LogLevel.WARNING -> Log.w(DIAGNOSTIC_TAG, text)
+    LogLevel.INFO -> Log.note(DIAGNOSTIC_TAG, text)
+    LogLevel.DEBUG -> Log.i(DIAGNOSTIC_TAG, text)
+  }
+}
+
+private fun recordFailedRequest(entry: RequestLogEntry) {
+  if (!entry.isCancelled && entry.statusCode < 400 && entry.level != LogLevel.ERROR) return
+  // The kind of the failure first, because the start of the message decides what is a repetition.
+  val text = "Request ${if (entry.isCancelled) "cancelled" else "failed"}: ${entry.statusCode} ${entry.errorKind} " +
+    "${BridgeUtils.safeClientLabel(entry.path.substringBefore('?'))} id=${entry.id} latencyMs=${entry.latencyMs} streaming=${entry.isStreaming} " +
+    "inputTokens=${entry.inputTokenEstimate} maxTokens=${entry.maxContextTokens} model=${entry.modelName} " +
+    "byUser=${entry.cancelledByUser} error=${entry.loggableError}"
+  // A busy server and a wrong request are normal, so they belong to the details.
+  val isServerFailure = !entry.isCancelled && entry.statusCode != 503 && entry.statusCode !in 400..499
+  if (isServerFailure) Log.e(DIAGNOSTIC_TAG, text) else Log.i(DIAGNOSTIC_TAG, text)
+}
+
+private fun RequestLogEntry.asCancelled() = copy(isPending = false, isCancelled = true, statusCode = 499)
+
+private fun RequestLogEntry.withoutTexts() =
+  copy(requestBody = null, responseBody = null, partialText = null, compactionDetails = null, compactedPrompt = null)
 
 /** Memory cost proxy for one retained entry: its stored body payloads. */
 private fun RequestLogEntry.bodyChars(): Long =

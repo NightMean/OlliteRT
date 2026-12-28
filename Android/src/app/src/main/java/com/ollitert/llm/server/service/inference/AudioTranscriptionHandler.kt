@@ -24,7 +24,7 @@ import com.ollitert.llm.server.service.http.*
 
 import android.content.Context
 import android.os.SystemClock
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.prefs.DEFAULT_STT_TRANSCRIPTION_PROMPT_TEXT
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
@@ -91,7 +91,7 @@ class AudioTranscriptionHandler(
     val temperature = try {
       parseTranscriptionTemperature(temperatureStr)
     } catch (e: ConfigFieldException) {
-      return httpBadRequest(e.message ?: "Invalid temperature: expected a finite number")
+      return httpBadRequest(e.message ?: "Invalid temperature: expected a finite number", e)
     }
     val responseFormat = fields["response_format"]?.takeIf { it.isNotBlank() } ?: "json"
 
@@ -143,7 +143,7 @@ class AudioTranscriptionHandler(
       }
       audioBytes = AudioPreprocessor.ensureMono(fileBytes, format)
     } catch (e: IllegalArgumentException) {
-      return httpBadRequest(e.message ?: "Audio preprocessing failed.")
+      return httpBadRequest(e.message ?: "Audio preprocessing failed.", e)
     }
     val preprocessMs = SystemClock.elapsedRealtime() - preprocessStart
 

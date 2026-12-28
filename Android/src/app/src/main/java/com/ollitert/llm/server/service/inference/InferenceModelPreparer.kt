@@ -17,7 +17,7 @@
 package com.ollitert.llm.server.service.inference
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.Model
@@ -56,7 +56,10 @@ internal object InferenceModelPreparer {
 
     if (model.instance != null) {
       // Checked before the working engine is closed, so that text requests still work afterwards.
-      LiteRtEngineFactory.storageErrorForReload(context, model)?.let { return it }
+      LiteRtEngineFactory.storageErrorForReload(context, model)?.let {
+        Log.e(TAG, "'${model.name}' cannot be loaded again: $it")
+        return it
+      }
       Log.i(TAG, "Re-initializing model for vision/audio support")
       ServerLlmModelHelper.safeCleanup(model)
     }

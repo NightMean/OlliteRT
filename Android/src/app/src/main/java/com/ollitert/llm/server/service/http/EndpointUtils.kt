@@ -39,6 +39,7 @@ import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.llmSupportImage
 import com.ollitert.llm.server.data.model.maxContextTokens
+import com.ollitert.llm.server.diagnostics.knownPartsOf
 import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.inference.LlmRunResult
 import com.ollitert.llm.server.service.inference.PromptCompactor
@@ -92,11 +93,22 @@ internal fun handleBlockingInferenceError(
   val suggestion = ErrorSuggestions.suggest(kind, context)
   if (logId != null) {
     val errorJson = ResponseRenderer.renderJsonError(errorMsg, suggestion, kind)
-    RequestLogStore.update(logId) { it.copy(responseBody = errorJson, level = LogLevel.ERROR, errorKind = kind) }
+    val actualTokens = llmError?.let(InferenceRunner::extractActualTokenCounts)
+    RequestLogStore.update(logId) {
+      it.copy(
+        responseBody = errorJson,
+        level = LogLevel.ERROR,
+        errorKind = kind,
+        inputTokenEstimate = actualTokens?.first ?: it.inputTokenEstimate,
+        maxContextTokens = actualTokens?.second ?: it.maxContextTokens,
+        isExactTokenCount = actualTokens != null || it.isExactTokenCount,
+      )
+    }
   }
   // The request itself is the problem here. With a 500, clients send the same request again.
   val isClientError = kind == ErrorKind.CONTEXT_OVERFLOW
   val response = httpJsonError(if (isClientError) 400 else 500, errorMsg, suggestion, kind)
+    .copy(loggableError = llmError?.let(::knownPartsOf))
   // The OpenAI and Anthropic libraries send a request again after a 500. After a stop by the
   // user or a timeout, the phone would generate the same answer up to two more times. After a
   // server stop, a quick repeat usually fails, because the model is not loaded yet, and hides the reason.

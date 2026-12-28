@@ -20,7 +20,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.SocketException

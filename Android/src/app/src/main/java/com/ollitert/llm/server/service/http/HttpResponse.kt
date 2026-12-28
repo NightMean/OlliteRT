@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service.http
 
+import com.ollitert.llm.server.diagnostics.describeError
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -29,6 +30,8 @@ sealed class HttpResponse {
     override val statusCode: Int,
     val body: String,
     val extraHeaders: Map<String, String> = emptyMap(),
+    /** The error for the diagnostic log, which must not contain text of the client or of a library. */
+    val loggableError: String? = null,
   ) : HttpResponse()
 
   data class Binary(
@@ -51,14 +54,24 @@ sealed class HttpResponse {
 
 fun httpOkJson(body: String) = HttpResponse.Json(200, body)
 
+/** [error] goes to the diagnostic log. For the text of an exception, use [httpBadRequest] with its cause. */
 fun httpJsonError(statusCode: Int, error: String, suggestion: String? = null, kind: ErrorKind? = null) =
-  HttpResponse.Json(statusCode, ResponseRenderer.renderJsonError(error, suggestion, kind, statusCode))
+  HttpResponse.Json(statusCode, ResponseRenderer.renderJsonError(error, suggestion, kind, statusCode), loggableError = error)
 
 fun httpBadRequest(msg: String) = httpJsonError(400, msg)
+
+/** For a [text] that quotes [clientText]. The diagnostic log gets only a label of it. */
+internal fun httpBadRequest(clientText: String?, text: (String?) -> String) =
+  httpBadRequest(text(clientText)).copy(loggableError = text(BridgeUtils.safeClientLabel(clientText)))
+
+/** [msg] can have the text of [cause], which can quote the request. The diagnostic log gets only its safe parts. */
+fun httpBadRequest(msg: String, cause: Exception) = httpBadRequest(msg).copy(loggableError = describeError(cause))
+
 fun httpNotFound(error: String = "not_found") = httpJsonError(404, error)
 fun httpUnauthorized(error: String) = HttpResponse.Json(
   401, ResponseRenderer.renderJsonError(error, statusCode = 401),
   extraHeaders = mapOf("WWW-Authenticate" to "Bearer"),
+  loggableError = error,
 )
 fun httpMethodNotAllowed() = httpJsonError(405, "method_not_allowed")
 fun httpPayloadTooLarge(error: String) = httpJsonError(413, error)
@@ -66,12 +79,14 @@ fun httpInternalError(error: String, suggestion: String? = null, kind: ErrorKind
 fun httpServiceUnavailable(error: String) = HttpResponse.Json(
   503, ResponseRenderer.renderJsonError(error, statusCode = 503),
   extraHeaders = mapOf("Retry-After" to "5"),
+  loggableError = error,
 )
 
 fun ModelLifecycle.ModelSelection.Error.toHttpResponse() = HttpResponse.Json(
   statusCode = statusCode,
   body = ResponseRenderer.renderJsonError(message, statusCode = statusCode),
   extraHeaders = buildMap { retryAfterSeconds?.let { put("Retry-After", it.toString()) } },
+  loggableError = loggableMessage,
 )
 
 /**
@@ -87,4 +102,9 @@ fun httpAnthropicError(statusCode: Int, errorType: String, message: String): Htt
     statusCode = statusCode,
     body = ResponseRenderer.renderAnthropicError(errorType, message),
     extraHeaders = if (statusCode == 401) mapOf("WWW-Authenticate" to "Bearer") else emptyMap(),
+    loggableError = message,
   )
+
+/** The client gets the text of [error], which can quote its request. The diagnostic log gets only the safe parts. */
+internal fun httpAnthropicError(statusCode: Int, error: AnthropicConversionError): HttpResponse.Json =
+  httpAnthropicError(statusCode, error.errorType, error.message).copy(loggableError = describeError(error))

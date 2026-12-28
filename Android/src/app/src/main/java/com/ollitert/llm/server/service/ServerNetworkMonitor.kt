@@ -17,7 +17,7 @@
 package com.ollitert.llm.server.service
 
 import android.content.Context
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.getWifiIpAddress
 import com.ollitert.llm.server.data.prefs.BindAddressResult

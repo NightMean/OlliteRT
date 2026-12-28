@@ -28,6 +28,7 @@ import android.app.PendingIntent
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.isNotifShowRequestCount
 
@@ -51,7 +52,7 @@ object NotificationHelper {
   fun createChannel(context: Context) {
     val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
     if (mgr == null) {
-      android.util.Log.e(TAG, "NotificationManager unavailable — cannot create channel")
+      Log.e(TAG, "NotificationManager unavailable — cannot create channel")
       return
     }
     val ch = NotificationChannel(
@@ -116,7 +117,7 @@ object NotificationHelper {
     val notification = build(context, title, text, contentIntent, stopIntent, copyIntent, resetPositionIntent, showProgress)
     val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
     if (mgr == null) {
-      android.util.Log.e(TAG, "NotificationManager unavailable — cannot update notification")
+      Log.e(TAG, "NotificationManager unavailable — cannot update notification")
       return
     }
     mgr.notify(NOTIFICATION_ID, notification)

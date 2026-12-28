@@ -16,7 +16,7 @@
 
 package com.ollitert.llm.server.data.allowlist
 
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.common.SOC
 import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.UnsupportedModelVariant

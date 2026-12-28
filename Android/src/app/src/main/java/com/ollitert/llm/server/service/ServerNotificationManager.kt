@@ -26,7 +26,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import androidx.core.app.NotificationCompat
 import com.ollitert.llm.server.MainActivity
 import com.ollitert.llm.server.R

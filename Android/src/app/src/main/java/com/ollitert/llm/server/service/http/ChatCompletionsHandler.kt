@@ -56,7 +56,7 @@ internal class ChatCompletionsHandler(
     val req = try {
       json.decodeFromString<ChatRequest>(body)
     } catch (e: IllegalArgumentException) {
-      return httpBadRequest("Invalid JSON: ${e.message}")
+      return httpBadRequest("Invalid JSON: ${e.message}", e)
     }
     return runChatCompletion(
       req = req,
@@ -220,7 +220,7 @@ internal class ChatCompletionsHandler(
         prepared = preparedMedia,
       )
     } catch (e: InvalidMediaException) {
-      return ChatCompletionExecution(httpBadRequest(e.message.orEmpty()), requestId = requestId)
+      return ChatCompletionExecution(httpBadRequest(e.message.orEmpty(), e), requestId = requestId)
     }
     val images = if (model.llmSupportImage) {
       sentCompaction.remainingImages(decodedImages, sentText = prompt)

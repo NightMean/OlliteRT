@@ -16,11 +16,12 @@
 
 package com.ollitert.llm.server.service.http
 
-import android.util.Log
 import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.runtime.ConversationCacheTracker.CalledTool
 import com.ollitert.llm.server.runtime.ConversationCacheTracker.ConversationTurn
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
+import com.ollitert.llm.server.service.inference.BridgeUtils
 import com.ollitert.llm.server.service.inference.SchemaInjectionBridge
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -69,7 +70,7 @@ internal fun calledTools(calls: List<ToolCall>): List<CalledTool> = calls.map { 
   val arguments = try {
     Json.parseToJsonElement(call.function.arguments)
   } catch (e: SerializationException) {
-    Log.w(TAG, "Arguments of '${call.function.name}' are not JSON: ${e.javaClass.simpleName}")
+    Log.w(TAG, "Arguments of '${BridgeUtils.safeClientLabel(call.function.name)}' are not JSON: ${e.javaClass.simpleName}")
     JsonPrimitive(call.function.arguments)
   }
   CalledTool(call.function.name, arguments)

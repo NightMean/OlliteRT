@@ -25,7 +25,7 @@ import com.ollitert.llm.server.data.model.ErrorKind
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.RequestLogEntry
-import android.util.Log
+import com.ollitert.llm.server.diagnostics.Log
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 

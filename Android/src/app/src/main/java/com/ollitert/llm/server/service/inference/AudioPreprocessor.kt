@@ -92,7 +92,7 @@ object AudioPreprocessor {
       bytes[2] == 0xDF.toByte() &&
       bytes[3] == 0xA3.toByte()
     ) {
-      throw IllegalArgumentException(
+      throw InvalidInputException(
         "WebM/Matroska audio is not supported. Convert to WAV, MP3, OGG, or FLAC before sending."
       )
     }
@@ -180,7 +180,7 @@ object AudioPreprocessor {
 
   private fun ensureMonoWav(bytes: ByteArray): ByteArray {
     if (bytes.size < 12) {
-      throw IllegalArgumentException("WAV file too small to be valid (${bytes.size} bytes).")
+      throw InvalidInputException("WAV file too small to be valid (${bytes.size} bytes).")
     }
 
     // Scan RIFF chunks from offset 12 to find "fmt " and "data"
@@ -215,17 +215,17 @@ object AudioPreprocessor {
     }
 
     val resolvedFmtOffset =
-      fmtOffset ?: throw IllegalArgumentException("WAV file is missing the required 'fmt ' chunk.")
+      fmtOffset ?: throw InvalidInputException("WAV file is missing the required 'fmt ' chunk.")
     val resolvedFmtSize =
-      fmtSize ?: throw IllegalArgumentException("WAV file is missing the required 'fmt ' chunk.")
+      fmtSize ?: throw InvalidInputException("WAV file is missing the required 'fmt ' chunk.")
     val resolvedDataOffset =
       dataOffset
-        ?: throw IllegalArgumentException("WAV file is missing the required 'data' chunk.")
+        ?: throw InvalidInputException("WAV file is missing the required 'data' chunk.")
     val resolvedDataSize = dataSize ?: 0
 
     // fmt chunk must be at least 16 bytes (standard PCM header)
     if (resolvedFmtSize < 16 || resolvedFmtOffset + 16 > bytes.size) {
-      throw IllegalArgumentException("WAV 'fmt ' chunk is too small or truncated.")
+      throw InvalidInputException("WAV 'fmt ' chunk is too small or truncated.")
     }
 
     val formatTag = readInt16LE(bytes, resolvedFmtOffset)
@@ -237,7 +237,7 @@ object AudioPreprocessor {
     // Only process uncompressed PCM — other format tags (ADPCM, IEEE float, etc.)
     // would require format-specific arithmetic to downmix
     if (formatTag != WAV_FORMAT_PCM.toInt()) {
-      throw IllegalArgumentException(
+      throw InvalidInputException(
         "Unsupported WAV format tag $formatTag. Only uncompressed PCM (format tag 1) is supported."
       )
     }
@@ -246,14 +246,14 @@ object AudioPreprocessor {
     if (channels == 1) return bytes
 
     if (channels != 2) {
-      throw IllegalArgumentException(
+      throw InvalidInputException(
         "WAV has $channels channels. Only mono (1) and stereo (2) are supported."
       )
     }
 
     // Only 16-bit PCM downmix is implemented — other depths need different arithmetic
     if (bitsPerSample != 16) {
-      throw IllegalArgumentException(
+      throw InvalidInputException(
         "Stereo WAV downmix requires 16-bit PCM. Got ${bitsPerSample}-bit. " +
           "Convert to 16-bit mono before sending."
       )
