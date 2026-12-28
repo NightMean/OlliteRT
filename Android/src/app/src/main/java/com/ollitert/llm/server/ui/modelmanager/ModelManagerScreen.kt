@@ -288,22 +288,19 @@ fun ModelManagerScreen(
 
   // Not inside the card, because a card that leaves the visible part of the list closes its dialogs.
   // A larger font or a smaller window moves cards.
-  var settingsModelName by rememberSaveable { mutableStateOf<String?>(null) }
-  val settingsModel = uiState.models.find { it.name == settingsModelName }
+  var settingsModelKey by rememberSaveable { mutableStateOf<String?>(null) }
+  val settingsModel = uiState.models.find { it.listKey() == settingsModelKey }
   LaunchedEffect(settingsModel == null, uiState.loadingModelAllowlist) {
-    if (settingsModel == null && !uiState.loadingModelAllowlist) settingsModelName = null
+    if (settingsModel == null && !uiState.loadingModelAllowlist) settingsModelKey = null
   }
   if (settingsModel != null) {
     // The key keeps restored values with their model.
-    key(settingsModel.name) {
-      ModelSettings(settingsModel, viewModel, serverStatus, activeModelName, onDismiss = { settingsModelName = null })
+    key(settingsModelKey) {
+      ModelSettings(settingsModel, viewModel, serverStatus, activeModelName, onDismiss = { settingsModelKey = null })
     }
   }
 
-  val modelKey: (ModelGroup) -> String = { (variants) ->
-    val model = variants.first()
-    "model:${model.sourceRepositoryId}:${model.name}:${model.downloadFileName}"
-  }
+  val modelKey: (ModelGroup) -> String = { (variants) -> variants.first().listKey() }
   val modelCard: @Composable LazyItemScope.(ModelGroup) -> Unit = { group ->
     val model = group.primary
     if (group.variants.size > 1) ModelVariantCard(
@@ -311,7 +308,7 @@ fun ModelManagerScreen(
       modelManagerViewModel = viewModel,
       onModelClicked = handleClickModel,
       onBenchmarkClicked = onBenchmarkClicked,
-      onOpenSettings = { settingsModelName = it.name },
+      onOpenSettings = { settingsModelKey = it.listKey() },
       serverStatus = serverStatus,
       activeModelName = activeModelName,
       lastError = lastError,
@@ -324,7 +321,7 @@ fun ModelManagerScreen(
       modelManagerViewModel = viewModel,
       onModelClicked = handleClickModel,
       onBenchmarkClicked = onBenchmarkClicked,
-      onOpenSettings = { settingsModelName = it.name },
+      onOpenSettings = { settingsModelKey = it.listKey() },
       showBenchmarkButton = model.runtimeType == RuntimeType.LITERT_LM,
       serverStatus = serverStatus,
       activeModelName = activeModelName,
@@ -679,6 +676,9 @@ fun ModelManagerScreen(
   }
 
 }
+
+/** An imported model and models of other lists can have the same name. */
+private fun Model.listKey(): String = "model:$sourceRepositoryId:$name:$downloadFileName"
 
 internal fun nextModelScopeAccessFailure(
   statuses: Collection<ModelDownloadStatus>,
