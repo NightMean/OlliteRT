@@ -39,11 +39,8 @@ internal class AnthropicMessagesFormat(
   override val stopSequences: List<String>?,
   private val tools: List<ToolSpec>?,
   private val hasSchemaInjection: Boolean,
-  // Verbose-debug only: when true, log SSE event counter + first-event timing so
-  // disconnect-vs-stall cases can be distinguished post-hoc. Cheap (one Log.i per
-  // event), but still gated to avoid spamming logcat in normal use.
-  private val verboseDebug: Boolean = false,
   private val estimatedInputTokens: Int = 0,
+  private val requestId: String? = null,
 ) : StreamingFormat {
   private val msgId = "msg_${java.util.UUID.randomUUID().toString().replace("-", "").take(24)}"
   override val sourceTag = "executeStreaming_messages"
@@ -60,17 +57,17 @@ internal class AnthropicMessagesFormat(
   private val thinkingBuffer = StringBuilder()
 
   private var sseEventCount = 0
-  private var firstEmitNanos = 0L
   private val createdNanos = System.nanoTime()
 
   private suspend fun emitSse(writer: SseWriter, eventName: String, payload: String) {
     writer.emit(ResponseRenderer.emitSseEvent(eventName, payload))
     sseEventCount += 1
-    if (verboseDebug && firstEmitNanos == 0L) {
-      firstEmitNanos = System.nanoTime()
-      val ms = (firstEmitNanos - createdNanos) / 1_000_000
-      Log.i(TAG, "ANTHROPIC_SSE first_emit msgId=$msgId firstEventMs=$ms event=$eventName")
-    }
+  }
+
+  /** Shows if a client stopped too early, or if this server sent an incomplete answer. */
+  private fun logStreamEnd(writer: SseWriter, outcome: String, details: String = "") {
+    val totalMs = (System.nanoTime() - createdNanos) / 1_000_000
+    Log.i(TAG, "ANTHROPIC_SSE $outcome id=$requestId events=$sseEventCount totalMs=$totalMs clientGone=${writer.isCancelled}$details")
   }
 
   override val emitsHeaderEarly: Boolean = true
@@ -156,10 +153,7 @@ internal class AnthropicMessagesFormat(
     val delta = """{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":0,"output_tokens":0}}"""
     emitSse(writer, "message_delta", delta)
     emitSse(writer, "message_stop", """{"type":"message_stop"}""")
-    if (verboseDebug) {
-      val totalMs = (System.nanoTime() - createdNanos) / 1_000_000
-      Log.i(TAG, "ANTHROPIC_SSE cancellation msgId=$msgId totalEvents=$sseEventCount totalMs=$totalMs")
-    }
+    logStreamEnd(writer, "cancellation")
     writer.finish()
   }
 
@@ -194,10 +188,7 @@ internal class AnthropicMessagesFormat(
     // ("$error — $suggestion"), so do NOT append it again here.
     val payload = """{"type":"error","error":{"type":"${BridgeUtils.escapeSseText(anthropicErrorType)}","message":"${BridgeUtils.escapeSseText(enrichedMessage)}"}}"""
     emitSse(writer, "error", payload)
-    if (verboseDebug) {
-      val totalMs = (System.nanoTime() - createdNanos) / 1_000_000
-      Log.i(TAG, "ANTHROPIC_SSE error msgId=$msgId errorType=$anthropicErrorType totalEvents=$sseEventCount totalMs=$totalMs")
-    }
+    logStreamEnd(writer, "error", " errorType=$anthropicErrorType")
   }
 
   override fun buildLogErrorJson(enrichedMessage: String, suggestion: String?, kind: ErrorKind, oaiErrorJson: String): String {
@@ -304,10 +295,7 @@ internal class AnthropicMessagesFormat(
     val deltaPayload = """{"type":"message_delta","delta":{"stop_reason":"$stopReason","stop_sequence":$stopSequenceField},"usage":{"input_tokens":$promptTokens,"output_tokens":$completionTokens}}"""
     emitSse(writer, "message_delta", deltaPayload)
     emitSse(writer, "message_stop", """{"type":"message_stop"}""")
-    if (verboseDebug) {
-      val totalMs = (System.nanoTime() - createdNanos) / 1_000_000
-      Log.i(TAG, "ANTHROPIC_SSE complete msgId=$msgId stopReason=$stopReason promptTokens=$promptTokens completionTokens=$completionTokens totalEvents=$sseEventCount totalMs=$totalMs")
-    }
+    logStreamEnd(writer, "complete", " stopReason=$stopReason promptTokens=$promptTokens completionTokens=$completionTokens")
     writer.finish()
     return parsedToolCalls
   }

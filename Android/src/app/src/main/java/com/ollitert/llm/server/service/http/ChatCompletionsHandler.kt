@@ -238,7 +238,7 @@ internal class ChatCompletionsHandler(
         ?: model.configValues.thinkingBudgetTokens()?.takeIf { it > 0 }
     } else null
 
-    logEvent("request_start id=$requestId endpoint=$endpoint bodyLength=$bodyLength promptChars=${prompt.length} images=${images.size} audio=${audioClips.size} model=$requestedId resolved=${model.name}" +
+    logEvent("request_start id=$requestId logId=$logId endpoint=$endpoint bodyLength=$bodyLength promptChars=${prompt.length} images=${images.size} audio=${audioClips.size} model=$requestedId resolved=${model.name}" +
       (effectiveThinkingBudget?.let { " thinkBudget=$it" } ?: ""))
 
     if (prompt.isBlank() && images.isEmpty() && audioClips.isEmpty()) {
@@ -337,9 +337,7 @@ internal class ChatCompletionsHandler(
           samplerConfig = samplerConfig,
         ),
       )
-      if (prefs.verboseDebug) {
-        logEvent("request_incremental id=$requestId endpoint=$endpoint decision=${decision.kind} reason=${decision.reason}")
-      }
+      logEvent("request_incremental id=$requestId endpoint=$endpoint decision=${decision.kind} reason=${decision.reason}")
       ConversationPreparation(
         incrementalUserText = decision.newUserText.takeIf { decision.kind == IncrementalDecision.Kind.EXTEND },
         cacheGeneration = decision.cacheGeneration,

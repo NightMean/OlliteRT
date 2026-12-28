@@ -21,6 +21,7 @@ import com.ollitert.llm.server.data.allowlist.DiscoveredModels
 import com.ollitert.llm.server.data.allowlist.DiscoveredProvider
 import com.ollitert.llm.server.data.allowlist.ModelScopeSite
 import com.ollitert.llm.server.data.storage.DiscoveredModelRemoval
+import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
 import java.io.File
@@ -28,6 +29,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+private const val TAG = "OlliteRT.DiscoveredModels"
 
 internal data class DiscoveredCatalogSnapshot(
   val entries: List<DiscoveredModelEntry>,
@@ -94,7 +97,10 @@ internal class DefaultDiscoveredModelsRepository(
     configuration: ImportedModel, site: ModelScopeSite,
   ): String? = DiscoveredModels(requireDirectory(), provider)
     .addConfiguredFile(repository, path, revision, size, configuration, site)
-    ?.also { invalidate(provider) }
+    ?.also {
+      invalidate(provider)
+      Log.note(TAG, "The user added the model $it from ${provider.displayName} ($size bytes)")
+    }
 
   @Synchronized
   override fun updateDefaults(

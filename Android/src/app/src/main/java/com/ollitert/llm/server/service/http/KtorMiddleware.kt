@@ -155,13 +155,22 @@ private suspend fun requireAuthToken(call: ApplicationCall, expected: String): B
   return false
 }
 
-private const val MAX_LOGGED_PATH_CHARS = 100
+private const val MAX_LOGGED_CLIENT_CHARS = 200
+
+/** Many problems come from one client or one version of it. */
+internal fun ApplicationCall.logReceived(logId: String) {
+  Log.i(TAG, "request_received logId=$logId path=${BridgeUtils.safeClientLabel(request.path())} " +
+    "client=\"${clientProgram()}\"" +
+    request.headers["anthropic-version"]?.let { " anthropicVersion=${BridgeUtils.safeClientLabel(it)}" }.orEmpty())
+}
+
+private fun ApplicationCall.clientProgram() = request.headers[HttpHeaders.UserAgent].orEmpty().take(MAX_LOGGED_CLIENT_CHARS)
 
 /** The diagnostic log gets other requests from their entry in the Logs tab when they end, but not these. */
 internal suspend fun ApplicationCall.refuse(response: HttpResponse.Json) {
   // What the client can change comes last, because the log finds repetitions by the start.
   Log.w(TAG, "Request refused: ${response.statusCode} ${response.loggableError} for ${BridgeUtils.safeClientLabel(request.local.method.value)} " +
-    "${request.path().take(MAX_LOGGED_PATH_CHARS)} bytes=${request.headers[HttpHeaders.ContentLength]?.toLongOrNull()}")
+    "${BridgeUtils.safeClientLabel(request.path())} bytes=${request.headers[HttpHeaders.ContentLength]?.toLongOrNull()} client=\"${clientProgram()}\"")
   respondHttpResponse(response)
 }
 
@@ -389,9 +398,11 @@ internal suspend fun withGetLoggingForSettings(
     ),
   )
 
+  // Only for a request that fails, because dashboards call these routes every few seconds.
   val response = try {
     handler()
   } catch (e: kotlinx.coroutines.CancellationException) {
+    call.logReceived(logId)
     RequestLogStore.unregisterCancellation(logId)
     RequestLogStore.update(logId) {
       it.copy(isPending = false, isCancelled = true, statusCode = 499, latencyMs = SystemClock.elapsedRealtime() - startMs)
@@ -402,12 +413,14 @@ internal suspend fun withGetLoggingForSettings(
     emitDebugStackTrace(e, "ktor_get_catch_all", null)
     httpInternalError("internal_error")
   } catch (e: Error) {
+    call.logReceived(logId)
     RequestLogStore.unregisterCancellation(logId)
     RequestLogStore.update(logId) {
       it.copy(isPending = false, statusCode = 500, loggableError = describeError(e), level = LogLevel.ERROR, latencyMs = SystemClock.elapsedRealtime() - startMs)
     }
     throw e
   }
+  if (response.statusCode >= 400) call.logReceived(logId)
 
   val responseBodySnapshot = when (response) {
     is HttpResponse.Json -> response.body
@@ -577,6 +590,8 @@ private suspend fun withRequestLoggingBody(
       isPending = true,
     ),
   )
+
+  call.logReceived(logId)
 
   val sseExtraHeaders = mapOf("x-request-id" to logId)
   var requestBodySnapshot: String? = null

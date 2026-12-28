@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.diagnostics
 
+import android.os.Looper
 import com.ollitert.llm.server.common.createDirectories
 import java.io.File
 import java.io.RandomAccessFile
@@ -34,8 +35,6 @@ internal const val DIAGNOSTIC_LOG_TAG = "OlliteRT.DiagnosticLog"
 private const val MAX_QUEUED_LINES = 500
 private const val MAX_MESSAGE_CHARS = 2_000
 
-/** More than a message can have in the file, because the removal of private data can make it shorter. */
-private const val MAX_QUEUED_MESSAGE_CHARS = 4 * MAX_MESSAGE_CHARS
 private const val IDLE_THREAD_SECONDS = 30L
 private const val MAX_TRACKED_MESSAGES = 200
 private const val COMPARED_CHARS = 80
@@ -128,16 +127,19 @@ internal class DiagnosticLog(
   ) {
     try {
       // A message can contain a value of a client with many MB, and many messages can wait.
-      val text = message.take(MAX_QUEUED_MESSAGE_CHARS)
+      val text = message.take(MAX_UNFILTERED_CHARS)
       // A client that repeats a failing request all day must not push out the rest.
       val file = if (isImportant && !isRepeatedOften("$level$tag$text", time)) important else details
       val needsState = hasState && file === important
-      // An error needs the memory of this moment. A note must not hold up its caller, often the main thread.
-      val stateOfError = if (needsState && level == 'E') stateOrNull() else null
+      // An error needs the memory of this moment, but the main thread must not wait for it.
+      val stateOfError = if (needsState && level == 'E' && Looper.myLooper() != Looper.getMainLooper()) stateOrNull() else null
+      // The text of an error can be as long, so the queue must not hold the error itself.
+      val errorText = orNull { error?.let(::describeError) }
+      val trace = orNull { error?.let(::stackTraceOf) }
       writer.execute {
-        append(file, time, level, tag, text, error)
+        append(file, time, level, tag, text, errorText, trace)
         val state = stateOfError ?: if (needsState) stateOrNull() else null
-        if (state != null) append(file, time, level, tag, "State: $state", null)
+        if (state != null) append(file, time, level, tag, "State: $state")
       }
     } catch (_: Throwable) {
       // The queue is full, or there is no memory, also not for the writer thread, which ends when it
@@ -149,9 +151,9 @@ internal class DiagnosticLog(
   /** Writes in the thread of the caller, for a process that is about to end. */
   fun writeNow(level: Char, tag: String, message: String, error: Throwable?) {
     val time = System.currentTimeMillis()
-    append(important, time, level, tag, message, error)
+    append(important, time, level, tag, message, orNull { error?.let(::describeError) }, orNull { error?.let(::stackTraceOf) })
     // After the message, because this can fail or take long in a broken process.
-    stateOrNull()?.let { append(important, time, level, tag, "State: $it", null) }
+    stateOrNull()?.let { append(important, time, level, tag, "State: $it") }
   }
 
   private fun isRepeatedOften(message: String, time: Long): Boolean = synchronized(repetitions) {
@@ -163,24 +165,35 @@ internal class DiagnosticLog(
     ++repetition.count > MAX_SIMILAR_IMPORTANT_PER_HOUR
   }
 
-  private fun stateOrNull(): String? = try {
-    describeState()
+  private fun stateOrNull(): String? = orNull(describeState)
+
+  /** The message itself must be written also when its details fail, for example without memory. */
+  private fun orNull(details: () -> String?): String? = try {
+    details()
   } catch (_: Throwable) {
     null
   }
 
-  private fun append(file: RollingFile, time: Long, level: Char, tag: String, message: String, error: Throwable?) {
+  private fun append(
+    file: RollingFile,
+    time: Long,
+    level: Char,
+    tag: String,
+    message: String,
+    errorText: String? = null,
+    trace: String? = null,
+  ) {
     val lost = lostMessages.get()
     try {
       val text = buildString {
         append(timestamp(time)).append(' ').append(level).append('/').append(tag).append(": ")
         if (lost > 0) append("($lost messages before this one are missing) ")
         append(removeSecrets(message).take(MAX_MESSAGE_CHARS))
-        if (error != null) append("\nError: ").append(describeError(error))
+        if (errorText != null) append("\nError: ").append(errorText)
       }
       synchronized(fileLock) {
         createDirectories(directory)
-        file.append(text, error?.let(::stackTraceOf))
+        file.append(text, trace)
         isWriteFailureReported = false
       }
       lostMessages.addAndGet(-lost)

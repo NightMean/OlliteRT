@@ -48,7 +48,7 @@ class AudioTranscriptionHandlerTest {
   private val inferenceRunner: InferenceRunner = mockk(relaxed = true)
   private val modelLifecycle: ModelLifecycle = mockk(relaxed = true)
 
-  private val handler = AudioTranscriptionHandler(context, inferenceRunner, modelLifecycle) { "r1" }
+  private val handler = AudioTranscriptionHandler(context, inferenceRunner, modelLifecycle, logEvent = {}) { "r1" }
 
   private fun audioModel(): Model = Model(
     name = "test-audio-model",

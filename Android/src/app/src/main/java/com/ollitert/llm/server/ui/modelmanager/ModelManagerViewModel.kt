@@ -617,6 +617,8 @@ internal constructor(
           }
         }
         if (removed == true) {
+          // This also removes models without a complete file.
+          logModelDeleted(model, confirmedStatus)
           notifyStorageChanged()
           allowlistLoadJob?.cancel()
           removalGeneration = allowlistLoadGenerationGate.beginLoad()
@@ -858,7 +860,8 @@ internal constructor(
     }
   }
 
-  private fun logModelDeleted(model: Model) {
+  private fun logModelDeleted(model: Model, status: ModelDownloadStatusType = ModelDownloadStatusType.SUCCEEDED) {
+    Log.note(TAG, "The user deleted the model ${model.name} ($status, ${model.sizeInBytes} bytes)")
     if (!preferencesRepository.isVerboseDebugEnabled()) return
     RequestLogStore.addEvent(
       "Model deleted: ${model.name} (${model.sizeInBytes.humanReadableSize()})",
@@ -1016,7 +1019,7 @@ internal constructor(
   }
 
   private fun addImportedLlmModel(info: ImportedModel) {
-    Log.d(TAG, "adding imported llm model: $info")
+    Log.note(TAG, "The user imported the model ${info.fileName} (${info.fileSize} bytes)")
     val model = importedModelCoordinator.buildAndRestoreImportedModel(info)
     if (preferencesRepository.isVerboseDebugEnabled()) {
       RequestLogStore.addEvent(

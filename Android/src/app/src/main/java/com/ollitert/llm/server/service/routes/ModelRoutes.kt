@@ -39,7 +39,7 @@ internal fun Routing.modelRoutes(server: KtorServer) {
     get("/v1/models/{id...}") {
       if (!requireAuth(call)) return@get
       withGetLogging(call) {
-        val modelId = call.parameters.getAll("id").orEmpty().joinToString("/")
+        val modelId = call.pathParameters.getAll("id").orEmpty().joinToString("/")
         // Both protocols share this path, as for the model list.
         val isAnthropic = call.request.headers["anthropic-version"] != null
         val body = if (isAnthropic) {
@@ -50,6 +50,7 @@ internal fun Routing.modelRoutes(server: KtorServer) {
         when {
           body != null -> httpOkJson(body)
           isAnthropic -> httpAnthropicError(404, "not_found_error", "model: $modelId")
+            .copy(loggableError = "model: ${BridgeUtils.safeClientLabel(modelId)}")
           else -> httpNotFound("model_not_found")
         }
       }

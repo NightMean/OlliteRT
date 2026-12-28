@@ -24,7 +24,6 @@ import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 import com.ollitert.llm.server.service.http.*
-import com.ollitert.llm.server.data.prefs.isVerboseDebugEnabled
 import android.content.Context
 import android.os.SystemClock
 import androidx.annotation.WorkerThread
@@ -45,7 +44,6 @@ import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.SSE_PING_INTERVAL_MS
 import com.ollitert.llm.server.data.prefs.STREAM_OUTER_TIMEOUT_SAFETY_BUFFER_SECONDS
-import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.WARMUP_MESSAGE
 import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.llmSupportImage
@@ -479,8 +477,8 @@ class InferenceRunner(
       stopSequences = stopSequences,
       tools = tools,
       hasSchemaInjection = schemaInjectionProviders.isNotEmpty(),
-      verboseDebug = prefs?.verboseDebug ?: ServerPrefs.isVerboseDebugEnabled(context),
       estimatedInputTokens = estimateTokens(countedPrompt),
+      requestId = requestId,
     )
     return streamInference(
       model, prompt, requestId, endpoint, format, timeoutSeconds, images, audioClips,

@@ -147,7 +147,7 @@ internal class ResponsesHandler(
     }
     // Store context utilization data in the log entry for per-request display
     recordContextUtilization(logId, countedPrompt, maxContextResp)
-    logEvent("request_start id=$requestId endpoint=/v1/responses bodyLength=${body.length} promptChars=${prompt.length} images=${images.size} model=$requestedId resolved=${model.name}")
+    logEvent("request_start id=$requestId logId=$logId endpoint=/v1/responses bodyLength=${body.length} promptChars=${prompt.length} images=${images.size} model=$requestedId resolved=${model.name}")
 
     if (prompt.isBlank() && images.isEmpty()) {
       logEvent("request_empty id=$requestId endpoint=/v1/responses")

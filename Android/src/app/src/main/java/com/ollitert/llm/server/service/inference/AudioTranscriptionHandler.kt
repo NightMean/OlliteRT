@@ -37,6 +37,7 @@ import kotlinx.serialization.json.put
 
 internal const val MAX_FILE_SIZE_BYTES = 50_000_000L
 private const val TAG = "OlliteRT.AudioSTT"
+private val CLIENT_LABEL = Regex("[A-Za-z0-9._:/-]{1,100}")
 
 internal fun parseTranscriptionTemperature(value: String?): Double? {
   if (value.isNullOrBlank()) return null
@@ -44,6 +45,10 @@ internal fun parseTranscriptionTemperature(value: String?): Double? {
   if (parsed == null || !parsed.isFinite()) throw ConfigFieldException("temperature", "finite number")
   return parsed
 }
+
+/** The diagnostic log is shared in public, and a client can send any text as a language or model name. */
+private fun safeClientLabel(text: String): String =
+  if (CLIENT_LABEL.matches(text)) text else "unknown (${text.length} characters)"
 
 /**
  * Handles POST /v1/audio/transcriptions — OpenAI Whisper-compatible endpoint.
@@ -58,6 +63,7 @@ class AudioTranscriptionHandler(
   private val context: Context,
   private val inferenceRunner: InferenceRunner,
   @Suppress("UNUSED_PARAMETER") modelLifecycle: ModelLifecycle,
+  private val logEvent: (String) -> Unit,
   private val nextRequestId: () -> String,
 ) {
 
@@ -167,11 +173,13 @@ class AudioTranscriptionHandler(
 
     // Run inference — suppress per-model chat system prompt and thinking channel so
     // transcription returns clean transcript text without chat persona or reasoning overhead.
+    val requestId = nextRequestId()
+    logEvent("request_start id=$requestId logId=$logId endpoint=/v1/audio/transcriptions audioBytes=${audioBytes.size} model=${requestedModel?.let(::safeClientLabel)} resolved=${model.name}")
     val inferenceStart = SystemClock.elapsedRealtime()
     val (rawOutput, llmError) = inferenceRunner.runLlm(
       model = model,
       prompt = hintText,
-      requestId = nextRequestId(),
+      requestId = requestId,
       endpoint = "/v1/audio/transcriptions",
       timeoutSeconds = ServerPrefs.getTimeoutBlocking(context),
       audioClips = listOf(audioBytes),
@@ -204,7 +212,7 @@ class AudioTranscriptionHandler(
     val durationSec = String.format(java.util.Locale.US, "%.1f", elapsedMs / 1000.0)
     val forcedTag = if (useTranscriptionPrompt) ", forced" else ""
     val eventMessage = if (language != null) {
-      "Audio transcription: ${model.name} (lang=$language, $formatLabel, $sizeLabel, ${durationSec}s$forcedTag)"
+      "Audio transcription: ${model.name} (lang=${safeClientLabel(language)}, $formatLabel, $sizeLabel, ${durationSec}s$forcedTag)"
     } else {
       "Audio transcription: ${model.name} ($formatLabel, $sizeLabel, ${durationSec}s$forcedTag)"
     }

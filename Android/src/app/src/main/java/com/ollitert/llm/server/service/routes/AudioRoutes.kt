@@ -69,6 +69,7 @@ internal fun Routing.audioRoutes(server: KtorServer) {
               isPending = true,
             ),
           )
+          call.logReceived(logId)
 
           fun cancelPendingAudioLog() {
             RequestLogStore.unregisterCancellation(logId)

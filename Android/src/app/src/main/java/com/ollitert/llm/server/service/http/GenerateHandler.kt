@@ -63,7 +63,7 @@ internal class GenerateHandler(
     // Store context utilization data in the log entry for per-request display
     val countedPrompt = promptToCount(context, model, prompt)
     recordContextUtilization(logId, countedPrompt, maxContextGen)
-    logEvent("request_start id=$requestId endpoint=/generate bodyLength=${body.length} promptChars=${prompt.length} model=default")
+    logEvent("request_start id=$requestId logId=$logId endpoint=/generate bodyLength=${body.length} promptChars=${prompt.length} model=default")
     val sampler = resolveSamplerOverrides(model, prefs, null, null, null, null, null, logId)
     val result = inferenceRunner.runLlm(
       model = model,
