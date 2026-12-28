@@ -17,51 +17,51 @@ package com.ollitert.llm.server.runtime.npu
 
 /** Written by `scripts/update_qualcomm_npu_libraries.py`. Do not edit it by hand. */
 internal object QualcommNpuPackages {
-  const val LITERT_VERSION = "2.4.1"
-  const val QNN_VERSION = "2.52.0"
+  const val LITERT_VERSION = "2.5.0"
+  const val QNN_VERSION = "2.53.0"
 
   /** Checksum of the licence file in the Qualcomm package. A new licence must be accepted again. */
   const val LICENSE_ID = "ec1dccfdcba5c6e64126e84199b8362bf4999107bfa567ebe831dbb4c461692b"
 
   private const val LITERT_URL =
-    "https://dl.google.com/dl/android/maven2/com/google/ai/edge/litert/litert-npu-runtime-qualcomm/2.4.1/litert-npu-runtime-qualcomm-2.4.1.aar"
+    "https://dl.google.com/dl/android/maven2/com/google/ai/edge/litert/litert-npu-runtime-qualcomm/2.5.0/litert-npu-runtime-qualcomm-2.5.0.aar"
   private const val QNN_URL =
-    "https://repo1.maven.org/maven2/com/qualcomm/qti/qnn-runtime/2.52.0/qnn-runtime-2.52.0.aar"
+    "https://repo1.maven.org/maven2/com/qualcomm/qti/qnn-runtime/2.53.0/qnn-runtime-2.53.0.aar"
 
   val sharedFiles = listOf(
-    NpuLibraryFile("libLiteRtDispatch_Qualcomm.so", LITERT_URL, 399373, 185344, 461880,
-      "a5cdbc8da207eae2f9822fe6b19c61a8d26a584dbc71bb7a986b82195887a74e"),
-    NpuLibraryFile("libQnnHtp.so", QNN_URL, 6536160, 1938204, 4902376,
-      "10cefeda0429dd2ebe022d1b7e026ca6b04c2e7245c14d292b1ac93bc2a49a4b"),
-    NpuLibraryFile("libQnnSystem.so", QNN_URL, 80543437, 1548710, 4225816,
-      "dfad964db348edb8c2f1b5c663029e8a4b3220fe547742de7429a9c172f8c3fd"),
+    NpuLibraryFile("libLiteRtDispatch_Qualcomm.so", LITERT_URL, 410878, 202676, 494744,
+      "fd9bf0a5f08ead80557e8a51f29381abdec750e3db49f18985354a0b5cde126e"),
+    NpuLibraryFile("libQnnHtp.so", QNN_URL, 7151637, 2042857, 5124472,
+      "327c4d8d0fde344f179e01a45d5f1a87ceb8b2781dc832ee40a16b00ad6354a3"),
+    NpuLibraryFile("libQnnSystem.so", QNN_URL, 82671573, 1568465, 4319464,
+      "edb7a38e50fb1351aa45a21150bf7b21f04ee9ff1276d4e420c23d5462141de3"),
   )
 
   /** The other files, by Hexagon version. */
   val hexagonFiles = mapOf(
     73 to listOf(
-      NpuLibraryFile("libQnnHtpV73Stub.so", QNN_URL, 59258194, 297911, 814008,
-      "0a670eb1aa05a60b2a0449c5af873723b7879337712f9d253691f8ecfa021134"),
-      NpuLibraryFile("libQnnHtpV73Skel.so", QNN_URL, 54552761, 4705370, 20284360,
-      "3c35288c0179311ae943ef9b65c1f166d973937450077925dc789afb43e8a41f"),
+      NpuLibraryFile("libQnnHtpV73Stub.so", QNN_URL, 60725058, 298856, 816224,
+      "7398b503abec7f3d8b835cdb06787c8e253b7e6527ed1926d7a5bcd969ac27cb"),
+      NpuLibraryFile("libQnnHtpV73Skel.so", QNN_URL, 55862457, 4862538, 20852764,
+      "ca2a2b232060b49d521db80ec76ab32bb8e3485975ae4e1858f6fc4bc3985e9c"),
     ),
     75 to listOf(
-      NpuLibraryFile("libQnnHtpV75Stub.so", QNN_URL, 64277596, 297908, 814008,
-      "ed5584de3c74901a74aca989aeab4081a67e22f9fb6cfcc34a56e8efb4441a5e"),
-      NpuLibraryFile("libQnnHtpV75Skel.so", QNN_URL, 59556168, 4721365, 20263852,
-      "f6f6d9c0130ad13a47ea6693143baa62569bbaa35e0f7b5c5365782046d76d70"),
+      NpuLibraryFile("libQnnHtpV75Stub.so", QNN_URL, 65899902, 298857, 816224,
+      "843537f1c80c42beecc02df1102a80cd5e6be33cf72383d85035fd9127fbf771"),
+      NpuLibraryFile("libQnnHtpV75Skel.so", QNN_URL, 61023977, 4875862, 20832256,
+      "5400214425fae9881fb1e482f9c237c2a354c228d72faf43331fd670b5decf6e"),
     ),
     79 to listOf(
-      NpuLibraryFile("libQnnHtpV79Stub.so", QNN_URL, 69339149, 297918, 814008,
-      "f0190e56f2069ad27f88b7b4d22482942da1258da9f7a54a568cdb4d4e387ae3"),
-      NpuLibraryFile("libQnnHtpV79Skel.so", QNN_URL, 64575567, 4763519, 20085304,
-      "3c65767ae10b2638be5e6893f284fd410ae76b0fa53ec617817c2ee3b91261ab"),
+      NpuLibraryFile("libQnnHtpV79Stub.so", QNN_URL, 71131032, 298852, 816224,
+      "857c2ee1ffc341c92284a4247f0259b1a6179fd6cc62d680266368c49589ed7e"),
+      NpuLibraryFile("libQnnHtpV79Skel.so", QNN_URL, 66198822, 4932147, 20689620,
+      "d367934aa9342ac617e2b7d835be60fd24c5742d8a33dca4e5405260577600d4"),
     ),
     81 to listOf(
-      NpuLibraryFile("libQnnHtpV81Stub.so", QNN_URL, 74791689, 307764, 838632,
-      "510c62597b69f10118dff4311cc9f7e36d5069a616ef7bee6d60866544043f3b"),
-      NpuLibraryFile("libQnnHtpV81Skel.so", QNN_URL, 69637130, 5154496, 21284460,
-      "6779807367876702654a0101933f8a39c05610c37e7ddead2c4928d27de989d6"),
+      NpuLibraryFile("libQnnHtpV81Stub.so", QNN_URL, 76746233, 308517, 840848,
+      "867dc9c397f974fa7d1d52d055d47bc9aaf6cf81ba0d6ba685d230c94323bb9e"),
+      NpuLibraryFile("libQnnHtpV81Skel.so", QNN_URL, 71429947, 5316223, 21864068,
+      "a1e4523c02da0b8eb8e7052d10e1fd9821d4ab9a91e841ff3ed35624e5c2f449"),
     ),
   )
 }

@@ -57,14 +57,13 @@ class ConversationResetTest {
   }
 
   @Test
-  fun tokenizerFailureReportsCauseAndKeepsEngineUsable() {
-    val tokenizerDetail = "This tokenizer cannot use constrained decoding."
-    every { context.getString(R.string.error_conversation_tokenizer_unsupported) } returns tokenizerDetail
+  fun setupFailureReportsStatusAndKeepsEngineUsable() {
+    val statusDetail = "LiteRT status: INVALID_ARGUMENT"
+    every { context.getString(R.string.error_conversation_litert_status, "INVALID_ARGUMENT") } returns statusDetail
     val recoveredConversation = mockk<Conversation>(relaxed = true)
     val nextConversation = mockk<Conversation>(relaxed = true)
     every { LiteRtEngineFactory.createConversation(engine, "adapted", model, any(), any(), any(), any(), any(), any()) } throws LiteRtLmJniException(
-      "Failed to create conversation: INVALID_ARGUMENT: " +
-        "Constrained decoding is only supported for SentencePiece tokenizer.",
+      "Failed to create conversation: INVALID_ARGUMENT: LlGuidanceConfig::eos_ids must not be empty.",
     ) andThen nextConversation
     every { LiteRtEngineFactory.createIdleConversation(engine) } returns recoveredConversation
 
@@ -72,8 +71,8 @@ class ConversationResetTest {
       ServerLlmModelHelper.resetConversation(context, model, enableConversationConstrainedDecoding = true, requestConfig = null)
     }
 
-    assertEquals("Setup failed. $tokenizerDetail", error.message)
-    assertTrue(RequestLogStore.entries.value.single().path.endsWith(tokenizerDetail))
+    assertEquals("Setup failed. $statusDetail", error.message)
+    assertTrue(RequestLogStore.entries.value.single().path.endsWith(statusDetail))
     assertSame(instance, model.instance)
     assertSame(recoveredConversation, instance.conversation)
 

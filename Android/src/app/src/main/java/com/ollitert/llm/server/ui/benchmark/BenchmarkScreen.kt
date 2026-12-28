@@ -70,7 +70,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Accelerator
-import com.ollitert.llm.server.data.prefs.BooleanSwitchConfig
 import com.ollitert.llm.server.data.prefs.Config
 import com.ollitert.llm.server.data.prefs.ConfigKey
 import com.ollitert.llm.server.data.prefs.ConfigKeys
@@ -79,7 +78,6 @@ import com.ollitert.llm.server.data.prefs.NumberSliderConfig
 import com.ollitert.llm.server.data.prefs.SegmentedButtonConfig
 import com.ollitert.llm.server.data.prefs.ValueType
 import com.ollitert.llm.server.data.prefs.convertValueToTargetType
-import com.ollitert.llm.server.data.model.llmSupportSpeculativeDecoding
 import com.ollitert.llm.server.data.prefs.preferredAcceleratorOrder
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
 import com.ollitert.llm.server.ui.common.NumberInputState
@@ -158,18 +156,6 @@ fun BenchmarkScreen(
             valueType = ValueType.INT,
           )
         )
-        if (selectedModel.llmSupportSpeculativeDecoding) {
-          val specDecConfig = BooleanSwitchConfig(
-            key = ConfigKeys.ENABLE_SPECULATIVE_DECODING,
-            defaultValue = false,
-          )
-          if (selectedModel.updatable) {
-            specDecConfig.enabled = false
-            specDecConfig.subtitle = selectedModel.configs
-              .find { it.key == ConfigKeys.ENABLE_SPECULATIVE_DECODING }?.subtitle
-          }
-          add(specDecConfig)
-        }
       }
     }
 
@@ -369,7 +355,6 @@ fun BenchmarkScreen(
                 prefillTokens = getIntConfigValue(values = values, key = ConfigKeys.PREFILL_TOKENS),
                 decodeTokens = getIntConfigValue(values = values, key = ConfigKeys.DECODE_TOKENS),
                 runCount = getIntConfigValue(values = values, key = ConfigKeys.NUMBER_OF_RUNS),
-                speculativeDecoding = getBoolConfigValue(values = values, key = ConfigKeys.ENABLE_SPECULATIVE_DECODING),
               )
             }
             showRunBenchmarkConfirmationDialog = false
@@ -423,8 +408,4 @@ private fun getStringConfigValue(values: Map<String, Any>, key: ConfigKey): Stri
 private fun getIntConfigValue(values: Map<String, Any>, key: ConfigKey): Int {
   return convertValueToTargetType(value = values.get(key.id) ?: 0, valueType = ValueType.INT)
     as? Int ?: 0
-}
-
-private fun getBoolConfigValue(values: Map<String, Any>, key: ConfigKey): Boolean {
-  return values[key.id] as? Boolean ?: false
 }

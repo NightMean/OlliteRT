@@ -73,7 +73,7 @@ internal val KNOWN_PARTS = Regex(
     // The start of an error of the model runtime.
     """\bStatus Code: \d{1,3}\b""",
     """\b(?:CANCELLED|UNKNOWN|INVALID_ARGUMENT|DEADLINE_EXCEEDED|NOT_FOUND|ALREADY_EXISTS|PERMISSION_DENIED|RESOURCE_EXHAUSTED|FAILED_PRECONDITION|ABORTED|OUT_OF_RANGE|UNIMPLEMENTED|INTERNAL|UNAVAILABLE|DATA_LOSS|UNAUTHENTICATED)(?=: )""",
-    """\bFailed to (?:create (?:conversation(?: config)?|engine(?: settings)?|session|constraint (?:from|with) tools|LLGuidance constraint)|start nativeSendMessageAsync|apply template|commit token|run (?:prefill|decode)|allocate tensors?|invoke the (?:compiled )?model|parse (?:(?:FC |JSON |Python )?tool calls|JSON arguments)|match tool_call_regex|decode base64 blob|load image data)\b""",
+    """\bFailed to (?:create (?:conversation(?: config)?|engine(?: settings)?|session|LLGuidance constraint|the LLGuidance tool call constraint provider)|start nativeSendMessageAsync|apply template|commit token|run (?:prefill|decode)|allocate tensors?|invoke the (?:compiled )?model|parse (?:(?:FC |JSON |Python )?tool calls|JSON arguments)|match tool_call_regex|decode base64 blob|load image data)\b""",
     // A chat template.
     """\bTemplate creation failed\b""",
     """(?<=apply template: |Template creation failed: )(?:syntax error|unknown (?:filter|function|test|method|block)|undefined value|invalid operation|template not found|too many arguments|missing argument|bad string escape|not a (?:primitive|key type)|cannot (?:unpack|deserialize)|could not (?:serialize to value|render (?:include|block)))\b""",
@@ -89,7 +89,7 @@ internal val KNOWN_PARTS = Regex(
     """\b(?:Audio|Vision) executor is not available for (?:audio|image) input\b""",
     """\b(?:Audio|Image) preprocessor is not available\b""",
     """\bProvided (?:less|more) (?:images|audio) than expected in the prompt\b""",
-    """\bConstrained decoding is only supported for SentencePiece tokenizer\b""",
+    """\bInvalid (?:tool|property) name\b""",
     """(?:\bInvalid (?:image|audio) data: |^)(?:bad base-64|no data)$""",
     """\bFailed to (?:initialize miniaudio decoder|get frame count|read pcm frames), error code: -?\d+""",
     """\bNot enough samples to form any frame\b|\bOnly mono audio is supported\b""",

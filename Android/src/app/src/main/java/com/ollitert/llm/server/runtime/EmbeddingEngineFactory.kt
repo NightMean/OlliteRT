@@ -110,7 +110,7 @@ internal object EmbeddingEngineFactory {
 
   private fun createInstance(config: EmbeddingEngineConfig, modelFile: File): EmbeddingModelInstance =
     synchronized(LiteRtEngineFactory.engineLoadLock) {
-      val backendName = config.backend::class.simpleName
+      val backendName = config.backend?.let { it::class.simpleName }
       val setup = "${modelFile.name} (${modelFile.length()} bytes), backend=$backendName, maxTokens=${config.maxInputLength}"
       // Before the native calls, because they can end the app without an error.
       Log.noteWithState(TAG, "Creating the embedding engine: $setup")

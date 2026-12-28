@@ -157,7 +157,6 @@ constructor(
     prefillTokens: Int,
     decodeTokens: Int,
     runCount: Int,
-    speculativeDecoding: Boolean = false,
   ) {
     if (isServerActive()) {
       _uiState.update { it.copy(serverConflictWarning = true) }
@@ -188,7 +187,6 @@ constructor(
           "- prefill tokens: $prefillTokens",
           "- decode tokens: $decodeTokens",
           "- runs: $runCount",
-          "- speculative decoding: $speculativeDecoding",
         )
       Log.d(TAG, "Running benchmark: ${parts.joinToString("\n")}")
 
@@ -246,7 +244,8 @@ constructor(
                   prefillTokens = prefillTokens,
                   decodeTokens = decodeTokens,
                   cacheDir = cacheDirPath,
-                  speculativeDecodingConfig = speculativeDecodingConfig(speculativeDecoding),
+                  // The runtime rejects speculative decoding with a fixed number of tokens.
+                  speculativeDecodingConfig = speculativeDecodingConfig(enabled = false),
                 )
               }
             }
@@ -284,7 +283,6 @@ constructor(
             .setDecodeTokens(decodeTokens)
             .setNumberOfRuns(runCount)
             .setAppVersion(BuildConfig.VERSION_NAME)
-            .setSpeculativeDecoding(speculativeDecoding)
             .build()
         val stats =
           LlmBenchmarkStats.newBuilder()

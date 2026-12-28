@@ -243,11 +243,11 @@ See [MODEL_ALLOWLIST_SCHEMA.md](MODEL_ALLOWLIST_SCHEMA.md) for the full field re
 
 When you update LiteRT LM, update the NPU libraries in the same change:
 
-1. Set `litertNpuRuntime` in `Android/src/gradle/libs.versions.toml` (currently `2.4.1` for LiteRT LM `0.20.1`). Use the `com.google.ai.edge.litert` version from the POM of the new `litertlm-android` release. If the versions do not match, model loading can fail with `Failed to allocate tensors`. This version applies to the libraries for Google Tensor and MediaTek chips.
-2. For Qualcomm chips, run this script in `Android/src` with a version of [`qnn-runtime`](https://central.sonatype.com/artifact/com.qualcomm.qti/qnn-runtime). LiteRT rejects a version that is older than the one it was built with (`2.52.0` for LiteRT `2.4.1`). A unit test fails until the script has run.
+1. Set `litertNpuRuntime` in `Android/src/gradle/libs.versions.toml` (currently `2.5.0` for LiteRT LM `0.21.0`). Use the `com.google.ai.edge.litert` version from the POM of the new `litertlm-android` release. If the versions do not match, model loading can fail with `Failed to allocate tensors`. This version applies to the libraries for Google Tensor and MediaTek chips.
+2. For Qualcomm chips, run this script in `Android/src` with a version of [`qnn-runtime`](https://central.sonatype.com/artifact/com.qualcomm.qti/qnn-runtime). LiteRT rejects a version that is older than the one it was built with (`2.53.0` for LiteRT `2.5.0`). A unit test fails until the script has run.
 
    ```bash
-   python scripts/update_qualcomm_npu_libraries.py 2.52.0
+   python scripts/update_qualcomm_npu_libraries.py 2.53.0
    ```
 
 LiteRT loads the first NPU library that it finds in a folder. `NpuRuntime.kt` therefore gives it a folder with only the library for the device.

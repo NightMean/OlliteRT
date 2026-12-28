@@ -163,7 +163,7 @@ internal class ChatCompletionsHandler(
       if (useSchemaInjection) SchemaInjectionBridge.conversationMessages(compactionResult.messages) else emptyList()
     val schemaInjectionMessages = if (useSchemaInjection) SchemaInjectionBridge.buildInitialMessages(schemaConversationMessages) else emptyList()
     // Under schema injection, earlier turns go into initialMessages as text (with media notes);
-    // only the last turn's media should be attached to the final sendMessageAsync call.
+    // only the last turn's media should be attached to the final sendMessageStream call.
     val mediaSourceMessages =
       if (useSchemaInjection) SchemaInjectionBridge.lastTurnMessages(schemaConversationMessages) else compactionResult.messages
     val hasLastTurnImageParts = model.llmSupportImage && mediaSourceMessages.any { msg ->

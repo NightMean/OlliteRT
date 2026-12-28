@@ -44,8 +44,6 @@ typealias CleanUpListener = () -> Unit
 
 private const val TAG = "OlliteRT.ModelHelper"
 private val CONVERSATION_STATUS = Regex("^Failed to create conversation(?: config)?: ([A-Z_]{1,32}): ")
-private const val SENTENCEPIECE_REQUIRED =
-  "Constrained decoding is only supported for SentencePiece tokenizer."
 
 data class LlmModelInstance(
   val engine: Engine,
@@ -220,14 +218,8 @@ object ServerLlmModelHelper {
   private fun conversationFailureDetail(context: Context, failure: Exception): String {
     if (failure !is LiteRtLmJniException) return failure.javaClass.simpleName
     // Native errors may contain client-supplied tool schemas or message text.
-    val message = failure.message.orEmpty()
-    val status = CONVERSATION_STATUS.find(message)
+    val status = CONVERSATION_STATUS.find(failure.message.orEmpty())
       ?: return context.getString(R.string.error_conversation_litert_unknown)
-    if (status.groupValues[1] == "INVALID_ARGUMENT" &&
-      message.startsWith(SENTENCEPIECE_REQUIRED, status.range.last + 1)
-    ) {
-      return context.getString(R.string.error_conversation_tokenizer_unsupported)
-    }
     return context.getString(R.string.error_conversation_litert_status, status.groupValues[1])
   }
 
@@ -324,7 +316,7 @@ object ServerLlmModelHelper {
 
     // Incremental path: send just the new user turn as a Message.user
     if (incrementalUserText != null) {
-      conversation.sendMessageAsync(
+      conversation.sendMessageStream(
         Message.user(incrementalUserText),
         object : MessageCallback {
           override fun onMessage(message: Message) {
@@ -365,7 +357,7 @@ object ServerLlmModelHelper {
       audioClips = audioClips,
     )
 
-    conversation.sendMessageAsync(
+    conversation.sendMessageStream(
       contents,
       object : MessageCallback {
         override fun onMessage(message: Message) {

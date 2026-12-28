@@ -19,6 +19,7 @@ package com.ollitert.llm.server.service.inference
 import android.content.Context
 import com.ollitert.llm.server.diagnostics.Log
 import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.LiteRtLmJniException
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.isThinkingEnabled
 import com.ollitert.llm.server.data.model.llmSupportThinking
@@ -29,6 +30,13 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Starts the error of a request whose model did not load. */
 internal const val MODEL_INIT_FAILED = "model_init_failed:"
+
+/**
+ * The runtime refuses a message before it starts when it cannot make a grammar from the tools. The
+ * reason is in many texts, such as "Invalid tool name", so this accepts each invalid argument.
+ */
+private val TOOL_GRAMMAR_FAILURE =
+  Regex("^Failed to start nativeSendMessageAsync: (?:INVALID_ARGUMENT|INTERNAL: Failed to create LLGuidance constraint): ")
 
 /**
  * Shared per-request dispatch state used by BOTH the blocking path
@@ -134,24 +142,47 @@ internal class ConversationDispatchSession(
     if (preparedIncrementalUserText != null) {
       Log.i(debugLogTag, "$incrementalReuseLabel requestId=$requestId model=${model.name} userTextLen=${preparedIncrementalUserText?.length}")
     } else {
-      ServerLlmModelHelper.resetConversation(
-        context = context,
-        model = model,
-        supportImage = supportImage,
-        supportAudio = supportAudio,
-        systemInstruction = resolveSystemInstruction(),
-        tools = schemaInjectionProviders,
-        initialMessages = schemaInjectionMessages,
-        enableConversationConstrainedDecoding = schemaInjectionProviders.isNotEmpty(),
-        enableResponseFormat = responseFormatSchema != null,
-        conversationCacheGeneration = preparedCacheGeneration,
-        requestConfig = preparedSamplerConfig ?: configSnapshot,
-      )
+      createConversation(limitToTools = schemaInjectionProviders.isNotEmpty())
     }
   }
 
+  /** @param limitToTools The model can then write only calls that match the names and schemas of the tools. */
+  private fun createConversation(limitToTools: Boolean) = ServerLlmModelHelper.resetConversation(
+    context = context,
+    model = model,
+    supportImage = supportImage,
+    supportAudio = supportAudio,
+    systemInstruction = resolveSystemInstruction(),
+    tools = schemaInjectionProviders,
+    initialMessages = schemaInjectionMessages,
+    enableConversationConstrainedDecoding = limitToTools,
+    enableResponseFormat = responseFormatSchema != null,
+    conversationCacheGeneration = preparedCacheGeneration,
+    requestConfig = preparedSamplerConfig ?: configSnapshot,
+  )
+
   /** Runs one native inference turn on the executor thread. Signature matches [InferenceGateway.InferenceFn]. */
   fun runInference(
+    input: String,
+    onPartial: (partial: String, done: Boolean, thought: String?) -> Unit,
+    onError: (message: String) -> Unit,
+  ) {
+    try {
+      sendMessage(input, onPartial, onError)
+    } catch (e: LiteRtLmJniException) {
+      // Workaround for LiteRT-LM 0.21.0: one tool with an unusual name, such as a property "$filter",
+      // stops the grammar for all tools, and the request fails. The client may not even need that
+      // tool, so answer without the grammar. The model can then make mistakes in tool calls more
+      // easily. Remove this when the runtime accepts such names or skips only that tool.
+      val canRetry = schemaInjectionProviders.isNotEmpty() && preparedIncrementalUserText == null
+      if (!canRetry || !TOOL_GRAMMAR_FAILURE.containsMatchIn(e.message.orEmpty())) throw e
+      Log.w(debugLogTag, "The runtime cannot limit the answer to the tools of this request, so it runs without the limit", e)
+      createConversation(limitToTools = false)
+      sendMessage(input, onPartial, onError)
+    }
+  }
+
+  private fun sendMessage(
     input: String,
     onPartial: (partial: String, done: Boolean, thought: String?) -> Unit,
     onError: (message: String) -> Unit,

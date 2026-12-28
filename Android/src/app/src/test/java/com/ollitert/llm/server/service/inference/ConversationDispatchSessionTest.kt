@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.service.inference
 
 import android.content.Context
+import com.google.ai.edge.litertlm.LiteRtLmJniException
 import com.google.ai.edge.litertlm.ThinkingConfig
 import com.google.ai.edge.litertlm.ToolCall
 import com.google.ai.edge.litertlm.ToolProvider
@@ -31,6 +32,7 @@ import io.mockk.unmockkObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -105,6 +107,49 @@ class ConversationDispatchSessionTest {
       session.runInference("input", onPartial = { _, _, _ -> }, onError = {})
 
       assertEquals(listOf(rome, madrid), session.capturedNativeToolCalls.get())
+    } finally {
+      unmockkObject(ServerLlmModelHelper)
+    }
+  }
+
+  /** The runtime rejects all tools of a request when one of them has a name that its grammar cannot express. */
+  @Test
+  fun toolsWithoutGrammarRunWithoutTheLimit() {
+    mockkObject(ServerLlmModelHelper)
+    try {
+      val limits = mutableListOf<Boolean>()
+      every {
+        ServerLlmModelHelper.resetConversation(
+          context = any(), model = any(), supportImage = any(), supportAudio = any(), systemInstruction = any(),
+          tools = any(), initialMessages = any(), enableConversationConstrainedDecoding = capture(limits),
+          enableResponseFormat = any(), conversationCacheGeneration = any(), requestConfig = any(),
+        )
+      } answers {}
+      var failure = ""
+      every {
+        ServerLlmModelHelper.runInference(
+          context = any(), model = any(), input = any(), resultListener = any(), cleanUpListener = any(),
+          onError = any(), images = any(), audioClips = any(), coroutineScope = any(), extraContext = any(),
+          onNativeToolCalls = any(), incrementalUserText = any(), conversationCacheGeneration = any(),
+          responseFormatSchema = any(), thinkingConfig = any(), repetitionPenaltyConfig = any(), maxOutputToken = any(),
+        )
+      } answers {
+        if (limits.last() || "RESOURCE_EXHAUSTED" in failure) throw LiteRtLmJniException("Failed to start nativeSendMessageAsync: $failure")
+      }
+      fun limitsFor(error: String): List<Boolean> {
+        failure = error
+        limits.clear()
+        sessionFor(Model(name = "tool-model"), schemaInjectionProviders = listOf(mockk())).run {
+          resetConversation(cancelledWhileQueued = false, onInferenceStarted = {})
+          runInference("input", onPartial = { _, _, _ -> }, onError = {})
+        }
+        return limits.toList()
+      }
+
+      assertEquals(listOf(true, false), limitsFor("INVALID_ARGUMENT: Invalid property name: \"\$filter\""))
+      assertEquals(listOf(true, false), limitsFor("INTERNAL: Failed to create LLGuidance constraint: too complex"))
+      assertThrows(LiteRtLmJniException::class.java) { limitsFor("RESOURCE_EXHAUSTED: Input token ids are too long.") }
+      assertEquals(listOf(true), limits)
     } finally {
       unmockkObject(ServerLlmModelHelper)
     }

@@ -128,7 +128,7 @@ object LiteRtEngineFactory {
    * https://github.com/google-ai-edge/LiteRT-LM/issues/4961
    */
   @OptIn(ExperimentalApi::class)
-  internal fun <Value> withNativeFlagScope(backend: Backend, action: () -> Value): Value =
+  internal fun <Value> withNativeFlagScope(backend: Backend?, action: () -> Value): Value =
     nativeFlagScope.run(
       capture = ::captureExperimentalFlags,
       restore = ::restoreExperimentalFlags,
@@ -488,7 +488,7 @@ object LiteRtEngineFactory {
     var engine: Engine? = null
     // Before the native calls, because they can end the app without an error.
     val setup = "${describe(engineConfig)}, MTP=$speculativeDecodingEnabled"
-    val incidentKind = "load-${engineConfig.backend::class.simpleName}"
+    val incidentKind = "load-${engineConfig.backend?.let { it::class.simpleName }}"
     Log.noteWithState(TAG, "$CREATING_ENGINE$setup")
     val startMs = SystemClock.elapsedRealtime()
     try {
@@ -545,7 +545,7 @@ object LiteRtEngineFactory {
 
   private fun describe(config: EngineConfig): String {
     val file = File(config.modelPath)
-    return "${file.name} (${file.length()} bytes), backend=${config.backend::class.simpleName}, vision=${config.visionBackend?.let { it::class.simpleName }}, " +
+    return "${file.name} (${file.length()} bytes), backend=${config.backend?.let { it::class.simpleName }}, vision=${config.visionBackend?.let { it::class.simpleName }}, " +
       "audio=${config.audioBackend?.let { it::class.simpleName }}, contextTokens=${config.maxNumTokens}"
   }
 

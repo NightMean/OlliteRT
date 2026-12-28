@@ -1340,7 +1340,6 @@
   <string name="error_conversation_reset_failed">Failed to reset conversation: %1$s</string>
   <string name="error_conversation_litert_unknown">LiteRT conversation error</string>
   <string name="error_conversation_litert_status">LiteRT returned %1$s</string>
-  <string name="error_conversation_tokenizer_unsupported">Constrained decoding requires a SentencePiece tokenizer. Turn off Tool Schema Injection or choose a compatible model.</string>
   <string name="error_unknown">Unknown error</string>
 
   <!-- ModelManagerViewModel: error/toast messages -->
