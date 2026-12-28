@@ -268,6 +268,24 @@ class PromptCompactorTest {
 
     assertEquals(messages.takeLast(2), result.messages)
 
+    // Others send the image after its question.
+    val questionFirst = listOf(ChatMessage("user", ChatContent("old")), ChatMessage("assistant", ChatContent("old")), messages[3], messages[2])
+    val kept = PromptCompactor.compactChatPrompt(
+      messages = questionFirst, tools = null, toolChoice = null, chatTemplate = null,
+      maxContext = 60, truncateHistory = true, trimPrompts = false,
+    )
+    assertEquals(questionFirst.takeLast(2), kept.messages)
+
+    // An instruction can follow them.
+    for (request in listOf(questionFirst, messages)) {
+      val instructionLast = request + ChatMessage("user", ChatContent("Reply yes or no."))
+      val complete = PromptCompactor.compactChatPrompt(
+        messages = instructionLast, tools = null, toolChoice = null, chatTemplate = null,
+        maxContext = 60, truncateHistory = true, trimPrompts = false,
+      )
+      assertEquals(instructionLast.takeLast(3), complete.messages)
+    }
+
     // A long tool result before the image can still go, so that the question fits.
     val afterTool = listOf(
       ChatMessage("assistant", ChatContent("call")), ChatMessage("tool", ChatContent("x".repeat(400))),

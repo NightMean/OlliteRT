@@ -110,6 +110,8 @@ object PromptCompactor {
 
   private fun ChatMessage.hasMedia(): Boolean = content.parts.any { it.type == "image_url" || it.type == "input_audio" }
 
+  private fun ChatMessage.hasText(): Boolean = content.parts.isEmpty() || content.parts.any { it.type == "text" && !it.text.isNullOrBlank() }
+
   /** The number of last messages that belong together. A tool result needs the call before it. */
   private fun lastTurnSize(messages: List<ChatMessage>): Int {
     var first = messages.lastIndex
@@ -117,8 +119,12 @@ object PromptCompactor {
     if (first > 0 && messages[first].role == "assistant") first--
     if (first > 0 && messages[first].role != "tool" && messages[first - 1].role == "tool") first--
     while (first > 0 && messages[first].role == "tool") first--
-    // Some clients send the image or audio in its own message, directly before the question.
-    while (first > 0 && messages[first].role == "user" && messages[first - 1].role == "user" && messages[first - 1].hasMedia()) first--
+    fun followsUserMessage() = first > 0 && messages[first].role == "user" && messages[first - 1].role == "user"
+    // Some clients send the image or audio, its question, and an instruction in separate messages.
+    // Only one step, because in a group chat, media further back can belong to other people.
+    if (followsUserMessage() && first > 1 && messages[first - 2].role == "user" && messages[first - 2].hasMedia()) first--
+    // The image or audio can be directly after or before the question.
+    while (followsUserMessage() && (!messages[first].hasText() || messages[first - 1].hasMedia())) first--
     return messages.size - first
   }
 
