@@ -28,17 +28,18 @@
 
 ## What is OlliteRT?
 
-**Think of it as [Ollama](https://ollama.com) for Android.** Pick a model, tap Start, and your phone becomes an LLM server — runs LLMs on your mobile GPU/CPU via Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) runtime and serves them as a standard [OpenAI-compatible HTTP API](https://platform.openai.com/docs/api-reference) on your local network.
+**Think of it as [Ollama](https://ollama.com) for Android.** Pick a model, tap Start, and your phone becomes an LLM server — runs LLMs on the GPU, CPU, or NPU of your phone via Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) runtime and serves them as a standard [OpenAI-compatible HTTP API](https://platform.openai.com/docs/api-reference) on your local network.
 
 **No cloud. No API keys. No subscriptions. Just your phone.**
 
 ## Features
-- **Multi-model Support** — Browse and download models from Hugging Face or ModelScope, import local `.litertlm` files, or add custom model sources via JSON file or URL. Use the pencil in Inference Settings to edit the name, inference defaults, compatible accelerators, and capabilities of an imported model.
+- **Hugging Face & ModelScope** — Search both sites in the app, see which files match your device, and download them directly. You can also import local `.litertlm` files or add your own model lists
+- **NPU Acceleration** — Run models on the NPU of supported Google Tensor, Snapdragon, and MediaTek Dimensity chips, often faster and with less battery use
 - **Multimodal & Reasoning** — Vision, audio, thinking, streaming support, and tool calling (experimental) for capable models
 - **Benchmark Built-in** — Test and compare models on your device to find the best fit for your hardware
 - **Activity Logs** — Detailed request/response logs with search, filtering, and JSON highlighting
 - **Always On, Low Power** — Configurable auto-start on boot, sips ~5-10W vs 300W+ for a GPU server — perfect for that old phone in your drawer*
-- **Highly Configurable** — Per-model inference settings, GPU/CPU accelerator, idle model unload, listener scope, client IP access rules, bearer token auth, and more
+- **Highly Configurable** — Per-model inference settings, GPU/CPU/NPU accelerator, idle model unload, listener scope, client IP access rules, bearer token auth, and more
 - **Model & Server Monitoring** — Live stats dashboard, optional movable floating monitor for live background metrics, [Prometheus metrics](docs/integrations/PROMETHEUS.md) for Grafana, and [Home Assistant REST API](docs/integrations/HOME_ASSISTANT.md) for remote server control
 - **Broad Compatibility** — Home Assistant, Open WebUI, OpenClaw, Python, curl — if it talks to OpenAI, it works
 
@@ -87,6 +88,16 @@
 
 See the **[Model Guide](docs/MODELS.md)** for recommendations, capability details, and import instructions.
 
+### NPU Support
+
+Gemma 4 E2B, Gemma 4 E4B, and Gemma 3 1B also have variants for the NPU of some Google Tensor and Snapdragon chips. They are often faster and use less battery than the GPU / CPU variant, but their context size can be lower and their answers less accurate. OlliteRT detects your chip and shows the matching variant.
+
+See **[NPU Support](docs/SDK_COMPATIBILITY.md#npu-support)** for the supported chips.
+
+### More Models from Hugging Face and ModelScope
+
+Tap **+** on the Models screen to search [Hugging Face](https://huggingface.co/litert-community) and [ModelScope](https://modelscope.ai) for other `.litertlm` models, including NPU variants for MediaTek Dimensity chips.
+
 ## Integrations
 
 - **[Prometheus metrics](docs/integrations/PROMETHEUS.md)** — `/metrics` endpoint with 30 metrics (10 counters and 20 gauges) for Grafana, Datadog, etc.
@@ -134,7 +145,7 @@ Full API docs and examples: **[docs/api/API.md](docs/api/API.md)**
 - **Tool calling is model-dependent** — Native tool calling requires models trained for function calling (such as Gemma 4). For models that don't support native tool calling, you can disable **Tool Schema Injection** in settings to use prompt-based fallback parsing instead.
 - **Token counts are estimated** — the LiteRT runtime doesn't expose a tokenizer API, so counts are approximated using character length ÷ 4. Reasonably accurate for English text, less so for code or multilingual content.
 - **Imported models are copied to app storage** — when importing a model from your device, the file is copied rather than moved. You can delete the original after import to reclaim space.
-- **No GGUF support** — only `.litertlm` models are supported (LiteRT runtime limitation). Models are available from the [LiteRT Community on HuggingFace](https://huggingface.co/litert-community). Advanced users can convert HuggingFace models to `.litertlm` using Google's [`litert-torch`](https://github.com/google-ai-edge/litert-torch) tooling (Linux, 32GB+ RAM required).
+- **No GGUF support** — only `.litertlm` models are supported (LiteRT runtime limitation). Models are available on Hugging Face and ModelScope. Advanced users can convert HuggingFace models to `.litertlm` using Google's [`litert-torch`](https://github.com/google-ai-edge/litert-torch) tooling (Linux, 32GB+ RAM required).
 - **LiteRT runtime constraints** — OlliteRT is built on Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) runtime, optimized for mobile. Features like logprobs and LoRA adapters are not available.
 
 </details>
@@ -167,15 +178,15 @@ Product flavors — all installable side-by-side:
 | `beta` | <img src="assets/Icons/OlliteRT_Logo_Icon_Beta.png" width="28" /> | Beta testing |
 | `dev` | <img src="assets/Icons/OlliteRT_Logo_Icon_Dev.png" width="28" /> | Local development |
 
-## Support the Project
+## Support this project
 
 What happens on your phone stays on your phone. If that matters to you, consider supporting OlliteRT.
 
-<p align="center">
-  <a href="https://github.com/sponsors/NightMean"><img src="https://img.shields.io/badge/Sponsor-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" /></a>&nbsp;
-  <a href="https://www.buymeacoffee.com/nightmean"><img src="https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" /></a>&nbsp;
-  <a href="https://ko-fi.com/nightmean"><img src="https://img.shields.io/badge/Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" /></a>
-</p>
+<p align="center"><sub><sub>
+  <a href="https://github.com/sponsors/NightMean"><img src="https://raw.githubusercontent.com/NightMean/NightMean/main/assets/sponsors/sponsor-github.png" width="184" height="37" alt="Sponsor NightMean on GitHub"></a>
+  <a href="https://www.buymeacoffee.com/nightmean"><img src="https://raw.githubusercontent.com/NightMean/NightMean/main/assets/sponsors/sponsor-buy-me-a-coffee.png" width="132" height="37" alt="Buy me a coffee"></a>
+  <a href="https://ko-fi.com/nightmean"><img src="https://raw.githubusercontent.com/NightMean/NightMean/main/assets/sponsors/sponsor-ko-fi.png" width="184" height="37" alt="Support me on Ko-fi"></a>
+</sub></sub></p>
 
 ## Credits
 
