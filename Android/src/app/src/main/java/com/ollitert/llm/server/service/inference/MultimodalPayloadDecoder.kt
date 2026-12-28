@@ -201,8 +201,9 @@ internal class MultimodalPayloadDecoder(
   private fun requireData(bytes: ByteArray) = require(bytes.isNotEmpty()) { "no data" }
 
   /**
-   * Replaces unusable images and audio of earlier turns with a note, caching valid decoded
-   * payloads so subsequent decoding in the same request avoids base64-decoding them again.
+   * Replaces unusable images and audio of earlier turns with a note, also when the model or the
+   * endpoint cannot read them ([hasImages], [hasAudio]). Caches valid decoded payloads so
+   * subsequent decoding in the same request avoids base64-decoding them again.
    */
   fun prepareUnusableOldMedia(
     messages: List<ChatMessage>,
@@ -218,23 +219,27 @@ internal class MultimodalPayloadDecoder(
       if (index >= currentTurn) return@mapIndexed message
       val parts = message.content.parts.map { part ->
         val isUsable = try {
-          if (hasImages && part.type == "image_url") {
-            val uri = part.image_url?.url.orEmpty()
-            val bytes = decodedImages[uri] ?: imageBytes(uri, maxMediaBytes)
-            if (uri !in decodedImages && cachedBytes + bytes.size <= maxMediaBytes) {
-              decodedImages[uri] = bytes
-              cachedBytes += bytes.size
+          when {
+            part.type == "image_url" && hasImages -> {
+              val uri = part.image_url?.url.orEmpty()
+              val bytes = decodedImages[uri] ?: imageBytes(uri, maxMediaBytes)
+              if (uri !in decodedImages && cachedBytes + bytes.size <= maxMediaBytes) {
+                decodedImages[uri] = bytes
+                cachedBytes += bytes.size
+              }
+              true
             }
-          }
-          if (hasAudio && part.type == "input_audio") {
-            val data = part.input_audio?.data.orEmpty()
-            val bytes = decodedAudio[data] ?: audioBytes(data, maxMediaBytes)
-            if (data !in decodedAudio && cachedBytes + bytes.size <= maxMediaBytes) {
-              decodedAudio[data] = bytes
-              cachedBytes += bytes.size
+            part.type == "input_audio" && hasAudio -> {
+              val data = part.input_audio?.data.orEmpty()
+              val bytes = decodedAudio[data] ?: audioBytes(data, maxMediaBytes)
+              if (data !in decodedAudio && cachedBytes + bytes.size <= maxMediaBytes) {
+                decodedAudio[data] = bytes
+                cachedBytes += bytes.size
+              }
+              true
             }
+            else -> part.type != "image_url" && part.type != "input_audio"
           }
-          true
         } catch (e: IllegalArgumentException) {
           Log.w(TAG, "Unusable ${part.type} in an earlier message", e)
           false

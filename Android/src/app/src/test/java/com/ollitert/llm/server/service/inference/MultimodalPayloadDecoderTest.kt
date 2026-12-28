@@ -23,6 +23,7 @@ import com.ollitert.llm.server.service.http.ChatContent
 import com.ollitert.llm.server.service.http.ChatMessage
 import com.ollitert.llm.server.service.http.ContentPart
 import com.ollitert.llm.server.service.http.ImageUrl
+import com.ollitert.llm.server.service.http.InputAudio
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -120,6 +121,28 @@ class MultimodalPayloadDecoderTest {
     assertThrows(InvalidMediaException::class.java) {
       decoder.decodeMediaPayloads(prepared.messages, includeImages = true, includeAudio = false, prepared = prepared)
     }
+  }
+
+  @Test
+  fun oldMediaThatTheModelCannotReadBecomesANote() {
+    val decoder = MultimodalPayloadDecoder(
+      context = context, activeModelName = { "text-model" }, base64Decoder = { JavaBase64.getMimeDecoder().decode(it) },
+    )
+    val image = imageMessage("data:image/png;base64,AAAA", text = "")
+    val audio = ChatMessage(
+      "user", ChatContent("", listOf(ContentPart(type = "input_audio", input_audio = InputAudio(data = "AAAA", format = "wav")))),
+    )
+    val answer = ChatMessage("assistant", ChatContent("I see"))
+
+    val messages = listOf(image, answer, audio, answer, ChatMessage("user", ChatContent("What did I send?")))
+
+    val withoutAudio = decoder.prepareUnusableOldMedia(messages, hasImages = true, hasAudio = false).messages
+    val withoutImages = decoder.prepareUnusableOldMedia(messages, hasImages = false, hasAudio = true).messages
+
+    assertEquals(image, withoutAudio[0])
+    assertEquals("[audio not available]", withoutAudio[2].content.text)
+    assertEquals("[image not available]", withoutImages[0].content.text.trim())
+    assertEquals(audio, withoutImages[2])
   }
 
   @Test
