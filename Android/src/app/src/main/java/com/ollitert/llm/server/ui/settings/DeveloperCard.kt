@@ -17,9 +17,6 @@
 package com.ollitert.llm.server.ui.settings
 
 import android.content.Context
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.ui.common.TooltipIconButton
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
-import com.ollitert.llm.server.ui.server.logs.exportLogcat
+import com.ollitert.llm.server.ui.server.logs.exportDebugLogs
 import kotlinx.coroutines.launch
 
 @Composable
@@ -63,36 +60,28 @@ internal fun DeveloperCard(vm: SettingsViewModel, context: Context) {
       )
     }
 
-    AnimatedVisibility(
-      visible = vm.verboseDebugEnabledEntry.current && showExportLogcat,
-      enter = expandVertically(),
-      exit = shrinkVertically(),
-    ) {
-      val logcatScope = rememberCoroutineScope()
-      Column {
-        if (showVerboseDebug) {
-          SettingDivider(verticalPadding = 12)
-        }
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            SettingLabel(text = stringResource(R.string.settings_export_logcat), searchQuery = vm.searchQuery)
-            Text(
-              text = stringResource(R.string.settings_export_logcat_desc),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-          Spacer(modifier = Modifier.width(12.dp))
-          TooltipIconButton(
-            onClick = { logcatScope.launch { exportLogcat(context) } },
-            icon = Icons.Outlined.Share,
-            tooltip = stringResource(R.string.settings_export_logcat),
+    if (showExportLogcat) {
+      val exportScope = rememberCoroutineScope()
+      if (showVerboseDebug) SettingDivider(verticalPadding = 12)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          SettingLabel(text = stringResource(R.string.settings_export_logcat), searchQuery = vm.searchQuery)
+          Text(
+            text = stringResource(R.string.settings_export_logcat_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
+        Spacer(modifier = Modifier.width(12.dp))
+        TooltipIconButton(
+          onClick = { exportScope.launch { exportDebugLogs(context) } },
+          icon = Icons.Outlined.Share,
+          tooltip = stringResource(R.string.settings_export_logcat),
+        )
       }
     }
   }

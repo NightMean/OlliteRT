@@ -23,13 +23,13 @@ import androidx.core.content.edit
 private const val KEY_UPDATE_CHECK_ENABLED = "update_check_enabled"
 private const val KEY_UPDATE_CHECK_INTERVAL_HOURS = "update_check_interval_hours"
 private const val KEY_LAST_DISMISSED_UPDATE_VERSION = "last_dismissed_update_version"
-private const val KEY_CACHED_LATEST_VERSION = "cached_latest_version"
+internal const val KEY_CACHED_LATEST_VERSION = "cached_latest_version"
 private const val KEY_CACHED_RELEASE_HTML_URL = "cached_release_html_url"
 private const val KEY_CACHED_RELEASE_ETAG = "cached_release_etag"
 private const val KEY_UPDATE_CHECK_CONSECUTIVE_FAILURES = "update_check_consecutive_failures"
 private const val KEY_CROSS_CHANNEL_NOTIFY_ENABLED = "cross_channel_notify_enabled"
 private const val KEY_LAST_DISMISSED_CROSS_CHANNEL_VERSION = "last_dismissed_cross_channel_version"
-private const val KEY_CACHED_CROSS_CHANNEL_VERSION = "cached_cross_channel_version"
+internal const val KEY_CACHED_CROSS_CHANNEL_VERSION = "cached_cross_channel_version"
 private const val DEFAULT_UPDATE_CHECK_ENABLED = true
 private const val DEFAULT_UPDATE_CHECK_INTERVAL_HOURS = 24
 

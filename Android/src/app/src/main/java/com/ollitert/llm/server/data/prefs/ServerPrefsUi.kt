@@ -34,7 +34,7 @@ private const val DEFAULT_RESOLVE_CLIENT_HOSTNAMES = false
 private const val KEY_HIDE_HEALTH_LOGS = "hide_health_logs"
 private const val DEFAULT_HIDE_HEALTH_LOGS = false
 
-private const val KEY_ACCEPTED_NPU_LICENSE = "accepted_npu_license"
+internal const val KEY_ACCEPTED_NPU_LICENSE = "accepted_npu_license"
 
 // -- Keys: log persistence --------------------------------------------------
 private const val KEY_LOG_PERSISTENCE_ENABLED = "log_persistence_enabled"

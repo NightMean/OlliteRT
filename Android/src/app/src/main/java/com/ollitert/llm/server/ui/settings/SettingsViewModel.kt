@@ -71,7 +71,6 @@ private val dependentSettingKeys = mapOf(
   KEEP_ALIVE.key to KEEP_ALIVE_TIMEOUT.key,
   AUTO_UPDATE_CHECK.key to CHECK_FREQUENCY.key,
   STT_TRANSCRIPTION_PROMPT.key to STT_TRANSCRIPTION_PROMPT_TEXT.key,
-  VERBOSE_DEBUG.key to EXPORT_LOGCAT.key,
 )
 
 /**
@@ -441,12 +440,6 @@ class SettingsViewModel @Inject constructor(
 
     // ── Log changes ──
     logSettingsChanges(port)
-
-    // Write a full settings snapshot to logcat when verbose debug is turned on,
-    // so exported debug logs contain the active configuration for diagnosis.
-    if (verboseDebugEnabledEntry.current && !verboseDebugEnabledEntry.saved) {
-      preferencesRepository.dumpToLogcat()
-    }
 
     // ── Sync persistence layer ──
     logRetention.syncAfterSave(logPersistenceEnabledEntry.current, retentionSnapshot)

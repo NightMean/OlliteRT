@@ -40,7 +40,7 @@ Custom model sources are fetched from URLs you configure. The built-in Official 
 
 ModelScope International and China use separate tokens. ModelScope's catalog, file check, and download requests can send the matching token in an authorization header and a session cookie. The token check uses an authorization header. The app sends each ModelScope token only to its matching site.
 
-OlliteRT has no analytics endpoints, crash reporters, or telemetry services.
+OlliteRT has no analytics endpoints, crash reporters, or telemetry services. The diagnostic log stays on your device until you export and share it.
 
 ---
 
@@ -62,6 +62,7 @@ When the server is running, OlliteRT listens for incoming HTTP connections on yo
 | ModelScope International and China tokens | Separate entries in SharedPreferences | Android app sandbox | Add or remove in Settings → Provider Tokens |
 | Imported repository metadata | Local files in app-private storage | Android app sandbox | Remove the import from Models or from the provider's repository page |
 | Request logs | Room database (on-device) | Android app sandbox | Auto-delete configurable, manual clear available |
+| Diagnostic log | Local files with a fixed maximum size. They hold errors, crashes, and memory and device details, and also the system log at the time of a serious failure. OlliteRT does not write prompts or answers to them, and it removes tokens and quoted request text that it recognizes. They can contain IP addresses and model file names. | Android app sandbox | Export in Settings → Developer. Clear with the app storage in Android Settings. |
 | Bearer token | SharedPreferences | Android app sandbox | Change or disable in Settings |
 
 All data is stored in Android's app-private directories, which are not accessible to other apps. Uninstalling OlliteRT removes all stored data.

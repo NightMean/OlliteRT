@@ -62,6 +62,8 @@ android {
 
     manifestPlaceholders["applicationName"] = "com.ollitert.llm.server.OlliteRTApplication"
 
+    buildConfigField("String", "LITERT_LM_VERSION", "\"${libs.versions.litertlm.get()}\"")
+
     testInstrumentationRunner = "com.ollitert.llm.server.HiltTestRunner"
   }
 

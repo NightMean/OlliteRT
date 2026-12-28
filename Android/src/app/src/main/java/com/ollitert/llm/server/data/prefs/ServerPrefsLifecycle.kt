@@ -26,7 +26,7 @@ private const val KEY_CONFIRM_CLEAR_LOGS = "confirm_clear_logs"
 // -- Keys: developer / debug ------------------------------------------------
 private const val KEY_VERBOSE_DEBUG_ENABLED = "verbose_debug_enabled"
 private const val KEY_IGNORE_CLIENT_SAMPLER_PARAMS = "ignore_client_sampler_params"
-private const val KEY_DEFAULT_SEED = "default_seed"
+internal const val KEY_DEFAULT_SEED = "default_seed"
 
 // -- Keys: request queueing -------------------------------------------------
 private const val KEY_REJECT_WHEN_BUSY = "reject_when_busy"

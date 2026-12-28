@@ -117,14 +117,14 @@ body:
     attributes:
       value: |
         ### Debug logs
-        For crashes, model loading failures, startup issues, or settings problems:
-        1. Go to **Settings → Developer**
-        2. Enable **Verbose Debug Mode** and tap **Save**
-        3. Reproduce the bug
-        4. Go back to **Settings → Developer** and tap the **Export Debug Logs** button (share icon)
-        5. Share the text file and attach it below
+        Attach this file to every bug report, also after a crash or a restart of the phone:
+        1. Open OlliteRT and go to **Settings → Developer**
+        2. Tap the **Export Debug Logs** button (share icon)
+        3. Share the text file and attach it below
 
-        > **Tip:** This includes a snapshot of all your active settings (sensitive values like tokens are automatically redacted), which helps diagnose configuration-related issues.
+        If the button is not there, update the app. In older versions you have to turn on **Verbose Debug Mode**, tap **Save**, and reproduce the bug first.
+
+        > **Tip:** The file contains recent errors, your settings, and device details. Tokens and system prompts are left out, but it can contain IP addresses, the addresses of your model sources, and model file names. Read it before you attach it.
 
   - type: textarea
     id: debug-logs

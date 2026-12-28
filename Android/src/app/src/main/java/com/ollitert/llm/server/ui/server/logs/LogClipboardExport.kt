@@ -19,7 +19,10 @@ package com.ollitert.llm.server.ui.server.logs
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import com.ollitert.llm.server.diagnostics.EXPORT_FLUSH_TIMEOUT_MS
 import com.ollitert.llm.server.diagnostics.Log
+import com.ollitert.llm.server.diagnostics.readDiagnosticFacts
+import com.ollitert.llm.server.diagnostics.writeDiagnosticReport
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.ollitert.llm.server.BuildConfig
@@ -35,18 +38,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import java.io.File
 import java.io.IOException
+import java.io.Writer
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
+
+/** With the date and the time zone, to compare it with the logs of the client. */
+private fun isoTimestamp(time: Long): String =
+  DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()))
 
 /** Convert a single log entry to a JsonElement for structured export. */
 internal fun entryToJson(entry: RequestLogEntry): JsonElement = buildJsonObject {
   put("id", entry.id)
-  put("timestamp", formatTimestamp(entry.timestamp))
+  put("timestamp", isoTimestamp(entry.timestamp))
   put("timestamp_ms", entry.timestamp)
   put("type", if (entry.method == "EVENT") "event" else "request")
 
@@ -61,6 +75,10 @@ internal fun entryToJson(entry: RequestLogEntry): JsonElement = buildJsonObject 
     put("method", entry.method)
     put("path", entry.path)
     put("status_code", entry.statusCode)
+    put("level", entry.level.name.lowercase())
+    if (entry.isPending) put("pending", true)
+    if (entry.errorKind != null) put("error_kind", entry.errorKind.name.lowercase())
+    if (entry.hasToolCalls) put("has_tool_calls", true)
     put("latency_ms", entry.latencyMs)
     put("tokens", entry.tokens)
     put("streaming", entry.isStreaming)
@@ -101,24 +119,39 @@ internal fun entryToJson(entry: RequestLogEntry): JsonElement = buildJsonObject 
 
 private val prettyJson = Json { prettyPrint = true; prettyPrintIndent = "  " }
 
+/** Which app and phone an export comes from. */
+private fun exportHeader(device: DeviceDetails): Map<String, String> = mapOf(
+  "exported_at" to isoTimestamp(System.currentTimeMillis()),
+  "app" to "OlliteRT",
+  "app_version" to BuildConfig.VERSION_NAME,
+  "app_version_code" to BuildConfig.VERSION_CODE.toString(),
+  "app_flavor" to BuildConfig.FLAVOR,
+  "app_build_type" to BuildConfig.BUILD_TYPE,
+  "app_git_hash" to BuildInfo.gitHash,
+  "device" to device.device,
+  "android" to device.android,
+  "chip" to device.chip,
+  "npu" to device.npu,
+  "memory" to device.memory,
+)
+
+/** The facts, and the messages of the log on disk, for a problem report. */
+internal class ExportDiagnostics(val facts: Map<String, Map<String, String>>, val messages: List<String> = emptyList())
+
 /**
  * Write the full JSON export as formatted text. Entries are converted one at a time, because
  * the bodies of all entries together can be larger than the memory that a loaded model leaves.
  */
-internal fun writeLogsJson(entries: List<RequestLogEntry>, device: DeviceDetails, out: Appendable) {
+internal fun writeLogsJson(entries: List<RequestLogEntry>, device: DeviceDetails, diagnostics: ExportDiagnostics, out: Appendable) {
   val header = buildJsonObject {
-    put("exported_at", formatTimestamp(System.currentTimeMillis()))
-    put("app", "OlliteRT")
-    put("app_version", BuildConfig.VERSION_NAME)
+    exportHeader(device).forEach { (name, value) -> put(name, value) }
     put("app_version_code", BuildConfig.VERSION_CODE)
-    put("app_flavor", BuildConfig.FLAVOR)
-    put("app_build_type", BuildConfig.BUILD_TYPE)
-    put("app_git_hash", BuildInfo.gitHash)
-    put("device", device.device)
-    put("android", device.android)
-    put("chip", device.chip)
-    put("npu", device.npu)
-    put("memory", device.memory)
+    putJsonObject("diagnostics") {
+      diagnostics.facts.forEach { (section, facts) ->
+        putJsonObject(section) { facts.forEach { (name, value) -> put(name, value) } }
+      }
+      if (diagnostics.messages.isNotEmpty()) putJsonArray("log") { diagnostics.messages.forEach { add(it) } }
+    }
     put("entry_count", entries.size)
   }
   out.append(prettyJson.encodeToString(JsonElement.serializer(), header).removeSuffix("\n}"))
@@ -133,7 +166,11 @@ internal fun writeLogsJson(entries: List<RequestLogEntry>, device: DeviceDetails
 /** Build JSON on a background thread to avoid UI jank with large log sets (2500+ entries). */
 internal suspend fun copyAllLogsToClipboard(context: Context, entries: List<RequestLogEntry>) {
   try {
-    val json = withContext(Dispatchers.Default) { buildString { writeLogsJson(entries, DeviceDetails.read(context), this) } }
+    val json = withContext(Dispatchers.Default) {
+      // Without the log on disk, because Android limits the size of a copied text.
+      val diagnostics = ExportDiagnostics(readDiagnosticFacts(context))
+      buildString { writeLogsJson(entries, DeviceDetails.read(context), diagnostics, this) }
+    }
     copyToClipboard(
       context, "OlliteRT Logs", json,
       toastOverride = context.getString(R.string.toast_copied_entries_json, entries.size)
@@ -164,12 +201,13 @@ private fun showExportFailed(context: Context, error: Exception) {
 
 private const val TAG = "OlliteRT.LogExport"
 private const val MAX_KEPT_EXPORTS = 3
+private const val MAX_JSON_LOG_BYTES = 200_000
 
-/** New file in the shared export folder. Keeps only the newest older exports with the same prefix. */
+/** New file in the shared export folder. Keeps only the newest older exports. */
 private fun newExportFile(context: Context, prefix: String, extension: String): File {
   val exportDir = File(context.cacheDir, "log_exports")
   createDirectories(exportDir)
-  exportDir.listFiles { f -> f.name.startsWith(prefix) }
+  exportDir.listFiles()
     ?.sortedByDescending { it.lastModified() }
     ?.drop(MAX_KEPT_EXPORTS)
     ?.forEach { it.delete() }
@@ -178,12 +216,33 @@ private fun newExportFile(context: Context, prefix: String, extension: String): 
 }
 
 /** Build JSON and write file on a background thread to avoid UI jank with large log sets. */
-internal suspend fun exportLogsAsJson(context: Context, entries: List<RequestLogEntry>) {
+internal suspend fun exportLogsAsJson(context: Context, entries: List<RequestLogEntry>) =
+  exportFile(context, "ollitert_logs_", "json", "application/json", R.string.logs_export_chooser_title) { out ->
+    Log.diagnosticLog?.flush(EXPORT_FLUSH_TIMEOUT_MS)
+    val messages = Log.diagnosticLog?.readImportant(MAX_JSON_LOG_BYTES).orEmpty()
+    writeLogsJson(entries, DeviceDetails.read(context), ExportDiagnostics(readDiagnosticFacts(context), messages), out)
+  }
+
+/** One file with everything that helps to find a problem, except for the requests in the Logs tab. */
+internal suspend fun exportDebugLogs(context: Context) =
+  exportFile(context, "ollitert_debug_logs_", "txt", "text/plain", R.string.logcat_export_chooser_title) { out ->
+    writeDiagnosticReport(context, exportHeader(DeviceDetails.read(context)), out)
+  }
+
+/** Writes a file on a background thread and opens the system share sheet. */
+private suspend fun exportFile(
+  context: Context,
+  prefix: String,
+  extension: String,
+  mimeType: String,
+  chooserTitle: Int,
+  write: (Writer) -> Unit,
+) {
   try {
     val file = withContext(Dispatchers.IO) {
-      val f = newExportFile(context, "ollitert_logs_", "json")
+      val f = newExportFile(context, prefix, extension)
       try {
-        f.bufferedWriter().use { writeLogsJson(entries, DeviceDetails.read(context), it) }
+        f.bufferedWriter().use(write)
       } catch (e: OutOfMemoryError) {
         f.delete()
         // One very large entry can still be too much. The server must keep running.
@@ -201,7 +260,7 @@ internal suspend fun exportLogsAsJson(context: Context, entries: List<RequestLog
       file,
     )
     val shareIntent = Intent(Intent.ACTION_SEND).apply {
-      type = "application/json"
+      type = mimeType
       putExtra(Intent.EXTRA_STREAM, uri)
       // Some receivers derive the saved filename from the SEND body when no
       // hint is set, which produces garbage like `{-  -id-- -log-...-,.txt`
@@ -215,7 +274,7 @@ internal suspend fun exportLogsAsJson(context: Context, entries: List<RequestLog
       clipData = ClipData.newRawUri(file.name, uri)
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.logs_export_chooser_title)))
+    context.startActivity(Intent.createChooser(shareIntent, context.getString(chooserTitle)))
   } catch (e: CancellationException) {
     throw e
   } catch (e: Exception) {
@@ -232,69 +291,5 @@ internal fun copyEntryToClipboard(context: Context, entry: RequestLogEntry, labe
     showClipboardTooLarge(context, 1)
   } catch (_: OutOfMemoryError) {
     showClipboardTooLarge(context, 1)
-  }
-}
-
-/** Dump the app's logcat buffer to a file and open the system share sheet. */
-internal suspend fun exportLogcat(context: Context) {
-  try {
-    val file = withContext(Dispatchers.IO) {
-      val f = newExportFile(context, "ollitert_logcat_", "txt")
-      try {
-        // Redirect stderr to stdout so the process can't deadlock on a full stderr buffer
-        val process = ProcessBuilder("logcat", "-d", "-v", "threadtime")
-          .redirectErrorStream(true)
-          .start()
-        // Stream directly from process to file to avoid holding the entire buffer in memory.
-        // Prepend a version header so bug reports always carry build and device details even when
-        // the dump is pasted in fragments.
-        f.outputStream().use { output ->
-          val device = DeviceDetails.read(context)
-          val header = buildString {
-            appendLine("=== OlliteRT logcat export ===")
-            appendLine("exported_at: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
-            appendLine("app_version: ${BuildConfig.VERSION_NAME}")
-            appendLine("app_version_code: ${BuildConfig.VERSION_CODE}")
-            appendLine("app_flavor: ${BuildConfig.FLAVOR}")
-            appendLine("app_build_type: ${BuildConfig.BUILD_TYPE}")
-            appendLine("app_git_hash: ${BuildInfo.gitHash}")
-            appendLine("device: ${device.device}")
-            appendLine("android: ${device.android}")
-            appendLine("chip: ${device.chip}")
-            appendLine("npu: ${device.npu}")
-            appendLine("memory: ${device.memory}")
-            appendLine("==============================")
-          }
-          output.write(header.toByteArray(Charsets.UTF_8))
-          process.inputStream.use { input -> input.copyTo(output) }
-        }
-        if (!process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
-          process.destroyForcibly()
-        }
-      } catch (e: Exception) {
-        f.delete()
-        throw e
-      }
-      f
-    }
-
-    val uri = FileProvider.getUriForFile(
-      context,
-      "${context.packageName}.provider",
-      file,
-    )
-    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-      type = "text/plain"
-      putExtra(Intent.EXTRA_STREAM, uri)
-      putExtra(Intent.EXTRA_SUBJECT, file.name)
-      putExtra(Intent.EXTRA_TITLE, file.name)
-      clipData = ClipData.newRawUri(file.name, uri)
-      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.logcat_export_chooser_title)))
-  } catch (e: CancellationException) {
-    throw e
-  } catch (e: Exception) {
-    showExportFailed(context, e)
   }
 }

@@ -146,12 +146,16 @@ When a conversation exceeds the model's context window, the request may fail wit
 
 ### The server crashes / stops unexpectedly
 
+Open the app again and look in the **Logs** tab for an entry that starts with "App stopped". It gives the reason that Android recorded, for example low memory or a crash. Android 10 does not record this reason.
+
 - **Out of memory** — Android kills background processes when RAM is low. Try a smaller model or close other apps. A large context window on a device with limited RAM can also trigger OOM kills — reduce the context window size in the model's inference settings if the server keeps getting killed. See [RAM Requirements](MODELS.md#ram-requirements) for per-model recommendations
 - **Thermal shutdown** — prolonged heavy use can overheat the phone. In mild cases Android throttles the CPU/GPU (slower responses), in severe cases it shuts down the device entirely to protect the battery
 - **Battery optimization** — OlliteRT requests battery optimization exemption during initial setup, but if it was denied or later revoked, Android may kill the server in the background. Re-enable it in Android Settings → Apps → OlliteRT → Battery → Unrestricted
 
 > [!TIP]
 > OlliteRT shows a warning banner at the top of the Models screen if battery optimization exemption is missing. Tap the banner to go directly to the setting.
+
+If the problem continues, tap **Export Debug Logs** in Settings → Developer and attach the file to a [bug report](https://github.com/NightMean/OlliteRT/issues/new?template=01_bug_report.yml). The app keeps the necessary data after a crash or a restart, so you do not have to turn on Verbose Debug Mode first.
 
 ### "The previous model is still unloading"
 

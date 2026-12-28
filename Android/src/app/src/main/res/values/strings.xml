@@ -527,7 +527,7 @@
   <string name="settings_verbose_debug">Verbose Debug Mode</string>
   <string name="settings_verbose_debug_desc">Logs additional details: full stack traces, memory snapshots, model config, per-request timing. May impact performance</string>
   <string name="settings_export_logcat">Export Debug Logs</string>
-  <string name="settings_export_logcat_desc">Share the system log buffer for this app. Useful for diagnosing issues</string>
+  <string name="settings_export_logcat_desc">Share recent errors, crashes, settings, and device details for a bug report</string>
   <string name="logcat_export_chooser_title">Share debug logs</string>
 
   <!-- Settings: Advanced Settings -->

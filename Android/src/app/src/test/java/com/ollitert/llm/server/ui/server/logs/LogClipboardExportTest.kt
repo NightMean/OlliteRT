@@ -30,11 +30,13 @@ class LogClipboardExportTest {
   @Test
   fun exportIsValidJsonForEveryEntryCount() {
     val device = DeviceDetails("OnePlus \"12\"", "16 (API 36)", "SM8650 (Snapdragon 8 Gen 3)", "Hexagon V75", "12.0 GB")
+    val diagnostics = ExportDiagnostics(mapOf("server" to mapOf("last_error" to "a \"b\"")), listOf("message 1\n    line 2"))
     val body = "line 1\nline \"2\""
     for (count in 0..2) {
       val entries = List(count) { RequestLogEntry(id = "$it", method = "POST", path = "/v1/completions", compactedPrompt = body) }
-      val root = Json.parseToJsonElement(buildString { writeLogsJson(entries, device, this) }).jsonObject
+      val root = Json.parseToJsonElement(buildString { writeLogsJson(entries, device, diagnostics, this) }).jsonObject
       assertEquals(device.chip, root.getValue("chip").jsonPrimitive.content)
+      assertEquals("message 1\n    line 2", root.getValue("diagnostics").jsonObject.getValue("log").jsonArray.single().jsonPrimitive.content)
       assertEquals("$count", root.getValue("entry_count").jsonPrimitive.content)
       val exported = root.getValue("entries").jsonArray.map { it.jsonObject }
       assertEquals(entries.map { it.id to body }, exported.map {

@@ -297,7 +297,6 @@ class FakePreferencesRepository : PreferencesRepository {
   override fun getManualStartCount(): Int = _manualStartCount
   override fun incrementManualStartCount(): Int = ++_manualStartCount
 
-  override fun dumpToLogcat() {}
   override fun getSystemPrompt(modelName: String): String = _systemPrompts[modelName] ?: ""
   override fun setSystemPrompt(modelName: String, prompt: String) { _systemPrompts[modelName] = prompt }
   override fun getInferenceConfig(modelName: String): Map<String, Any>? = _inferenceConfigs[modelName]

@@ -284,7 +284,6 @@ interface PreferencesRepository {
   fun incrementManualStartCount(): Int
   fun setCachedUpdateInfo(version: String?, htmlUrl: String?, etag: String?)
   fun resetToDefaults()
-  fun dumpToLogcat()
   fun renameModelPrefsKey(oldName: String, newName: String)
   fun migratePerModelKeys(nameToPrefsKey: Map<String, String>)
 }
@@ -425,7 +424,6 @@ class DefaultPreferencesRepository @Inject constructor(
   override fun setCachedUpdateInfo(version: String?, htmlUrl: String?, etag: String?) =
     ServerPrefs.setCachedUpdateInfo(context, version, htmlUrl, etag)
   override fun resetToDefaults() = ServerPrefs.resetToDefaults(context)
-  override fun dumpToLogcat() = ServerPrefs.dumpToLogcat(context)
   override fun getSystemPrompt(modelName: String): String = ServerPrefs.getSystemPrompt(context, modelName)
   override fun setSystemPrompt(modelName: String, prompt: String) = ServerPrefs.setSystemPrompt(context, modelName, prompt)
   override fun getInferenceConfig(modelName: String): Map<String, Any>? = ServerPrefs.getInferenceConfig(context, modelName)

@@ -544,25 +544,7 @@ object ServerPrefs {
     cachedPrefs = null
   }
 
-  private val SENSITIVE_KEYS = setOf(KEY_BEARER_TOKEN, KEY_HF_TOKEN, KEY_CLIENT_IP_RULES, "modelscope_ai_token", "modelscope_cn_token",
-    "stt_transcription_prompt_text", "cors_allowed_origins")
-  private val SENSITIVE_PREFIXES = listOf(KEY_PREFIX_SYSTEM_PROMPT, KEY_PREFIX_INFERENCE_CONFIG)
-
-  private fun isSensitiveKey(key: String): Boolean =
-    key in SENSITIVE_KEYS || SENSITIVE_PREFIXES.any { key.startsWith(it) }
-
-  fun dumpToLogcat(context: Context) {
-    Log.i(TAG, "=== Active Settings Snapshot ===")
-    for ((key, value) in prefs(context).all.toSortedMap()) {
-      val display = if (isSensitiveKey(key)) {
-        if (value.toString().isBlank()) "not set" else "configured (redacted)"
-      } else {
-        value.toString()
-      }
-      Log.i(TAG, "$key = $display")
-    }
-    Log.i(TAG, "================================")
-  }
+  fun describeSettings(context: Context): Map<String, String> = describeSettings(prefs(context).all)
 
   // ── Per-request snapshot ──────────────────────────────────────────────────
 
@@ -585,3 +567,26 @@ object ServerPrefs {
       schemaInjectionToolCalling = isSchemaInjectionToolCalling(context),
     )
 }
+
+/** Texts without anything that the user wrote. A new text setting stays hidden until it is added here. */
+private val SETTINGS_WITH_SAFE_TEXT = setOf(
+  KEY_DEFAULT_MODEL_NAME, KEY_SERVER_BIND_MODE, KEY_CLIENT_IP_POLICY_MODE, KEY_DEFAULT_SEED,
+  KEY_CACHED_LATEST_VERSION, KEY_CACHED_CROSS_CHANNEL_VERSION, KEY_ACCEPTED_NPU_LICENSE, "modelscope_site",
+)
+
+/** The settings for a problem report, without tokens, prompts, and addresses. */
+internal fun describeSettings(settings: Map<String, *>): Map<String, String> = settings.toSortedMap().mapValues { (key, value) ->
+  when {
+    value is Boolean || value is Number -> value.toString()
+    value is Set<*> -> "${value.size} entries"
+    key in SETTINGS_WITH_SAFE_TEXT -> value.toString()
+    key.startsWith(KEY_PREFIX_INFERENCE_CONFIG) -> describeInferenceConfig(decodeInferenceConfig(value.toString()))
+    else -> describeHiddenText(value.toString())
+  }
+}
+
+private fun describeInferenceConfig(config: Map<String, Any>?): String = config.orEmpty().entries.joinToString { (name, value) ->
+  "$name=" + if (value is String && "accelerator" !in name) describeHiddenText(value) else value.toString()
+}
+
+private fun describeHiddenText(text: String) = if (text.isBlank()) "not set" else "set (${text.length} characters)"
