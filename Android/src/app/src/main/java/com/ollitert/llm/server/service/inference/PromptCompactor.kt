@@ -139,6 +139,7 @@ object PromptCompactor {
    * @param truncateHistory Whether "Truncate Conversation History" is enabled.
    * @param trimPrompts Whether "Trim Prompt" is enabled.
    * @param interleaveImagePlaceholders When true, inserts image placeholder tokens between messages.
+   * @param reservedChars Length of the system prompt, which the runtime gets separately.
    */
   fun compactChatPrompt(
     messages: List<ChatMessage>,
@@ -149,7 +150,11 @@ object PromptCompactor {
     truncateHistory: Boolean,
     trimPrompts: Boolean,
     interleaveImagePlaceholders: Boolean = false,
+    reservedChars: Int = 0,
   ): CompactionResult {
+    fun fits(prompt: String) =
+      maxContext == null || estimateTokensByLength(prompt.length + reservedChars) <= promptLimit(maxContext)
+
     val hasTools = !tools.isNullOrEmpty() && toolChoice != "none"
 
     // Build the full (uncompacted) prompt
@@ -160,7 +165,7 @@ object PromptCompactor {
     }
 
     // If no context limit is known, or prompt fits within the generation headroom budget, return as-is.
-    if (maxContext == null || estimateTokens(fullPrompt) <= promptLimit(maxContext)) {
+    if (maxContext == null || fits(fullPrompt)) {
       return CompactionResult(fullPrompt, false, emptyList(), messages)
     }
 
@@ -207,7 +212,7 @@ object PromptCompactor {
         while (lo <= hi) {
           val mid = (lo + hi) / 2
           val candidate = buildPrompt(keepLast(mid))
-          if (estimateTokens(candidate) <= promptLimit(maxContext)) {
+          if (fits(candidate)) {
             fitKeep = mid
             fitCandidate = candidate
             lo = mid + 1
@@ -233,10 +238,11 @@ object PromptCompactor {
       // If strategy 1 ran, currentMessages changed and its prompt is tailPrompt;
       // otherwise nothing changed and the already-built fullPrompt is still exact.
       val currentPrompt = tailPrompt ?: fullPrompt
-      val limitTokens = promptLimit(maxContext)
+      val maxChars = (promptLimit(maxContext) * 4 - reservedChars).coerceAtLeast(1)
+      // The runtime then reports that the request is too long, as in [CompactionResult.trimmed].
+      val hasRoom = reservedChars == 0 || maxChars >= MIN_TRIMMED_CHARS
 
-      if (estimateTokens(currentPrompt) > limitTokens) {
-        val maxChars = (limitTokens * 4).coerceAtLeast(1)
+      if (hasRoom && !fits(currentPrompt)) {
         val prefixMsgs = currentMessages.takeWhile { it.role == "system" || it.role == "developer" }
         val conversationMsgs = currentMessages.drop(prefixMsgs.size)
         val trimmed = if ((hasTools || prefixMsgs.isNotEmpty()) && conversationMsgs.isNotEmpty()) {

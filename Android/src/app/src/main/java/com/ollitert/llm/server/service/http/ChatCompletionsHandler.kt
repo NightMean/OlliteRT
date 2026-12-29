@@ -143,6 +143,7 @@ internal class ChatCompletionsHandler(
       msg.content.parts.any { it.type == "image_url" }
     }
 
+    val perModelSystemChars = if (suppressPerModelSystem) 0 else customSystemPromptChars(context, model)
     val compactionResult = PromptCompactor.compactChatPrompt(
       messages = messages,
       tools = if (hasTools) tools else null,
@@ -153,6 +154,7 @@ internal class ChatCompletionsHandler(
       // With schema injection, only the last input can be trimmed. That happens below.
       trimPrompts = trimPrompts && !useSchemaInjection,
       interleaveImagePlaceholders = hasImageParts,
+      reservedChars = perModelSystemChars,
     )
 
     // Keep instruction-only requests usable while sending normal instructions separately.
@@ -186,7 +188,6 @@ internal class ChatCompletionsHandler(
         schemaConversationMessages,
         interleaveImagePlaceholders = hasLastTurnImageParts,
       )
-      val perModelSystemChars = if (suppressPerModelSystem) 0 else customSystemPromptChars(context, model)
       val reservedChars = perModelSystemChars +
         compactionResult.messages.filter { SchemaInjectionBridge.isInstruction(it) }.sumOf { it.content.text.length } +
         tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } +

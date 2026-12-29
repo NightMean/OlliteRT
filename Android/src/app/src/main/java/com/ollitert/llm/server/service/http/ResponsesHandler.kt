@@ -86,6 +86,7 @@ internal class ResponsesHandler(
     val hasImageParts = model.llmSupportImage && usableMessages.any { message ->
       message.content.parts.any { it.type == "image_url" }
     }
+    val perModelSystemChars = if (suppressPerModelSystem) 0 else customSystemPromptChars(context, model)
     val compactionResultResp = PromptCompactor.compactChatPrompt(
       messages = usableMessages,
       tools = if (hasTools) tools else null,
@@ -96,6 +97,7 @@ internal class ResponsesHandler(
       // With schema injection, only the last input can be trimmed. That happens below.
       trimPrompts = trimPromptsResp && !useSchemaInjectionResp,
       interleaveImagePlaceholders = hasImageParts,
+      reservedChars = perModelSystemChars,
     )
     val schemaConversationMessages =
       if (useSchemaInjectionResp) SchemaInjectionBridge.conversationMessages(compactionResultResp.messages) else emptyList()
@@ -112,7 +114,6 @@ internal class ResponsesHandler(
         schemaConversationMessages,
         interleaveImagePlaceholders = hasLastTurnImageParts,
       )
-      val perModelSystemChars = if (suppressPerModelSystem) 0 else customSystemPromptChars(context, model)
       val reservedChars = perModelSystemChars +
         compactionResultResp.messages.filter { SchemaInjectionBridge.isInstruction(it) }.sumOf { it.content.text.length } +
         tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } +

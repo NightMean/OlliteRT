@@ -609,6 +609,32 @@ class EndpointHandlerContractsTest {
   }
 
   @Test
+  fun chatIsShortenedToTheRoomThatTheSystemPromptLeaves() = runBlocking {
+    stubModelLifecycle(textOnlyModel().copy(configValues = mapOf(ConfigKeys.MAX_TOKENS.id to 4096)))
+    mockkObject(ServerPrefs)
+    every { ServerPrefs.isCustomPromptsEnabled(any()) } returns true
+    every { ServerPrefs.getSystemPrompt(any(), any()) } returns "s".repeat(6000)
+    val events = mutableListOf<String>()
+    val old = List(4) { """{"role":"user","content":"${"x".repeat(2000)}"},{"role":"assistant","content":"ok"}""" }.joinToString(",")
+    // The history and one long message. Without the system prompt, both fit.
+    for ((prefs, messages) in listOf(
+      RequestPrefsSnapshot(autoTruncateHistory = true) to """[$old,{"role":"user","content":"hello"}]""",
+      RequestPrefsSnapshot(autoTrimPrompts = true) to """[{"role":"user","content":"${"x".repeat(9000)}"}]""",
+    )) {
+      events.clear()
+      ChatCompletionsHandler(context, json, inferenceRunner, modelLifecycle, { events += it }) { "r1" }
+        .handleChatCompletion("""{"messages":$messages}""", prefs = prefs)
+      val responses = ResponsesHandler(context, json, inferenceRunner, modelLifecycle, { events += it }) { "r1" }
+      responses.handleResponses("""{"input":$messages}""", prefs = prefs)
+      responses.handleResponses("""{"instructions":"Be brief","input":$messages}""", prefs = prefs)
+
+      val sent = events.filter { it.startsWith("request_start") }.map { Regex("promptChars=(\\d+)").find(it)!!.groupValues[1].toInt() }
+      val room = PromptCompactor.promptLimit(4096) * 4 - 6000
+      assertEquals("$sent", listOf(true, true, false), sent.map { it <= room })
+    }
+  }
+
+  @Test
   fun tokenCountsIncludeTheCustomSystemPrompt() = runBlocking {
     stubModelLifecycle(textOnlyModel().copy(configValues = mapOf(ConfigKeys.MAX_TOKENS.id to 1100)))
     mockkObject(ServerPrefs)
