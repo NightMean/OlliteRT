@@ -42,6 +42,9 @@ class NumberEditTest {
       assertTrue(text, edit.outOfRange)
       assertEquals(text, 256f, edit.value)
     }
+    // As a float, this number would become the largest one that is allowed.
+    val importedModel = NumberSliderConfig(ConfigKeys.MAX_TOKENS, 100f, 32000f, 4096f, ValueType.INT, allowAboveMax = true)
+    assertTrue(importedModel.editNumber("16777217", valueBeforeEdit = 256f).outOfRange)
   }
 
   @Test

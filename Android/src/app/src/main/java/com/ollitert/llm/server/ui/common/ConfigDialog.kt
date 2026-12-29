@@ -70,6 +70,7 @@ import com.ollitert.llm.server.data.prefs.NumberSliderConfig
 import com.ollitert.llm.server.data.prefs.SegmentedButtonConfig
 import com.ollitert.llm.server.data.prefs.ValueType
 import java.util.Locale
+import kotlin.math.nextUp
 
 // The values are floats, which hold each whole number exactly only up to here.
 private const val MAX_EXACT_NUMBER = 16_777_216f
@@ -91,7 +92,10 @@ internal data class NumberEdit(
 
 internal fun NumberSliderConfig.editNumber(text: String, valueBeforeEdit: Float): NumberEdit {
   val typed = if (valueType == ValueType.INT) {
-    text.toBigIntegerOrNull()?.toFloat()
+    text.toBigIntegerOrNull()?.let { number ->
+      // The nearest float of a number just above the limit is the limit itself.
+      if (number > MAX_EXACT_NUMBER.toInt().toBigInteger()) maxOf(number.toFloat(), MAX_EXACT_NUMBER.nextUp()) else number.toFloat()
+    }
   } else {
     // Many languages use a comma as the decimal separator.
     text.replace(',', '.').toFloatOrNull()?.takeIf { !it.isNaN() }
