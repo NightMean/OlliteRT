@@ -293,9 +293,7 @@ internal class ChatCompletionsHandler(
     // Stage the user turns now, but publish them only after inference and response
     // processing succeed. Errors, cancellation, and stop-sequence truncation invalidate
     // the cache because native Conversation state is no longer safe to extend.
-    val sentTurns = messages
-      .filter { it.role != "system" }
-      .map(::conversationTurn)
+    val sentTurns = conversationTurns(messages.filter { it.role != "system" })
     val stagedCacheEntry = ServerLlmModelHelper.ConversationCacheEntry(
       turns = sentTurns,
       tools = nativeTools,

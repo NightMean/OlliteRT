@@ -50,13 +50,20 @@ internal data class IncrementalDecision(
   enum class Kind { EXTEND, RESET }
 }
 
-/** What the cache compares for one message of the history. */
-internal fun conversationTurn(message: ChatMessage) = ConversationTurn(
-  role = message.role,
-  text = SchemaInjectionBridge.renderHistoricalText(message),
-  toolCalls = calledTools(message.tool_calls.orEmpty()),
-  toolCallId = message.tool_call_id,
-)
+/** What the cache compares for the messages of the history. */
+internal fun conversationTurns(messages: List<ChatMessage>): List<ConversationTurn> {
+  var calls = emptyList<ToolCall>()
+  return messages.map { message ->
+    if (message.role != "tool" && !SchemaInjectionBridge.isInstruction(message)) calls = message.tool_calls.orEmpty()
+    ConversationTurn(
+      role = message.role,
+      text = SchemaInjectionBridge.renderHistoricalText(message),
+      toolCalls = calledTools(message.tool_calls.orEmpty()),
+      toolCallId = message.tool_call_id,
+      answeredCall = message.tool_call_id?.let { id -> calls.indexOfFirst { it.id == id } },
+    )
+  }
+}
 
 internal fun calledTools(calls: List<ToolCall>): List<CalledTool> = calls.map { call ->
   val arguments = try {
@@ -138,7 +145,7 @@ internal fun decideIncrementalReuse(
   // Conversation represented by the published cache, including assistant turns.
   val conversation = messages.filter { it.role != "system" }
   val newTurns = if (nativeInput != null) SchemaInjectionBridge.lastInputSize(conversation) else 1
-  val requestHistory = conversation.dropLast(newTurns).map(::conversationTurn)
+  val requestHistory = conversationTurns(conversation.dropLast(newTurns))
   if (requestHistory != cached.turns) {
     return reset("history_changed")
   }

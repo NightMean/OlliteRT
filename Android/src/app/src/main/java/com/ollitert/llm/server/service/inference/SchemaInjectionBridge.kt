@@ -38,6 +38,9 @@ import kotlinx.serialization.json.buildJsonObject
 
 private const val TAG = "OlliteRT.SchemaInjectionBridge"
 
+/** Enough to tell calls apart. The complete arguments, such as the text of a file, are already in the history. */
+private const val MAX_SHOWN_ARGUMENTS_CHARS = 200
+
 /**
  * Bridge for SDK-based schema injection tool calling.
  *
@@ -117,8 +120,22 @@ object SchemaInjectionBridge {
       .joinToString("\n\n")
       .takeIf { it.isNotEmpty() }
 
-  internal fun conversationMessages(messages: List<ChatMessage>): List<ChatMessage> =
-    messages.filterNot(::isInstruction).ifEmpty { messages.takeLast(1) }
+  /** The messages without instructions. Tool results have the order of their calls, also their images. */
+  internal fun conversationMessages(messages: List<ChatMessage>): List<ChatMessage> {
+    val conversation = messages.filterNot(::isInstruction).ifEmpty { messages.takeLast(1) }
+    var calls = emptyList<ToolCall>()
+    var groupStart = 0
+    // The sort is stable, so only the results of one group can change their places.
+    return conversation.mapIndexed { index, msg ->
+      if (msg.role != "tool") {
+        calls = msg.tool_calls.orEmpty()
+        groupStart = index
+      }
+      // A result without a call goes last.
+      val callIndex = calls.indexOfFirst { it.id == msg.tool_call_id }.takeIf { it >= 0 } ?: calls.size
+      Triple(groupStart, if (msg.role == "tool") callIndex else -1, msg)
+    }.sortedWith(compareBy({ it.first }, { it.second })).map { it.third }
+  }
 
   /** The tool results that the model did not answer yet. A new user text can follow them. */
   private fun openToolResults(msgs: List<ChatMessage>): List<ChatMessage> =
@@ -216,25 +233,37 @@ object SchemaInjectionBridge {
     val toolResults = openToolResults(msgs)
     val lastUserMsg = msgs.last().takeIf { it.role != "tool" }
     val newUserText = lastUserMsg?.let { PromptBuilder.extractChatContent(it, interleaveImagePlaceholders) }
-    // Each image needs a mark, or the images of earlier messages take the marks of the last message.
-    val earlierImages = lastTurnMessages(msgs).dropLast(if (lastUserMsg == null) 0 else 1)
-      .sumOf { msg -> msg.content.parts.count { it.type == "image_url" } }
+    // Only prefix images sent separately from the question. Each tool result has its own marks.
+    val earlier = lastTurnMessages(msgs).dropLast(toolResults.size + if (lastUserMsg == null) 0 else 1)
+    val earlierImages = earlier.sumOf { msg -> msg.content.parts.count { it.type == "image_url" } }
     val earlierMarks = if (interleaveImagePlaceholders) PromptBuilder.IMAGE_PLACEHOLDER.repeat(earlierImages) else ""
     if (toolResults.isEmpty()) return earlierMarks + newUserText.orEmpty()
 
     val firstResult = msgs.indexOfFirst { it === toolResults.first() }
-    val assistantMsg = msgs.getOrNull(firstResult - 1)
+    val calls = msgs.getOrNull(firstResult - 1)?.tool_calls.orEmpty()
     val sb = StringBuilder()
     sb.appendLine("After the tool is invoked, it can now answer the user's question.")
     sb.appendLine("Below is the function's return value.")
+    var audioCount = earlier.sumOf { it.audioClipCount }
     for (toolMsg in toolResults) {
       val callId = toolMsg.tool_call_id ?: "unknown"
-      val fnName = assistantMsg?.tool_calls
-        ?.firstOrNull { it.id == callId }?.function?.name ?: callId
-      sb.appendLine("$callId:$fnName: ${toolMsg.content.text}")
+      val content = PromptBuilder.toolResultContent(toolMsg, interleaveImagePlaceholders, audioCount)
+      audioCount += toolMsg.audioClipCount
+      sb.appendLine("$callId:${callLabel(calls, callId) ?: callId}: $content")
     }
     if (!newUserText.isNullOrBlank()) sb.appendLine().appendLine(newUserText)
     return earlierMarks + sb.toString().trim()
+  }
+
+  /** The runtime does not show the IDs of the calls to the model, so calls of the same function need their arguments. */
+  private fun callLabel(calls: List<ToolCall>, callId: String): String? {
+    val function = calls.firstOrNull { it.id == callId }?.function ?: return null
+    if (calls.count { it.function.name == function.name } == 1) return function.name
+    val arguments = function.arguments
+    if (arguments.length <= MAX_SHOWN_ARGUMENTS_CHARS) return "${function.name} $arguments"
+    // Half of an emoji is not valid text.
+    val shown = arguments.take(MAX_SHOWN_ARGUMENTS_CHARS).dropLastWhile { it.isHighSurrogate() }
+    return "${function.name} $shown…"
   }
 
   private fun mapToJsonString(map: Map<String, Any?>): String {

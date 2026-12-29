@@ -34,6 +34,8 @@ object ConversationCacheTracker {
     val toolCalls: List<CalledTool> = emptyList(),
     /** For a tool result: the call that it answers. */
     val toolCallId: String? = null,
+    /** For a tool result: the position of that call. The runtime gets the result together with its call. */
+    val answeredCall: Int? = null,
   )
 
   /** The arguments are parsed, because clients write the same JSON with other spaces. */

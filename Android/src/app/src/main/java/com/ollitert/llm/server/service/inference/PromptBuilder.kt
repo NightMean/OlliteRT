@@ -26,6 +26,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
+internal val ChatMessage.audioClipCount: Int
+  get() = content.parts.count { it.type == "input_audio" }
+
 object PromptBuilder {
   private val json = Json { ignoreUnknownKeys = true }
 
@@ -58,13 +61,16 @@ object PromptBuilder {
     if (msgs.size == 1 && msgs.first().role != "tool" && msgs.first().tool_calls.isNullOrEmpty() && chatTemplate.isNullOrBlank()) {
       return extractChatContent(msgs.first(), interleaveImagePlaceholders)
     }
+    var audioCount = 0
     return msgs
       .mapNotNull { msg ->
+        val audioBefore = audioCount
+        audioCount += msg.audioClipCount
         when (msg.role) {
           "tool" -> {
             val callId = msg.tool_call_id?.let { " (call_id: $it)" } ?: ""
             val name = msg.name?.let { " [$it]" } ?: ""
-            "Tool Result$name$callId: ${extractChatContent(msg, interleaveImagePlaceholders)}"
+            "Tool Result$name$callId: ${toolResultContent(msg, interleaveImagePlaceholders, audioBefore)}"
           }
           else -> {
             // Build text from content + any tool_calls on assistant messages.
@@ -240,6 +246,15 @@ $toolSchemas"""
       .joinToString(" ")
       .trim()
     return IMAGE_PLACEHOLDER.repeat(imageCount) + text
+  }
+
+  /** Images go next to the result. LiteRT gets audio after all text, so refer to each clip by its position. */
+  internal fun toolResultContent(msg: ChatMessage, interleaveImagePlaceholders: Boolean, audioBefore: Int): String {
+    val content = extractChatContent(msg, interleaveImagePlaceholders)
+    val clips = msg.audioClipCount
+    if (clips == 0) return content
+    val labels = (1..clips).joinToString(" ") { "[audio ${audioBefore + it}]" }
+    return if (content.isEmpty()) labels else "$labels $content"
   }
 
   private fun formatJsonElement(element: JsonElement): String =

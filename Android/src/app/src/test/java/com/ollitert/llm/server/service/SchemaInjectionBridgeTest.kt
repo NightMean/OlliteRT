@@ -235,6 +235,81 @@ class SchemaInjectionBridgeTest {
     }
   }
 
+  /** Clients run parallel calls at the same time, and some send the results in another order. */
+  @Test
+  fun eachToolResultShowsItsCall() {
+    fun call(id: String, city: String) = ToolCall(id, function = ToolCallFunction("get_weather", """{"city":"$city"}"""))
+    fun result(id: String, text: String) = ChatMessage("tool", ChatContent(text), tool_call_id = id)
+    fun chat(rome: String, paris: String) = SchemaInjectionBridge.conversationMessages(
+      listOf(
+        ChatMessage("user", ChatContent("Weather?")),
+        ChatMessage("assistant", tool_calls = listOf(call(rome, "Rome"), call(paris, "Paris"))),
+        result("unknown", "0"), result("b", "10"), result("a", "25"),
+      ),
+    )
+    fun lines(input: String) = input.lines().filter { "get_weather" in it }
+
+    val live = SchemaInjectionBridge.buildLastUserInput(chat(rome = "a", paris = "b"))
+    assertEquals(listOf("""a:get_weather {"city":"Rome"}: 25""", """b:get_weather {"city":"Paris"}: 10"""), lines(live))
+    val swapped = SchemaInjectionBridge.buildLastUserInput(chat(rome = "b", paris = "a"))
+    assertEquals(listOf("""b:get_weather {"city":"Rome"}: 10""", """a:get_weather {"city":"Paris"}: 25"""), lines(swapped))
+    // The history reads like the live conversation.
+    val later = chat(rome = "a", paris = "b") + ChatMessage("assistant", ChatContent("Rome")) + ChatMessage("user", ChatContent("next"))
+    assertEquals(live, SchemaInjectionBridge.buildInitialMessages(later)[2].toString())
+    // The images of the results go to the runtime in this order.
+    assertEquals(listOf("25", "10", "0"), SchemaInjectionBridge.lastTurnMessages(chat(rome = "a", paris = "b")).filter { it.role == "tool" }.map { it.content.text })
+  }
+
+  @Test
+  fun eachLiveToolResultKeepsItsOwnImages() {
+    val photo = """{"type":"input_image","image_url":"data:image/png;base64,AAAA"}"""
+    fun input(first: String, second: String): String {
+      val items = json.parseToJsonElement("""[
+        {"type":"function_call","call_id":"a","name":"camera","arguments":"{\"room\":1}"},
+        {"type":"function_call","call_id":"b","name":"camera","arguments":"{\"room\":2}"},
+        {"type":"function_call_output","call_id":"b","output":[{"type":"input_text","text":"ok"}$second]},
+        {"type":"function_call_output","call_id":"a","output":[{"type":"input_text","text":"ok"}$first]},
+        {"role":"user","content":[$photo,{"type":"input_text","text":"Compare"}]}
+      ]""")
+      val messages = SchemaInjectionBridge.conversationMessages(ResponsesConverter.toChatMessages(ResponsesRequest(input = items)))
+      return SchemaInjectionBridge.buildLastUserInput(messages, interleaveImagePlaceholders = true)
+    }
+
+    val mark = PromptBuilder.IMAGE_PLACEHOLDER
+    for ((first, second) in listOf(1 to 0, 0 to 1, 2 to 1)) {
+      val sent = input(",$photo".repeat(first), ",$photo".repeat(second))
+      assertTrue(sent, """a:camera {"room":1}: ${mark.repeat(first)}ok""" in sent)
+      assertTrue(sent, """b:camera {"room":2}: ${mark.repeat(second)}ok""" in sent)
+      assertTrue(sent, sent.endsWith("${mark}Compare"))
+      assertEquals(1 + first + second, sent.split(mark).size - 1)
+    }
+  }
+
+  @Test
+  fun liveToolAudioIdentifiesTheResultThatReturnedIt() {
+    val audio = ContentPart("input_audio", input_audio = InputAudio("AAAA"))
+    val calls = listOf("a", "b").map { ToolCall(it, function = ToolCallFunction("mic_$it", "{}")) }
+    fun result(id: String, count: Int) = ChatMessage(
+      "tool", ChatContent("ok", List(count) { audio } + ContentPart("text", "ok")), tool_call_id = id,
+    )
+    for ((first, second) in listOf(0 to 1, 1 to 0, 2 to 1)) {
+      val messages = listOf(
+        ChatMessage("user", ChatContent("", listOf(audio))), ChatMessage("assistant", tool_calls = calls),
+        result("a", first), result("b", second),
+      )
+      // Only the plain prompt includes the earlier user's clip in the audio sent to the runtime.
+      val native = SchemaInjectionBridge.buildLastUserInput(messages)
+      val plain = PromptBuilder.buildChatPrompt(messages)
+      assertEquals(first + second, native.split("[audio ").size - 1)
+      assertTrue(native, native.endsWith(if (second == 0) "mic_b: ok" else "[audio ${first + 1}] ok"))
+      assertTrue(plain, plain.endsWith(if (second == 0) "(call_id: b): ok" else "[audio ${first + 2}] ok"))
+    }
+    val mixed = ChatContent("", listOf(audio, ContentPart("image_url", image_url = ImageUrl("data:image/png;base64,AAAA"))))
+    val input = listOf(ChatMessage("assistant", tool_calls = calls), result("a", 1), ChatMessage("tool", mixed, tool_call_id = "b"))
+    val sent = SchemaInjectionBridge.buildLastUserInput(input, interleaveImagePlaceholders = true)
+    assertTrue(sent, sent.endsWith("b:mic_b: [audio 2] ${PromptBuilder.IMAGE_PLACEHOLDER}"))
+  }
+
   @Test
   fun eachImageOfEarlierToolResultsBecomesANote() {
     fun call(id: String) = ToolCall(id, function = ToolCallFunction("tool_$id", "{}"))

@@ -112,7 +112,7 @@ class IncrementalDecisionTest {
     fun publish() = ServerLlmModelHelper.updateCachedTurns(
       modelName,
       ServerLlmModelHelper.ConversationCacheEntry(
-        turns = request.drop(1).map(::conversationTurn) +
+        turns = conversationTurns(request.drop(1)) +
           ServerLlmModelHelper.ConversationTurn("assistant", "", calledTools(listOf(turnOn))),
         tools = listOf("turn_on"),
       ),
@@ -140,6 +140,25 @@ class IncrementalDecisionTest {
     // The input of the runtime has only the last of two user messages, so the first one must not get lost.
     val twoMessages = listOf(userMsg("My room is the kitchen"), userMsg("lights off"))
     assertEquals("history_changed", decide(turnOn.function.arguments, listOf("turn_on"), twoMessages).reason)
+  }
+
+  @Test
+  fun aToolResultThatBelongsToAnotherCallIsAnotherHistory() {
+    fun history(first: String, second: String) = listOf(
+      userMsg("weather"),
+      ChatMessage("assistant", tool_calls = listOf(ToolCall(first, function = ToolCallFunction("weather", """{"city":"Rome"}""")), ToolCall(second, function = ToolCallFunction("weather", """{"city":"Paris"}""")))),
+      ChatMessage("tool", ChatContent("20"), tool_call_id = "a"),
+      ChatMessage("tool", ChatContent("60"), tool_call_id = "b"),
+      assistantMsg("20 degrees"),
+    )
+    for ((ids, reason) in listOf(("a" to "b") to "history_matches", ("b" to "a") to "history_changed")) {
+      ServerLlmModelHelper.updateCachedTurns(modelName, ServerLlmModelHelper.ConversationCacheEntry(turns = conversationTurns(history("a", "b"))))
+      val decision = decideIncrementalReuse(
+        modelName = modelName, messages = history(ids.first, ids.second) + userMsg("next"),
+        hasImages = false, hasAudio = false, nativeInput = "next",
+      )
+      assertEquals(reason, decision.reason)
+    }
   }
 
   @Test
