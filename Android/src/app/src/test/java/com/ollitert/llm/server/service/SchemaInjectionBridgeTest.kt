@@ -236,6 +236,19 @@ class SchemaInjectionBridgeTest {
   }
 
   @Test
+  fun eachImageOfEarlierToolResultsBecomesANote() {
+    fun call(id: String) = ToolCall(id, function = ToolCallFunction("tool_$id", "{}"))
+    val image = ChatContent("", listOf(ContentPart(type = "image_url", image_url = ImageUrl("data:image/png;base64,AAAA"))))
+    for (results in listOf(listOf(image, ChatContent("text")), listOf(ChatContent("text"), image))) {
+      val msgs = listOf(ChatMessage("user", ChatContent("Look")), ChatMessage("assistant", tool_calls = listOf(call("a"), call("b")))) +
+        results.zip(listOf("a", "b")) { content, id -> ChatMessage("tool", content, tool_call_id = id) } +
+        ChatMessage("assistant", ChatContent("done")) + ChatMessage("user", ChatContent("next"))
+      val history = SchemaInjectionBridge.buildInitialMessages(msgs)[2].toString()
+      assertTrue(history, ": [image]" in history && ": text" in history)
+    }
+  }
+
+  @Test
   fun buildLastUserInput_normalMessage() {
     val msgs = listOf(
       ChatMessage(role = "user", content = ChatContent("Hello")),

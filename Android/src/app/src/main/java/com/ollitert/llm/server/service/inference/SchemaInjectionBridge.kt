@@ -112,7 +112,7 @@ object SchemaInjectionBridge {
     message.role == "system" || message.role == "developer"
 
   internal fun systemInstructionText(perModelPrompt: String, messages: List<ChatMessage>): String? =
-    (listOf(perModelPrompt) + messages.filter(::isInstruction).map { it.content.text })
+    (listOf(perModelPrompt) + messages.filter(::isInstruction).map(::renderHistoricalText))
       .filter { it.isNotBlank() }
       .joinToString("\n\n")
       .takeIf { it.isNotEmpty() }
@@ -183,8 +183,8 @@ object SchemaInjectionBridge {
         "user", "tool" -> {
           val nextRole = history.getOrNull(index + 1)?.role
           val isInputOver = msg.role == "user" || (nextRole != "tool" && nextRole != "user")
-          val input = msg.copy(content = ChatContent(renderHistoricalText(msg)))
-          if (isInputOver) Message.user(buildLastUserInput(precedingMessages + input)) else null
+          val input = (precedingMessages + msg).map { it.copy(content = ChatContent(renderHistoricalText(it))) }
+          if (isInputOver) Message.user(buildLastUserInput(input)) else null
         }
         "assistant" -> {
           val toolCalls = msg.tool_calls?.map { tc ->
