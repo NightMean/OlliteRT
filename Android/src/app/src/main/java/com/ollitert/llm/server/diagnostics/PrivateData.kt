@@ -102,7 +102,7 @@ internal val KNOWN_PARTS = Regex(
     """\bLlmModelInstance is not initialized\b""",
     """\b(?i:out of memory|Can(?:not|'t) allocate memory|Failed to allocate)\b""",
     """\bProcess cancelled\b|\bTask cancelled\b""",
-    """^(?:timeout|cancelled|client_disconnected|executor_rejected|runtime_quarantined|unknown_error|llm error|model not found)$""",
+    """^(?:timeout|cancelled|client_disconnected|executor_rejected|runtime_quarantined|stream_write_failed|unknown_error|llm error|model not found)$""",
     """^model_init_failed\b""",
     // The JSON parser.
     """\bUnexpected JSON token at offset \d+""",

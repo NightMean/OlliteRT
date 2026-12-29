@@ -94,6 +94,7 @@ internal class StreamState(
   // callback and the safety-net finally try to clear it.
   private val metricsCompleted = AtomicBoolean(false)
   private var conversationFinished = false
+  private var isAnswerSent = false
   var stopSequenceTriggered = false
 
   // The actual stop string that matched, set in lock-step with stopSequenceTriggered.
@@ -343,6 +344,7 @@ internal class StreamState(
       stopSequenceTriggered,
       matchedStopSequence,
     )
+    isAnswerSent = true
 
     if (logId != null) {
       val combinedText = StreamingFormat.buildCombinedText(fullText, fullThinking)
@@ -384,7 +386,6 @@ internal class StreamState(
     channel: Channel<StreamEvent>,
     format: StreamingFormat,
   ) {
-    if (inferenceCompleted) return
     if (logId != null) RequestLogStore.unregisterCancellation(logId)
     markCompleted()
     val (enrichedError, kind) = InferenceMetricsCollector.enrichLlmError(error, context)
@@ -396,7 +397,7 @@ internal class StreamState(
     if (logId != null) {
       val actualTokens = InferenceMetricsCollector.extractActualTokenCounts(error)
       RequestLogStore.update(logId) {
-        it.copy(
+        if (!it.isPending) it else it.copy(
           partialText = null,
           responseBody = logErrorJson,
           loggableError = knownPartsOf(error),
@@ -411,9 +412,10 @@ internal class StreamState(
       }
     }
     try {
-      format.emitError(writer, enrichedError, suggestion, kind, oaiErrorJson, headerWritten)
+      // After its end, a client can take an error as the failure of a complete answer.
+      if (!isAnswerSent) format.emitError(writer, enrichedError, suggestion, kind, oaiErrorJson, headerWritten)
       writer.finish()
-    } catch (e: Exception) { Log.w(TAG, "writer.finish() failed during cleanup", e) }
+    } catch (e: Throwable) { Log.w(TAG, "writer.finish() failed during cleanup", e) }
     channel.close()
   }
 }

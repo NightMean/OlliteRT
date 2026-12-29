@@ -771,7 +771,17 @@ private suspend fun respondSseOrCancelLogEntry(
     call.respondHttpResponse(
       response.copy(writer = { writer ->
         writerStarted = true
-        response.writer(writer)
+        try {
+          response.writer(writer)
+        } catch (t: Throwable) {
+          // Without memory, the writer can fail before it completes the entry.
+          RequestLogStore.update(logId) {
+            if (!it.isPending) it else it.copy(
+              isPending = false, loggableError = describeError(t), level = LogLevel.ERROR, latencyMs = SystemClock.elapsedRealtime() - startMs,
+            )
+          }
+          throw t
+        }
       }),
     )
   } finally {

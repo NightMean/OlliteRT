@@ -23,7 +23,6 @@ import android.os.SystemClock
 import com.ollitert.llm.server.diagnostics.Log
 import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.data.model.CancelSource
-import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
@@ -35,7 +34,6 @@ import com.ollitert.llm.server.data.model.llmSupportImage
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import com.ollitert.llm.server.service.formats.StreamingFormat
 import com.ollitert.llm.server.service.http.HttpResponse
-import com.ollitert.llm.server.service.http.ResponseRenderer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -291,27 +289,19 @@ internal class InferenceStreamingCoordinator(
             break
           }
 
-          when (event) {
-            is StreamEvent.Token -> {
-              try {
+          try {
+            when (event) {
+              is StreamEvent.Token ->
                 state.handleToken(event, format, writer, countedPrompt, maxOutputToken, prefs, streamPreview, channel, capturedNativeToolCalls)
-              } catch (e: Exception) {
-                if (logId != null) RequestLogStore.unregisterCancellation(logId)
-                state.markCompleted()
-                Log.w(TAG, "Stream write failed for request $requestId", e)
-                logEvent("request_error id=$requestId endpoint=$endpoint error=stream_write_failed streaming=true")
-                if (logId != null) {
-                  val errorJson = ResponseRenderer.renderJsonError("stream_write_failed")
-                  RequestLogStore.update(logId) { it.copy(partialText = null, responseBody = errorJson, loggableError = "stream_write_failed", isPending = false, latencyMs = state.elapsedMs(), level = LogLevel.ERROR) }
-                }
-                try { writer.finish() } catch (e2: Exception) { Log.w(TAG, "writer.finish() failed during cleanup", e2) }
-                channel.close()
-              }
+              is StreamEvent.Error -> state.handleError(event.error, writer, channel, format)
             }
-
-            is StreamEvent.Error -> {
-              state.handleError(event.error, writer, channel, format)
-            }
+          } catch (t: Throwable) {
+            // Also an OutOfMemoryError, because the text of a long answer needs much memory.
+            if (t is OutOfMemoryError) System.gc()
+            // Nobody reads the rest of the answer, and the next request waits for the runtime.
+            inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
+            state.handleError(if (t is OutOfMemoryError) "out of memory" else "stream_write_failed", writer, channel, format)
+            emitDebugStackTrace(t, format.sourceTag, model.name)
           }
         }
         if (!state.inferenceCompleted) {
