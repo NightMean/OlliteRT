@@ -143,7 +143,7 @@ For vision and audio input, use content parts:
 }
 ```
 
-Supported audio formats: `wav`, `mp3`, `ogg`, `flac`. Audio must be mono — stereo is automatically downmixed. Sending images or audio to a model that does not support vision or audio returns HTTP `400`. This applies only to the current turn: in earlier turns the model gets a short note in place of such media, so a chat can continue after a change to a text-only model. A request can use at most 16 images and audio clips. More than 16 in the current turn return HTTP `400`. In a longer chat, the oldest ones are replaced with the same note.
+Supported image formats: JPEG, PNG, GIF, BMP, and WebP. AVIF needs Android 12 or later. Another format returns HTTP `400`. Supported audio formats: `wav`, `mp3`, `ogg`, `flac`. Audio must be mono — stereo is automatically downmixed. Sending images or audio to a model that does not support vision or audio returns HTTP `400`. This applies only to the current turn: in earlier turns the model gets a short note in place of such media, so a chat can continue after a change to a text-only model. A request can use at most 16 images and audio clips. More than 16 in the current turn return HTTP `400`. In a longer chat, the oldest ones are replaced with the same note. A request body larger than 50 MB returns HTTP `413`. Media that the app must convert, such as WebP images, can become larger. If all images and audio clips of the chat are then larger than 50 MB together, the oldest ones are also replaced. If the current turn alone is then larger, the request returns HTTP `400`.
 
 > [!TIP]
 > For dedicated audio transcription, use the [`/v1/audio/transcriptions`](#audio-transcriptions--post-v1audiotranscriptions) endpoint instead.

@@ -69,7 +69,7 @@ class MultimodalPayloadDecoderTest {
     )
 
   @Test
-  fun prepareAndDecodeDecodesHistoricalImageOnlyOnce() {
+  fun prepareAndDecodeDecodesEachImageOnlyOnce() {
     var decodeCalls = 0
     val decoder = MultimodalPayloadDecoder(
       context = context,
@@ -78,6 +78,7 @@ class MultimodalPayloadDecoderTest {
         decodeCalls++
         JavaBase64.getMimeDecoder().decode(raw)
       },
+      imageConverter = { it },
     )
     val oldBytes = byteArrayOf(1, 2, 3, 4)
     val newBytes = byteArrayOf(5, 6, 7)
@@ -90,7 +91,6 @@ class MultimodalPayloadDecoderTest {
     )
 
     val prepared = decoder.prepareUnusableOldMedia(messages, hasImages = true, hasAudio = false)
-    assertEquals(1, decodeCalls)
 
     val (images, audio) = decoder.decodeMediaPayloads(
       messages = prepared.messages,
@@ -98,12 +98,50 @@ class MultimodalPayloadDecoderTest {
       includeAudio = false,
       prepared = prepared,
     )
-    // Historical image reused from cache, so only the new-turn image was decoded in pass 2.
+    // The second step reuses both images.
     assertEquals(2, decodeCalls)
     assertEquals(2, images.size)
     assertTrue(audio.isEmpty())
     assertArrayEquals(oldBytes, images[0])
     assertArrayEquals(newBytes, images[1])
+  }
+
+  @Test
+  fun imagesThatTheRuntimeCannotReadAreConvertedOrRemoved() {
+    fun uri(bytes: ByteArray) = "data:image/png;base64,${JavaBase64.getEncoder().encodeToString(bytes)}"
+    val webp = "RIFF0000WEBPVP8 ".toByteArray()
+    val converted = byteArrayOf(9)
+    val decoder = MultimodalPayloadDecoder(
+      context = context,
+      activeModelName = { "vision-model" },
+      base64Decoder = { JavaBase64.getMimeDecoder().decode(it) },
+      imageConverter = { if (it.contentEquals(webp)) converted else null },
+    )
+    fun decode(messages: List<ChatMessage>): List<ByteArray> {
+      val prepared = decoder.prepareUnusableOldMedia(messages, hasImages = true, hasAudio = false)
+      return decoder.decodeMediaPayloads(prepared.messages, includeImages = true, includeAudio = false, prepared = prepared).first
+    }
+    val answer = ChatMessage("assistant", ChatContent("reply"))
+    val next = ChatMessage("user", ChatContent("next"))
+
+    // The runtime reads these formats itself.
+    val jpeg = byteArrayOf(-1, -40, -1, -32, 0, 4, -1, -39, -1, -38, 0, 2, 1, -1, -39)
+    val png = byteArrayOf(-119, 80, 78, 71) + "0000IEND0000".toByteArray()
+    val bmp = "BM".toByteArray() + byteArrayOf(60) + ByteArray(57)
+    val complete = listOf(jpeg, png, "GIF89a0;".toByteArray(), bmp)
+    for (image in complete) {
+      assertArrayEquals(image, decode(listOf(imageMessage(uri(image)))).single())
+    }
+    assertArrayEquals(converted, decode(listOf(imageMessage(uri(webp)))).single())
+    assertArrayEquals(converted, decode(listOf(imageMessage(uri(webp)), answer, next)).single())
+    // An image that nobody can read ends its own request, but not each later request of the chat.
+    // The runtime also refuses many files without their end, for example after a stopped upload, and packed BMP files.
+    val packedBmp = bmp.copyOf().also { it[30] = 1 }
+    for (unreadable in complete.map { it.copyOf(it.size - 1) } + listOf("GIF8".toByteArray(), packedBmp, "<svg/>".toByteArray())) {
+      val message = imageMessage(uri(unreadable))
+      assertThrows(InvalidMediaException::class.java) { decode(listOf(message)) }
+      assertTrue(decode(listOf(message, answer, next)).isEmpty())
+    }
   }
 
   @Test
@@ -127,6 +165,7 @@ class MultimodalPayloadDecoderTest {
   fun oldMediaThatTheModelCannotReadBecomesANote() {
     val decoder = MultimodalPayloadDecoder(
       context = context, activeModelName = { "text-model" }, base64Decoder = { JavaBase64.getMimeDecoder().decode(it) },
+      imageConverter = { it },
     )
     val image = imageMessage("data:image/png;base64,AAAA", text = "")
     val audio = ChatMessage(
@@ -150,6 +189,7 @@ class MultimodalPayloadDecoderTest {
     val decoder = MultimodalPayloadDecoder(
       context = context, activeModelName = { "vision-model" }, maxMediaItems = 2,
       base64Decoder = { JavaBase64.getMimeDecoder().decode(it) },
+      imageConverter = { it },
     )
     fun image(byte: Int) = imageMessage("data:image/png;base64,${JavaBase64.getEncoder().encodeToString(byteArrayOf(byte.toByte()))}")
     fun sentImages(vararg messages: ChatMessage): List<Int> {
@@ -171,6 +211,7 @@ class MultimodalPayloadDecoderTest {
       activeModelName = { "vision-model" },
       maxMediaBytes = 10L,
       base64Decoder = { raw -> JavaBase64.getMimeDecoder().decode(raw) },
+      imageConverter = { it },
     )
     val sixBytes = ByteArray(6) { it.toByte() }
     val uri1 = "data:image/png;base64,${JavaBase64.getEncoder().encodeToString(sixBytes)}"
@@ -195,12 +236,51 @@ class MultimodalPayloadDecoderTest {
   }
 
   @Test
+  fun oldMediaAboveTheByteLimitDoNotEndTheChat() {
+    val decoder = MultimodalPayloadDecoder(
+      context = context,
+      activeModelName = { "vision-model" },
+      maxMediaBytes = 10L,
+      base64Decoder = { raw -> JavaBase64.getMimeDecoder().decode(raw) },
+      // An image can become larger when it gets another format.
+      imageConverter = { image -> ByteArray(4) { image[0] } },
+    )
+    fun image(byte: Int) = imageMessage("data:image/webp;base64,${JavaBase64.getEncoder().encodeToString(byteArrayOf(byte.toByte()))}")
+    fun sentImages(vararg messages: ChatMessage): List<Int> {
+      val prepared = decoder.prepareUnusableOldMedia(messages.toList(), hasImages = true, hasAudio = false)
+      return decoder.decodeMediaPayloads(prepared.messages, includeImages = true, includeAudio = false, prepared = prepared).first.map { it[0].toInt() }
+    }
+    val answer = ChatMessage("assistant", ChatContent("reply"))
+    val next = ChatMessage("user", ChatContent("next"))
+
+    assertEquals(listOf(2, 3), sentImages(image(1), answer, image(2), answer, image(3), answer, next))
+    // The images of the question come first, and the same image counts each time.
+    assertEquals(listOf(2, 3), sentImages(image(1), answer, image(2), answer, image(3)))
+    assertEquals(listOf(1, 1), sentImages(image(1), answer, image(1), answer, image(1), answer, next))
+    assertThrows(InvalidMediaException::class.java) { sentImages(image(1), image(2), image(3)) }
+    // An image that is not sent leaves its place to an older one.
+    val broken = imageMessage("data:image/png;base64,")
+    var decodedCount = 0
+    val twoItems = MultimodalPayloadDecoder(
+      context = context, activeModelName = { "vision-model" }, maxMediaItems = 2,
+      base64Decoder = { decodedCount++; JavaBase64.getMimeDecoder().decode(it) }, imageConverter = { it },
+    )
+    val kept = twoItems.prepareUnusableOldMedia(listOf(image(1), answer, broken, answer, image(3), answer, next), hasImages = true, hasAudio = false)
+    assertEquals(2, twoItems.decodeMediaPayloads(kept.messages, includeImages = true, includeAudio = false, prepared = kept).first.size)
+    // The conversion is slow, so a long chat with many unusable images must not try all of them in each request.
+    decodedCount = 0
+    twoItems.prepareUnusableOldMedia(List(50) { broken } + answer + next, hasImages = true, hasAudio = false)
+    assertTrue("$decodedCount", decodedCount <= 4)
+  }
+
+  @Test
   fun attachmentCountCapRejectsExcessMediaItems() {
     val decoder = MultimodalPayloadDecoder(
       context = context,
       activeModelName = { "vision-model" },
       maxMediaItems = 2,
       base64Decoder = { raw -> JavaBase64.getMimeDecoder().decode(raw) },
+      imageConverter = { it },
     )
     val uri = "data:image/png;base64,${JavaBase64.getEncoder().encodeToString(byteArrayOf(1))}"
     val messages = listOf(
@@ -231,6 +311,7 @@ class MultimodalPayloadDecoderTest {
       activeModelName = { "vision-model" },
       maxMediaBytes = 6L,
       base64Decoder = { raw -> JavaBase64.getMimeDecoder().decode(raw) },
+      imageConverter = { it },
     )
     val payload = byteArrayOf(10, 20, 30, 40, 50, 60)
     val encoded = JavaBase64.getEncoder().encodeToString(payload)

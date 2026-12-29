@@ -63,12 +63,14 @@ internal class MultimodalPayloadDecoder(
   private val maxMediaBytes: Long = MAX_REQUEST_MEDIA_BYTES,
   private val maxMediaItems: Int = MAX_MEDIA_ITEMS_PER_REQUEST,
   private val base64Decoder: (String) -> ByteArray = { Base64.decode(it, Base64.DEFAULT) },
+  /** Makes an image that the runtime can read, or returns null when Android cannot read it either. */
+  private val imageConverter: (ByteArray) -> ByteArray? = ImageConverter::toReadableImage,
 ) {
 
   /**
    * Decodes base64 image data URIs from chat messages into raw byte arrays for multimodal
    * inference. The LiteRT SDK's Content.ImageBytes accepts raw bytes and detects the format
-   * (JPEG, PNG, WebP) from magic bytes in the native layer — no Bitmap intermediate needed.
+   * from magic bytes in the native layer. [ImageConverter] changes the formats that it cannot read.
    * Expected format: `data:image/jpeg;base64,/9j/4AAQ...`
    */
   @Throws(InvalidMediaException::class)
@@ -130,10 +132,14 @@ internal class MultimodalPayloadDecoder(
     }
     val payload = trimmed.substringAfter(',')
     checkEncodedSizeEstimate(payload, maxAllowedBytes)
-    return base64Decoder(toStandardBase64(payload)).also { bytes ->
-      requireData(bytes)
-      consumeMediaBudget(bytes.size.toLong(), maxAllowedBytes)
+    val bytes = base64Decoder(toStandardBase64(payload))
+    requireData(bytes)
+    val readable = if (ImageConverter.isReadByRuntime(bytes)) bytes else imageConverter(bytes)
+    if (readable == null) {
+      throw InvalidMediaException("The image is damaged or too large, or its format is not supported. Send it as JPEG, PNG, WebP, GIF or BMP.")
     }
+    consumeMediaBudget(readable.size.toLong(), maxAllowedBytes)
+    return readable
   }
 
   /**
@@ -202,9 +208,8 @@ internal class MultimodalPayloadDecoder(
 
   /**
    * Replaces unusable images and audio of earlier turns with a note, also when the model or the
-   * endpoint cannot read them ([hasImages], [hasAudio]), or when there are too many for one request.
-   * Caches valid decoded payloads so subsequent decoding in the same request avoids
-   * base64-decoding them again.
+   * endpoint cannot read them ([hasImages], [hasAudio]), or when all together are too many or too
+   * large for one request. Caches the decoded payloads, so that the same request does not decode them again.
    */
   fun prepareUnusableOldMedia(
     messages: List<ChatMessage>,
@@ -214,49 +219,54 @@ internal class MultimodalPayloadDecoder(
     val currentTurn = currentTurnStart(messages)
     val decodedImages = mutableMapOf<String, ByteArray>()
     val decodedAudio = mutableMapOf<String, ByteArray>()
-    var cachedBytes = 0L
+    var remainingItems = maxMediaItems
+    // Damaged or too large media also cost time, and an old phone does this again for each request.
+    var remainingAttempts = 2 * maxMediaItems
+    var remainingBytes = maxMediaBytes
+    var aboveLimit = 0
     fun canRead(part: ContentPart) = (part.type == "image_url" && hasImages) || (part.type == "input_audio" && hasAudio)
-    // The newest images and audio matter most, so the oldest ones above the limit are not sent.
-    val tooMany = messages.sumOf { it.content.parts.count(::canRead) } - maxMediaItems
-    var oldMedia = 0
 
-    val sanitized = messages.mapIndexed { index, message ->
-      if (index >= currentTurn) return@mapIndexed message
-      val parts = message.content.parts.map { part ->
-        val isUsable = try {
-          when {
-            canRead(part) && oldMedia++ < tooMany -> false
-            part.type == "image_url" && hasImages -> {
-              val uri = part.image_url?.url.orEmpty()
-              val bytes = decodedImages[uri] ?: imageBytes(uri, maxMediaBytes)
-              if (uri !in decodedImages && cachedBytes + bytes.size <= maxMediaBytes) {
-                decodedImages[uri] = bytes
-                cachedBytes += bytes.size
-              }
-              true
-            }
-            part.type == "input_audio" && hasAudio -> {
-              val data = part.input_audio?.data.orEmpty()
-              val bytes = decodedAudio[data] ?: audioBytes(data, maxMediaBytes)
-              if (data !in decodedAudio && cachedBytes + bytes.size <= maxMediaBytes) {
-                decodedAudio[data] = bytes
-                cachedBytes += bytes.size
-              }
-              true
-            }
-            else -> part.type != "image_url" && part.type != "input_audio"
-          }
-        } catch (e: IllegalArgumentException) {
-          Log.w(TAG, "Unusable ${part.type} in an earlier message", e)
-          false
-        }
-        if (isUsable) part else ContentPart(type = "text", text = "[${if (part.type == "image_url") "image" else "audio"} not available]")
+    /** Decodes [part] and takes its place and its size from the limits. False when it does not fit. */
+    fun takesRoom(part: ContentPart): Boolean {
+      if (remainingItems <= 0 || remainingAttempts-- <= 0) return false
+      val isImage = part.type == "image_url"
+      val data = (if (isImage) part.image_url?.url else part.input_audio?.data).orEmpty()
+      val cache = if (isImage) decodedImages else decodedAudio
+      val bytes = cache[data] ?: if (isImage) imageBytes(data, maxMediaBytes) else audioBytes(data, maxMediaBytes)
+      if (bytes.size > remainingBytes) return false
+      remainingBytes -= bytes.size
+      remainingItems--
+      cache[data] = bytes
+      return true
+    }
+
+    fun isUsable(part: ContentPart, isCurrent: Boolean): Boolean {
+      if (!canRead(part)) return isCurrent || (part.type != "image_url" && part.type != "input_audio")
+      val hasRoom = try {
+        takesRoom(part)
+      } catch (e: IllegalArgumentException) {
+        // The client gets the error for new media later, when they are decoded for the runtime.
+        if (!isCurrent) Log.w(TAG, "Unusable ${part.type} in an earlier message", e)
+        return isCurrent
       }
-      if (parts == message.content.parts) return@mapIndexed message
+      if (!hasRoom && !isCurrent) aboveLimit++
+      return hasRoom || isCurrent
+    }
+
+    // The newest images and audio matter most, so they get the room first.
+    val sanitized = messages.withIndex().reversed().map { (index, message) ->
+      val parts = message.content.parts.asReversed().map { part ->
+        if (isUsable(part, isCurrent = index >= currentTurn)) {
+          part
+        } else {
+          ContentPart(type = "text", text = "[${if (part.type == "image_url") "image" else "audio"} not available]")
+        }
+      }.asReversed()
+      if (parts == message.content.parts) return@map message
       val text = parts.filter { it.type == "text" }.mapNotNull { it.text }.joinToString(" ")
       message.copy(content = ChatContent(text = text, parts = parts))
-    }
-    if (tooMany > 0) Log.w(TAG, "The request has more than $maxMediaItems images and audio clips: $tooMany above the limit")
+    }.asReversed()
+    if (aboveLimit > 0) Log.w(TAG, "The images and audio clips of the request are above the limits. Not sent from earlier messages: $aboveLimit")
     return PreparedMultimodalMessages(sanitized, decodedImages, decodedAudio)
   }
 
