@@ -260,6 +260,22 @@ class SchemaInjectionBridgeTest {
     assertEquals(listOf("25", "10", "0"), SchemaInjectionBridge.lastTurnMessages(chat(rome = "a", paris = "b")).filter { it.role == "tool" }.map { it.content.text })
   }
 
+  /** A model can write such a call, and the client sends it back with each later message. */
+  @Test
+  fun aCallWithBrokenArgumentsInTheHistoryDoesNotFailTheRequest() {
+    for (arguments in listOf("""{"note": }""", """{"note": "a"""", "[1]", "")) {
+      val history = SchemaInjectionBridge.buildInitialMessages(
+        listOf(
+          ChatMessage("user", ChatContent("Save it")),
+          ChatMessage("assistant", tool_calls = listOf(ToolCall("a", function = ToolCallFunction("save", arguments)))),
+          ChatMessage("tool", ChatContent("wrong arguments"), tool_call_id = "a"),
+          ChatMessage("user", ChatContent("Try again")),
+        ),
+      )
+      assertEquals(arguments, emptyMap<String, Any?>(), history.single { it.toolCalls.isNotEmpty() }.toolCalls.single().arguments)
+    }
+  }
+
   @Test
   fun eachLiveToolResultKeepsItsOwnImages() {
     val photo = """{"type":"input_image","image_url":"data:image/png;base64,AAAA"}"""

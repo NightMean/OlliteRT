@@ -27,7 +27,6 @@ import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.OpenApiTool
 import com.google.ai.edge.litertlm.ToolProvider
 import com.google.ai.edge.litertlm.tool
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -208,7 +207,8 @@ object SchemaInjectionBridge {
             val argsMap = try {
               json.decodeFromString<JsonObject>(tc.function.arguments)
                 .let { jsonObjectToMap(it) }
-            } catch (e: SerializationException) {
+            } catch (e: IllegalArgumentException) {
+              // Not only its subclass SerializationException: a missing value, as in {"a": }, gives this class.
               Log.w(TAG, "tool_call.arguments not valid JSON; treating as empty args", e)
               emptyMap()
             }
