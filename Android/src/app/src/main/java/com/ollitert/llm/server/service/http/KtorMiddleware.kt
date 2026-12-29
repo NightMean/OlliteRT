@@ -155,8 +155,6 @@ private suspend fun requireAuthToken(call: ApplicationCall, expected: String): B
   return false
 }
 
-private const val MAX_LOGGED_CLIENT_CHARS = 200
-
 /** Many problems come from one client or one version of it. */
 internal fun ApplicationCall.logReceived(logId: String) {
   Log.i(TAG, "request_received logId=$logId path=${BridgeUtils.safeClientLabel(request.path())} " +
@@ -164,7 +162,7 @@ internal fun ApplicationCall.logReceived(logId: String) {
     request.headers["anthropic-version"]?.let { " anthropicVersion=${BridgeUtils.safeClientLabel(it)}" }.orEmpty())
 }
 
-private fun ApplicationCall.clientProgram() = request.headers[HttpHeaders.UserAgent].orEmpty().take(MAX_LOGGED_CLIENT_CHARS)
+private fun ApplicationCall.clientProgram() = BridgeUtils.safeClientProgram(request.headers[HttpHeaders.UserAgent])
 
 /** The diagnostic log gets other requests from their entry in the Logs tab when they end, but not these. */
 internal suspend fun ApplicationCall.refuse(response: HttpResponse.Json) {

@@ -23,14 +23,20 @@ import com.ollitert.llm.server.service.http.*
 
 import com.ollitert.llm.server.common.humanReadableSize
 import com.ollitert.llm.server.data.prefs.BASE64_COMPACT_THRESHOLD_CHARS
+import com.ollitert.llm.server.diagnostics.removeSecrets
 
 object BridgeUtils {
   private val NON_ALPHANUMERIC_REGEX = Regex("[^a-z0-9]")
+  private const val MAX_CLIENT_PROGRAM_CHARS = 200
   private val CLIENT_LABEL = Regex("[A-Za-z0-9._:/-]{1,100}")
 
   /** A client can send its key in the wrong place: a long random part, a UUID, or a known start. */
   private val KEY_IN_LABEL =
-    Regex("(?=[A-Za-z]*[0-9])[A-Za-z0-9]{24}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-|(?:^|[/:])(?:sk-|AIza)")
+    Regex("(?=[A-Za-z]{0,23}[0-9])[A-Za-z0-9]{24}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-|(?:^|[^\\w.-])(?:sk-|AIza)")
+
+  /** An email address or a login, also with an encoded @. */
+  private val ADDRESS = Regex("@|%40")
+  private val WORD = Regex("[^\\s/]+")
 
   fun normalizeModelKey(value: String): String =
     value.lowercase().replace(NON_ALPHANUMERIC_REGEX, "")
@@ -41,6 +47,12 @@ object BridgeUtils {
    */
   fun safeClientLabel(text: String?): String =
     if (text == null || (CLIENT_LABEL.matches(text) && KEY_IN_LABEL !in text)) text.toString() else "unknown (${text.length} characters)"
+
+  /** What a client says about itself (User-Agent): its programs and versions, without the words that can be private. */
+  fun safeClientProgram(userAgent: String?): String =
+    // The links and tokens first, because the removal of a word can hide where they start.
+    WORD.replace(removeSecrets(userAgent.orEmpty())) { if (ADDRESS in it.value || KEY_IN_LABEL in it.value) "…" else it.value }
+      .take(MAX_CLIENT_PROGRAM_CHARS)
 
   fun resolveRequestedModelId(requested: String?): String {
     if (requested.isNullOrBlank()) return "local"

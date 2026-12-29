@@ -64,7 +64,7 @@ Both headers are compared in constant time. Requests without a valid token recei
 OlliteRT stores the server bearer token and the provider tokens in SharedPreferences. Download workers read current provider tokens from Settings when needed. ModelScope downloads use the token for the matching International or China site. New Hugging Face download requests store the access mode in WorkManager. Older requests may retain an unused token copy until WorkManager replaces or prunes them. Android's app sandbox provides isolation for these values, and `allowBackup="false"` together with `data_extraction_rules.xml` excludes app data from both cloud backups and Android 12+ Device-to-Device transfers.
 
 > [!IMPORTANT]
-> The debug log export shows only settings that are known to be safe. For tokens, system prompts, and all other text settings, it shows only whether they are set and how long they are. The log messages in it can contain IP addresses, the hosts of your model sources, and the names of your model files. The JSON export of the Logs tab also contains your requests and answers. Read each file before you publish it.
+> The debug log export shows only settings that are known to be safe. For tokens, system prompts, and all other text settings, it shows only whether they are set and how long they are. The log messages in it can contain IP addresses, the names and versions of your client programs and their devices, the hosts of your model sources, and the names of your model files. The JSON export of the Logs tab also contains your requests and answers. Read each file before you publish it.
 
 ## Network Exposure
 

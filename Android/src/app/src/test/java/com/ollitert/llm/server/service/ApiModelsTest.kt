@@ -571,4 +571,19 @@ class ApiModelsTest {
       assertEquals(it, BridgeUtils.safeClientLabel(it))
     }
   }
+
+  @Test
+  fun theDiagnosticLogGetsOnlyTheProgramsAndVersionsOfAClient() {
+    val key = BridgeUtils.generateBearerToken()
+    mapOf(
+      "Mozilla/5.0 (Linux; Android 14; SM-S911B Build/UP1A.231005.007) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0" to null,
+      "MyBot/1.0 (+https://example.org; contact: me@example.org) httpx/0.28" to "MyBot/1.0 (+https://example.org; contact: … httpx/0.28",
+      "MyBot (me@example.org;https://example.org/hook/private)" to "MyBot …//example.org/…",
+      "MyBot/1.0 me%40example.org" to "MyBot/1.0 …",
+      "MyBot/$key python/3.13" to "MyBot/… python/3.13",
+      "MyBot (sk-1234) key=AIza12" to "MyBot … …",
+      // The limit of the length must not cut a word before the check.
+      "${"a ".repeat(99)}me@example.org b" to "${"a ".repeat(99)}… ",
+    ).forEach { (userAgent, expected) -> assertEquals(expected ?: userAgent, BridgeUtils.safeClientProgram(userAgent)) }
+  }
 }
