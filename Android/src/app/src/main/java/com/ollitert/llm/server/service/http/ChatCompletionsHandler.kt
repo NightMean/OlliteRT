@@ -153,8 +153,9 @@ internal class ChatCompletionsHandler(
       truncateHistory = truncateHistory,
       // With schema injection, only the last input can be trimmed. That happens below.
       trimPrompts = trimPrompts && !useSchemaInjection,
-      interleaveImagePlaceholders = hasImageParts,
+      interleaveImagePlaceholders = hasImageParts && !useSchemaInjection,
       reservedChars = perModelSystemChars,
+      separateImageChars = { if (hasImageParts && useSchemaInjection) SchemaInjectionBridge.imageChars(it) else 0 },
     )
 
     // Keep instruction-only requests usable while sending normal instructions separately.
@@ -192,7 +193,7 @@ internal class ChatCompletionsHandler(
         compactionResult.messages.filter { SchemaInjectionBridge.isInstruction(it) }.sumOf { it.content.text.length } +
         tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } +
         schemaInjectionMessages.sumOf { it.toString().length }
-      val lastInput = compactionResult.trimmed(rawLastInput, maxContext, reservedChars, trimPrompts)
+      val lastInput = compactionResult.trimmed(rawLastInput, maxContext, reservedChars, trimPrompts, hasLastTurnImageParts)
       sentCompaction = compactionResult.withTrimmedInput(rawLastInput, lastInput)
       val hasMedia = hasLastTurnImageParts || hasLastTurnAudioParts
       InferenceRunner.applyResponseFormat(

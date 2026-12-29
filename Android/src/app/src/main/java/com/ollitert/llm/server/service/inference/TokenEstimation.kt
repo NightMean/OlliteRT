@@ -23,6 +23,9 @@ import com.ollitert.llm.server.service.http.*
 
 import com.ollitert.llm.server.data.prefs.CHARS_PER_TOKEN_ESTIMATE
 
+/** Vision encoders such as SigLIP and the one of Gemma use about 256 tokens for each image, for all image sizes. */
+internal const val ESTIMATED_TOKENS_PER_IMAGE = 256
+
 /** Rough token estimate based on [CHARS_PER_TOKEN_ESTIMATE]. */
 fun estimateTokens(text: String): Int =
   estimateTokensByLength(text.length)

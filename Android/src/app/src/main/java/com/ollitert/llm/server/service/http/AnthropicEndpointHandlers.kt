@@ -181,15 +181,10 @@ class AnthropicEndpointHandlers(
     }
 
     val textTokens = estimateTokens(prompt.replace(PromptBuilder.IMAGE_PLACEHOLDER, ""))
-    // Vision encoders (e.g. SigLIP/Gemma) expand each image to roughly 256 tokens.
     val tokens = textTokens + imageCount * ESTIMATED_TOKENS_PER_IMAGE
     val responseJson = """{"input_tokens":$tokens}"""
     captureResponse(responseJson)
     return httpOkJson(responseJson)
-  }
-
-  companion object {
-    private const val ESTIMATED_TOKENS_PER_IMAGE = 256
   }
 }
 

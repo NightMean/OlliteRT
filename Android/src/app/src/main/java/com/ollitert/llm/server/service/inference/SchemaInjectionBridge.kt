@@ -131,6 +131,10 @@ object SchemaInjectionBridge {
   /** The messages whose images and audio go with [buildLastUserInput]. The history has only text. */
   internal fun lastTurnMessages(msgs: List<ChatMessage>): List<ChatMessage> = msgs.drop(currentTurnStart(msgs))
 
+  /** The room for the images that the runtime gets. The earlier ones are only a note in the history. */
+  internal fun imageChars(msgs: List<ChatMessage>): Int =
+    PromptCompactor.imageChars(lastTurnMessages(conversationMessages(msgs)).sumOf { msg -> msg.content.parts.count { it.type == "image_url" } })
+
   /** Replaces media parts in earlier turns with text placeholders so they are not detached onto the last turn. */
   internal fun renderHistoricalText(msg: ChatMessage): String {
     if (msg.content.parts.isEmpty()) return msg.content.text

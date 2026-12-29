@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service.inference
 
+import com.ollitert.llm.server.data.prefs.CHARS_PER_TOKEN_ESTIMATE
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -55,21 +56,30 @@ object PromptCompactor {
     val messages: List<ChatMessage> = emptyList(),
     /** How many characters the trimming removed from the start. */
     val trimmedChars: Int = 0,
+    /** With [trimmedChars]: how many of the first images belong to instructions, which stay complete. */
+    val instructionImages: Int = 0,
   ) {
     /**
      * Trims [input] (the text sent directly to the runtime under schema injection) to fit the
      * available character budget after subtracting [reservedChars] (system instruction, tool
      * schemas, and initial conversation messages sent separately to the runtime).
-     * If these leave less than [MIN_TRIMMED_CHARS], the text stays complete, and the runtime
+     * If these leave too little room ([minRoom]), the text stays complete, and the runtime
      * reports that the request is too long.
      */
-    fun trimmed(input: String, maxContext: Int?, reservedChars: Int, trimPrompts: Boolean): String {
+    fun trimmed(
+      input: String,
+      maxContext: Int?,
+      reservedChars: Int,
+      trimPrompts: Boolean,
+      hasImages: Boolean = false,
+    ): String {
       if (maxContext == null || !trimPrompts) return input
       val availableChars = promptLimit(maxContext) * 4 - reservedChars
-      return if (input.length <= availableChars || availableChars < MIN_TRIMMED_CHARS) {
+      val needsImage = hasImages && imageMarks(input) > 0
+      return if (sizeOf(input, hasImages) <= availableChars || availableChars < minRoom(needsImage)) {
         input
       } else {
-        input.takeLast(availableChars).withoutHalfCharacter()
+        lastPart(input, availableChars, hasImages, needsImage)
       }
     }
 
@@ -93,13 +103,61 @@ object PromptCompactor {
      */
     fun remainingImages(images: List<ByteArray>, sentText: String = prompt): List<ByteArray> {
       if (trimmedChars == 0) return images
-      val marks = sentText.split(PromptBuilder.IMAGE_PLACEHOLDER).size - 1
+      val marks = imageMarks(sentText)
       return when {
         marks == 0 -> emptyList()
-        marks < images.size -> images.takeLast(marks)
+        marks < images.size -> {
+          val kept = instructionImages.coerceAtMost(marks)
+          images.take(kept) + images.takeLast(marks - kept)
+        }
         else -> images
       }
     }
+  }
+
+  private fun imageMarks(text: String): Int = text.split(PromptBuilder.IMAGE_PLACEHOLDER).size - 1
+
+  /** The room in characters that [count] images need. */
+  internal fun imageChars(count: Int): Int =
+    // A long text can quote so many marks that the exact number does not fit into an Int.
+    (count.toLong() * ESTIMATED_TOKENS_PER_IMAGE * CHARS_PER_TOKEN_ESTIMATE).coerceAtMost(Int.MAX_VALUE / 2L).toInt()
+
+  /** The room in characters that [text] needs. With [hasImages], its marks stand for images. */
+  private fun sizeOf(text: String, hasImages: Boolean): Int = text.length + if (hasImages) imageChars(imageMarks(text)) else 0
+
+  /** With less room than this, a trimmed text would have no use. A question about an image needs its image. */
+  private fun minRoom(needsImage: Boolean): Int = MIN_TRIMMED_CHARS + if (needsImage) sizeOf(PromptBuilder.IMAGE_PLACEHOLDER, hasImages = true) else 0
+
+  /**
+   * The end of [text] that fits into [availableChars] together with its images.
+   * With [needsImage], the last image stays, and the text around it becomes shorter.
+   */
+  private fun lastPart(text: String, availableChars: Int, hasImages: Boolean, needsImage: Boolean): String {
+    val mark = PromptBuilder.IMAGE_PLACEHOLDER
+    val parts = if (hasImages) text.split(mark) else listOf(text)
+    val textChars = parts.sumOf { it.length }
+    var images = parts.size - 1
+    fun excess() = textChars + images * mark.length + imageChars(images) - availableChars
+    var charsBeforeImages = parts[0].length
+    // The text before the images can be their question, so the oldest images go first.
+    while (images > 1 && excess() > 0 && charsBeforeImages < excess() + MIN_TRIMMED_CHARS) {
+      images--
+      charsBeforeImages += parts[parts.size - 1 - images].length
+    }
+    val excess = excess()
+    val part = when {
+      images == 1 && charsBeforeImages < excess ->
+        if (needsImage) {
+          mark + parts.last().takeLast(availableChars - mark.length - imageChars(1)).withoutHalfCharacter()
+        } else {
+          parts.last().takeLast(availableChars)
+        }
+      else -> {
+        val withoutOldImages = parts.dropLast(images).joinToString("")
+        (listOf(withoutOldImages) + parts.takeLast(images)).joinToString(mark).drop(excess.coerceAtLeast(0))
+      }
+    }
+    return part.withoutHalfCharacter()
   }
 
   /** An emoji has two chars. The second one alone is not valid text. */
@@ -108,7 +166,9 @@ object PromptCompactor {
   /** A prompt that fills the context leaves no tokens for the answer, so 1/4 stays free. */
   internal fun promptLimit(maxContext: Int): Int = maxContext - maxContext / 4
 
-  private fun ChatMessage.hasMedia(): Boolean = content.parts.any { it.type == "image_url" || it.type == "input_audio" }
+  private fun ChatMessage.hasImage(): Boolean = content.parts.any { it.type == "image_url" }
+
+  private fun ChatMessage.hasMedia(): Boolean = hasImage() || content.parts.any { it.type == "input_audio" }
 
   private fun ChatMessage.hasText(): Boolean = content.parts.isEmpty() || content.parts.any { it.type == "text" && !it.text.isNullOrBlank() }
 
@@ -139,7 +199,9 @@ object PromptCompactor {
    * @param truncateHistory Whether "Truncate Conversation History" is enabled.
    * @param trimPrompts Whether "Trim Prompt" is enabled.
    * @param interleaveImagePlaceholders When true, inserts image placeholder tokens between messages.
+   *   They also show how many images need room.
    * @param reservedChars Length of the system prompt, which the runtime gets separately.
+   * @param separateImageChars Room for the images that have no placeholder in the prompt of these messages.
    */
   fun compactChatPrompt(
     messages: List<ChatMessage>,
@@ -151,9 +213,12 @@ object PromptCompactor {
     trimPrompts: Boolean,
     interleaveImagePlaceholders: Boolean = false,
     reservedChars: Int = 0,
+    separateImageChars: (List<ChatMessage>) -> Int = { 0 },
   ): CompactionResult {
-    fun fits(prompt: String) =
-      maxContext == null || estimateTokensByLength(prompt.length + reservedChars) <= promptLimit(maxContext)
+    fun fits(prompt: String, messages: List<ChatMessage>): Boolean {
+      val chars = sizeOf(prompt, interleaveImagePlaceholders) + separateImageChars(messages) + reservedChars
+      return maxContext == null || estimateTokensByLength(chars) <= promptLimit(maxContext)
+    }
 
     val hasTools = !tools.isNullOrEmpty() && toolChoice != "none"
 
@@ -165,7 +230,7 @@ object PromptCompactor {
     }
 
     // If no context limit is known, or prompt fits within the generation headroom budget, return as-is.
-    if (maxContext == null || fits(fullPrompt)) {
+    if (maxContext == null || fits(fullPrompt, messages)) {
       return CompactionResult(fullPrompt, false, emptyList(), messages)
     }
 
@@ -211,8 +276,9 @@ object PromptCompactor {
         var hi = nonSystemMsgs.size - 1
         while (lo <= hi) {
           val mid = (lo + hi) / 2
-          val candidate = buildPrompt(keepLast(mid))
-          if (fits(candidate)) {
+          val kept = keepLast(mid)
+          val candidate = buildPrompt(kept)
+          if (fits(candidate, kept)) {
             fitKeep = mid
             fitCandidate = candidate
             lo = mid + 1
@@ -240,11 +306,16 @@ object PromptCompactor {
       val currentPrompt = tailPrompt ?: fullPrompt
       val maxChars = (promptLimit(maxContext) * 4 - reservedChars).coerceAtLeast(1)
       // The runtime then reports that the request is too long, as in [CompactionResult.trimmed].
-      val hasRoom = reservedChars == 0 || maxChars >= MIN_TRIMMED_CHARS
+      // Images further back do not count, because the chat stays usable without them.
+      val conversation = currentMessages.filter { it.role != "system" && it.role != "developer" }
+      val needsImage = interleaveImagePlaceholders && conversation.takeLast(lastTurnSize(conversation)).any { it.hasImage() }
+      val minRoom = minRoom(needsImage)
+      val hasRoom = (reservedChars == 0 && !needsImage) || maxChars >= minRoom
 
-      if (hasRoom && !fits(currentPrompt)) {
+      if (hasRoom && !fits(currentPrompt, currentMessages)) {
         val prefixMsgs = currentMessages.takeWhile { it.role == "system" || it.role == "developer" }
         val conversationMsgs = currentMessages.drop(prefixMsgs.size)
+        var instructionImages = 0
         val trimmed = if ((hasTools || prefixMsgs.isNotEmpty()) && conversationMsgs.isNotEmpty()) {
           // Preserve leading tool definitions and system/developer prompts when they leave
           // room for conversation content; only trim the conversation tail.
@@ -252,18 +323,22 @@ object PromptCompactor {
           val sentinelFormatted = PromptBuilder.formatMessage("user", sentinel, chatTemplate)
           val exactPrefix = buildPrompt(prefixMsgs + ChatMessage("user", ChatContent(sentinel)))
             .removeSuffix(sentinelFormatted)
-          val availableForTail = maxChars - exactPrefix.length
-          if (exactPrefix.isNotEmpty() && currentPrompt.startsWith(exactPrefix) && availableForTail >= MIN_TRIMMED_CHARS) {
+          val availableForTail = maxChars - sizeOf(exactPrefix, interleaveImagePlaceholders)
+          if (exactPrefix.isNotEmpty() && currentPrompt.startsWith(exactPrefix) && availableForTail >= minRoom) {
             val tailSection = currentPrompt.substring(exactPrefix.length)
-            exactPrefix + tailSection.takeLast(availableForTail).withoutHalfCharacter()
+            if (interleaveImagePlaceholders) instructionImages = imageMarks(exactPrefix)
+            exactPrefix + lastPart(tailSection, availableForTail, interleaveImagePlaceholders, needsImage)
+          } else if (needsImage) {
+            // An image needs so much room that this would cut the tools instead.
+            return CompactionResult(currentPrompt, strategies.isNotEmpty(), strategies, currentMessages)
           } else {
-            currentPrompt.takeLast(maxChars).withoutHalfCharacter()
+            lastPart(currentPrompt, maxChars, interleaveImagePlaceholders, needsImage)
           }
         } else {
-          currentPrompt.takeLast(maxChars).withoutHalfCharacter()
+          lastPart(currentPrompt, maxChars, interleaveImagePlaceholders, needsImage)
         }
         strategies.add("trimmed")
-        return CompactionResult(trimmed, true, strategies, currentMessages, currentPrompt.length - trimmed.length)
+        return CompactionResult(trimmed, true, strategies, currentMessages, currentPrompt.length - trimmed.length, instructionImages)
       }
       return CompactionResult(currentPrompt, strategies.isNotEmpty(), strategies, currentMessages)
     }

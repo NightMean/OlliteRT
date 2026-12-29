@@ -96,8 +96,9 @@ internal class ResponsesHandler(
       truncateHistory = truncateHistoryResp,
       // With schema injection, only the last input can be trimmed. That happens below.
       trimPrompts = trimPromptsResp && !useSchemaInjectionResp,
-      interleaveImagePlaceholders = hasImageParts,
+      interleaveImagePlaceholders = hasImageParts && !useSchemaInjectionResp,
       reservedChars = perModelSystemChars,
+      separateImageChars = { if (hasImageParts && useSchemaInjectionResp) SchemaInjectionBridge.imageChars(it) else 0 },
     )
     val schemaConversationMessages =
       if (useSchemaInjectionResp) SchemaInjectionBridge.conversationMessages(compactionResultResp.messages) else emptyList()
@@ -118,7 +119,7 @@ internal class ResponsesHandler(
         compactionResultResp.messages.filter { SchemaInjectionBridge.isInstruction(it) }.sumOf { it.content.text.length } +
         tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } +
         schemaInjectionMessagesResp.sumOf { it.toString().length }
-      val lastInput = compactionResultResp.trimmed(rawLastInput, maxContextResp, reservedChars, trimPromptsResp)
+      val lastInput = compactionResultResp.trimmed(rawLastInput, maxContextResp, reservedChars, trimPromptsResp, hasLastTurnImageParts)
       sentCompaction = compactionResultResp.withTrimmedInput(rawLastInput, lastInput)
       PromptBuilder.withForcedCall(lastInput, tools, toolChoiceStr, hasMedia = hasLastTurnImageParts)
     } else {
