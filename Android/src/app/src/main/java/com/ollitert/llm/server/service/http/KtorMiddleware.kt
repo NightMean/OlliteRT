@@ -172,6 +172,17 @@ internal suspend fun ApplicationCall.refuse(response: HttpResponse.Json) {
   respondHttpResponse(response)
 }
 
+private const val MAX_LOGGED_CORS_HEADERS = 20
+
+/** The CORS plugin of Ktor answers without a reason, and a web app shows its user only a network error. */
+internal fun ApplicationCall.logCorsRefusal() {
+  val requestedHeaders = request.headers[HttpHeaders.AccessControlRequestHeaders]?.split(',')?.take(MAX_LOGGED_CORS_HEADERS)
+  Log.w(TAG, "Request refused: 403 by CORS for ${BridgeUtils.safeClientLabel(request.local.method.value)} " +
+    "${BridgeUtils.safeClientLabel(request.path())} origin=${BridgeUtils.safeClientLabel(request.headers[HttpHeaders.Origin])} " +
+    "requestedMethod=${BridgeUtils.safeClientLabel(request.headers[HttpHeaders.AccessControlRequestMethod])} client=\"${clientProgram()}\" " +
+    "requestedHeaders=${requestedHeaders?.joinToString(",") { BridgeUtils.safeClientLabel(it.trim()) }}")
+}
+
 internal fun isJsonContentType(values: List<String>): Boolean {
   if (values.size != 1) return false
   if (parseHeaderValue(values.single()).size != 1) return false

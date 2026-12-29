@@ -134,6 +134,10 @@ class KtorServer(
         status(HttpStatusCode.MethodNotAllowed) { call, _ ->
           withGetLogging(call) { errorForPath(call, httpMethodNotAllowed()) }
         }
+        status(HttpStatusCode.Forbidden) { _ ->
+          // The refusals of this app have a body and their own line in the log.
+          if (content is HttpStatusCodeContent) call.logCorsRefusal()
+        }
         status(HttpStatusCode.NotFound) { _ ->
           // A handler that found its route but not the item has already written its answer.
           if (content !is HttpStatusCodeContent) return@status
