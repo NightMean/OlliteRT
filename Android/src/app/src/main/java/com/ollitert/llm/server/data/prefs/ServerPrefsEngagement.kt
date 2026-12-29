@@ -47,7 +47,7 @@ fun ServerPrefs.incrementManualStartCount(context: Context): Int {
     return newCount
   }
 
-  /** True if the user checked "Don't show this again" or tapped a positive action (Support/Star). */
+  /** True if the user tapped "Don't show again" or opened a support link from the prompt. */
 fun ServerPrefs.isEngagementPromptPermanentlyDismissed(context: Context): Boolean =
     prefs(context).getBoolean(KEY_ENGAGEMENT_PROMPT_PERMANENTLY_DISMISSED, false)
 

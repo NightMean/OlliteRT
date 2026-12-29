@@ -254,13 +254,10 @@
   <string name="error_model_rename_failed">Failed to rename model file</string>
   <string name="dialog_allowlist_conflict_title">Name conflict</string>
   <string name="dialog_allowlist_conflict_body">Please rename the model file or use a different name to avoid conflicts with repository models.</string>
-  <string name="dialog_donate_title">Support OlliteRT</string>
-  <string name="dialog_donate_body">If you find OlliteRT useful, consider supporting its development.</string>
-  <string name="dialog_engagement_title">Enjoying OlliteRT?</string>
-  <string name="dialog_engagement_body">This app is built and maintained by a solo developer in their spare time. If it\'s been useful to you, consider supporting its development.</string>
-  <string name="label_support_development">Support Development</string>
+  <string name="support_title">Enjoying OlliteRT?</string>
+  <string name="support_body">This app is built and maintained by a solo developer in their spare time. If it\'s been useful to you, consider supporting its development.</string>
   <string name="label_star_on_github">Star on GitHub</string>
-  <string name="label_dont_show_again">Don\'t show this again</string>
+  <string name="label_dont_show_again">Don\'t show again</string>
   <string name="button_not_now">Not now</string>
   <string name="label_dont_ask_again_for_model">Don\'t ask again for this model</string>
   <string name="label_please_wait_model_loading">Please wait for the current model to finish loading</string>
@@ -950,7 +947,7 @@
   <string name="update_available">Update available</string>
   <string name="about_this_update">About this update</string>
 
-  <!-- Donate dialog: Platform labels -->
+  <!-- Support sheet: Platform labels -->
   <string name="donate_github_sponsors" translatable="false">GitHub Sponsors</string>
   <string name="donate_buy_me_a_coffee" translatable="false">Buy Me a Coffee</string>
   <string name="donate_kofi" translatable="false">Ko-fi</string>

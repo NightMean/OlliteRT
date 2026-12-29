@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.repository.RequestLogStore
+import com.ollitert.llm.server.ui.common.SupportSheet
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
 
 @Composable
@@ -259,11 +260,8 @@ internal fun SettingsDialogs(
     )
   }
 
-  // Donate dialog
-  if (vm.showDonateDialog) {
-    com.ollitert.llm.server.ui.common.DonateDialog(
-      onDismiss = { vm.showDonateDialog = false },
-    )
+  if (vm.showSupportSheet) {
+    SupportSheet(onDismiss = { vm.showSupportSheet = false })
   }
 }
 

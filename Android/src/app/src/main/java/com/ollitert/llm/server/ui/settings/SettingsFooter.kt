@@ -155,7 +155,7 @@ internal fun ColumnScope.SettingsFooter(vm: SettingsViewModel, context: Context)
     Row(
       modifier = Modifier
         .clip(RoundedCornerShape(8.dp))
-        .clickable { vm.showDonateDialog = true }
+        .clickable { vm.showSupportSheet = true }
         .padding(horizontal = 10.dp, vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),

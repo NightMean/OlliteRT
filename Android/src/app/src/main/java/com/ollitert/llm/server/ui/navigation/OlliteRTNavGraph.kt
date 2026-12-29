@@ -49,15 +49,12 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
-import com.ollitert.llm.server.common.GitHubConfig
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.ui.benchmark.BenchmarkScreen
-import com.ollitert.llm.server.ui.common.DonateDialog
-import com.ollitert.llm.server.ui.common.EngagementPromptDialog
 import com.ollitert.llm.server.ui.common.GpuUnavailableDialog
+import com.ollitert.llm.server.ui.common.SupportSheet
 import com.ollitert.llm.server.runtime.GpuAvailability
 import com.ollitert.llm.server.runtime.npu.usesNpu
-import com.ollitert.llm.server.ui.common.openLink
 import com.ollitert.llm.server.ui.common.rememberNpuSetup
 import com.ollitert.llm.server.ui.gettingstarted.GettingStartedScreen
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerScreen
@@ -146,7 +143,6 @@ fun OlliteRTNavHost(
   val engagementServerStatus by serverViewModel.status.collectAsStateWithLifecycle()
   var manualStartPending by remember { mutableStateOf(false) }
   var showEngagementPrompt by remember { mutableStateOf(false) }
-  var showDonateFromEngagement by remember { mutableStateOf(false) }
   var showGpuServerStartDialog by remember { mutableStateOf(false) }
 
   LaunchedEffect(engagementServerStatus) {
@@ -161,31 +157,12 @@ fun OlliteRTNavHost(
     }
   }
 
-  // Engagement prompt dialog — shown after N successful manual server starts
-  if (showEngagementPrompt && !showDonateFromEngagement) {
-    EngagementPromptDialog(
-      onSupportDevelopment = {
-        // Open the donate dialog; engagement prompt will reappear when donate dialog closes
-        showDonateFromEngagement = true
-      },
-      onStarOnGitHub = {
-        showEngagementPrompt = false
-        serverViewModel.setEngagementPromptPermanentlyDismissed()
-        context.openLink(GitHubConfig.REPO_URL)
-      },
-      onDismiss = { permanentlyDismiss ->
-        showEngagementPrompt = false
-        if (permanentlyDismiss) {
-          serverViewModel.setEngagementPromptPermanentlyDismissed()
-        }
-      },
+  // Shown after N successful manual server starts
+  if (showEngagementPrompt) {
+    SupportSheet(
+      onDismiss = { showEngagementPrompt = false },
+      onStopAsking = { serverViewModel.setEngagementPromptPermanentlyDismissed() },
     )
-  }
-
-  // Donate dialog — opened from the engagement prompt's "Support Development" button.
-  // When closed, the engagement prompt reappears so the user can still tap "Star on GitHub".
-  if (showDonateFromEngagement) {
-    DonateDialog(onDismiss = { showDonateFromEngagement = false })
   }
 
   if (showGpuServerStartDialog) {

@@ -24,10 +24,9 @@ import androidx.annotation.StringRes
 import androidx.core.net.toUri
 import com.ollitert.llm.server.R
 
-/** Opens [url] in the browser, or tells the user when this phone has no app for it. */
-internal fun Context.openLink(url: String) {
+/** Opens [url] in the browser, or tells the user when this phone has no app for it and returns false. */
+internal fun Context.openLink(url: String): Boolean =
   openOrExplain(R.string.error_no_app_for_link) { startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-}
 
 /**
  * Runs [open], which starts another app or a system screen.

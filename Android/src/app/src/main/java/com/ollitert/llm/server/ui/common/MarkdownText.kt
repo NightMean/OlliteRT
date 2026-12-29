@@ -118,7 +118,9 @@ fun MarkdownText(
   // The Markdown library opens links with this handler, and hides the error when no app can open one.
   val uriHandler = remember(context) {
     object : UriHandler {
-      override fun openUri(uri: String) = context.openLink(uri)
+      override fun openUri(uri: String) {
+        context.openLink(uri)
+      }
     }
   }
   Box(modifier = Modifier.clearAndSetSemantics { contentDescription = plainText }) {
