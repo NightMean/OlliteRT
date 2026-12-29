@@ -26,13 +26,24 @@ import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.isVerboseDebugEnabled
+import com.ollitert.llm.server.diagnostics.ERROR_ORIGIN
+
 /**
  * Handles LLM error classification, token extraction, and verbose inference metrics logging.
  */
 object InferenceMetricsCollector {
 
-  // The input tokens and the context limit in an overflow error of LiteRT
-  private val TOKEN_OVERFLOW_REGEX = Regex("Exceeding the maximum number of tokens allowed: (\\d+) >= (\\d+)")
+  private const val DEADLINE_EXCEEDED_CODE = "4"
+  private val TOKEN_OVERFLOW =
+    Regex("Input token ids are too long\\. Exceeding the maximum number of tokens allowed: (\\d+) >= (\\d+)")
+  private val OTHER_OVERFLOW = Regex(
+    "Not enough space left in the context window for the input: \\d|(?:Max number of tokens reached|Reached maximum number of tokens)\\b|" +
+      "Prefill input length exceeds available state entries|" +
+      // An NPU has its own limit, which can be smaller.
+      "(?:Required tokens \\(\\d+\\)|(?:Padded p|P)refill length \\(\\d+\\) plus current step \\(\\d+\\)) exceeds ",
+  )
+  private val NOT_INITIALIZED = Regex("(?:LlmModelInstance|Engine|Session|Conversation) is not initialized")
+  private val OUT_OF_MEMORY = Regex("(?:java\\.lang\\.)?OutOfMemoryError|(?i:out of memory)|pthread_create \\([^)\n]*\\) failed: Out of memory")
 
   /**
    * Classify an opaque LLM error string and return the enriched message with a
@@ -41,10 +52,23 @@ object InferenceMetricsCollector {
    * Also returns the [ErrorKind] so callers can use it for metrics and API responses.
    */
   fun enrichLlmError(error: String, context: Context): Pair<String, ErrorKind> {
-    val kind = ErrorSuggestions.classifyFromString(error)
+    val kind = classifyLlmError(error)
     val suggestion = ErrorSuggestions.suggest(kind, context)
     val enriched = if (suggestion != null) "$error — $suggestion" else error
     return enriched to kind
+  }
+
+  internal fun classifyLlmError(error: String): ErrorKind {
+    val origin = ERROR_ORIGIN.find(error) ?: return ErrorKind.UNKNOWN_LITERT
+    val (statusCode, status) = origin.destructured
+    fun startsWith(text: Regex) = text.matchesAt(error, origin.range.last + 1)
+    return when {
+      statusCode == DEADLINE_EXCEEDED_CODE || status == "DEADLINE_EXCEEDED" || error == "timeout" -> ErrorKind.TIMEOUT
+      startsWith(TOKEN_OVERFLOW) || startsWith(OTHER_OVERFLOW) -> ErrorKind.CONTEXT_OVERFLOW
+      startsWith(OUT_OF_MEMORY) -> ErrorKind.OOM
+      startsWith(NOT_INITIALIZED) -> ErrorKind.MODEL_INSTANCE_NULL
+      else -> ErrorKind.UNKNOWN_LITERT
+    }
   }
 
   /**
@@ -53,7 +77,7 @@ object InferenceMetricsCollector {
    * Returns (actualInputTokens, maxContextTokens) or null if not a context overflow error.
    */
   fun extractActualTokenCounts(error: String): Pair<Long, Long>? {
-    val match = TOKEN_OVERFLOW_REGEX.find(error) ?: return null
+    val match = ERROR_ORIGIN.find(error)?.let { TOKEN_OVERFLOW.matchAt(error, it.range.last + 1) } ?: return null
     val actual = match.groupValues[1].toLongOrNull() ?: return null
     val max = match.groupValues[2].toLongOrNull() ?: return null
     if (actual <= 0 || max <= 0) return null

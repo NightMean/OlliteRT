@@ -17,9 +17,9 @@
 package com.ollitert.llm.server.diagnostics
 
 import android.os.SystemClock
-import com.ollitert.llm.server.common.ErrorSuggestions
 import com.ollitert.llm.server.common.createDirectories
 import com.ollitert.llm.server.data.model.ErrorKind
+import com.ollitert.llm.server.service.inference.InferenceMetricsCollector
 import com.ollitert.llm.server.service.inference.MODEL_INIT_FAILED
 import java.io.File
 import java.io.IOException
@@ -49,7 +49,7 @@ internal fun recordIncident(kind: String, message: String, error: Throwable) =
  */
 internal fun recordInferenceFailure(kind: String, message: String, error: Throwable) {
   if (error is CancellationException || error.message.orEmpty().startsWith(MODEL_INIT_FAILED)) return
-  if (ErrorSuggestions.classifyFromString(error.message.orEmpty()) == ErrorKind.CONTEXT_OVERFLOW) return
+  if (InferenceMetricsCollector.classifyLlmError(error.message.orEmpty()) == ErrorKind.CONTEXT_OVERFLOW) return
   recordIncident(kind, message, error)
 }
 

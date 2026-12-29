@@ -21,6 +21,7 @@ import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
 import com.ollitert.llm.server.data.model.ErrorKind
+import com.ollitert.llm.server.service.inference.InferenceMetricsCollector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -162,24 +163,50 @@ class InferenceRunnerCompanionTest {
     assertNull(ErrorSuggestions.suggestionResId(kind))
   }
 
+  @Test
+  fun theKindOfARuntimeErrorDoesNotComeFromAQuotedRequest() {
+    mapOf(
+      "Failed to parse FC tool calls: Error parsing value for key 'timeout_s': call:start{timeout_s:x}" to ErrorKind.UNKNOWN_LITERT,
+      "Failed to start nativeSendMessageAsync: INTERNAL: Failed to create LLGuidance constraint: Invalid type: " +
+        "INVALID_ARGUMENT: Input token ids are too long. Exceeding the maximum number of tokens allowed: 6579 >= 4000" to
+        ErrorKind.UNKNOWN_LITERT,
+      "Error: Status Code: 13. Message: Invalid type: DEADLINE_EXCEEDED: timeout" to ErrorKind.UNKNOWN_LITERT,
+      "Error: Status Code: 3. Message: Input token ids are too long. Exceeding the maximum number of tokens allowed: 6579 >= 4000" to ErrorKind.CONTEXT_OVERFLOW,
+      "Not enough space left in the context window for the input: 90 tokens in the context + 50 input tokens >= 128 max number of tokens." to
+        ErrorKind.CONTEXT_OVERFLOW,
+      "timeout" to ErrorKind.TIMEOUT,
+      "Error: Status Code: 3. Message: ERROR: [runtime/executor/npu.cc:1086]\n└ ERROR: [runtime/executor/npu.cc:1769]\n└ " +
+        "Required tokens (900) exceeds maximum supported NPU context size (512)." to ErrorKind.CONTEXT_OVERFLOW,
+      "Error: Status Code: 8. Message: Max number of tokens reached, the context window is full." to ErrorKind.CONTEXT_OVERFLOW,
+      "Error: Status Code: 9. Message: Prefill input length exceeds available state entries (remaining capacity: 12)." to ErrorKind.CONTEXT_OVERFLOW,
+      "model_init_failed: Out of memory" to ErrorKind.OOM,
+      "Failed to start nativeSendMessageAsync: DEADLINE_EXCEEDED: Task 1 did not complete" to ErrorKind.TIMEOUT,
+      "Error: Status Code: 4. Message: Task 1 did not complete" to ErrorKind.TIMEOUT,
+      "pthread_create (1040KB stack) failed: Out of memory" to ErrorKind.OOM,
+      "LlmModelInstance is not initialized." to ErrorKind.MODEL_INSTANCE_NULL,
+    ).forEach { (error, kind) -> assertEquals(error, kind, InferenceMetricsCollector.classifyLlmError(error)) }
+  }
+
   // ── extractActualTokenCounts() ───────────────────────────────────────────
 
   @Test
   fun extractActualTokenCountsFromTheRuntimeError() {
     val result = InferenceRunner.extractActualTokenCounts(
-      "INVALID_ARGUMENT: Input token ids are too long. Exceeding the maximum number of tokens allowed: 6579 >= 4000"
+      "Error: Status Code: 3. Message: Input token ids are too long. Exceeding the maximum number of tokens allowed: 6579 >= 4000"
     )
     assertEquals(6579L to 4000L, result)
   }
 
   @Test
   fun extractActualTokenCountsNoMatchReturnsNull() {
-    assertNull(InferenceRunner.extractActualTokenCounts("Failed to create LLGuidance constraint: Invalid type: 6579 >= 4000"))
+    assertNull(InferenceRunner.extractActualTokenCounts(
+      "Failed to create LLGuidance constraint: Invalid type: Input token ids are too long. Exceeding the maximum number of tokens allowed: 6579 >= 4000",
+    ))
   }
 
   @Test
   fun extractActualTokenCountsZeroValuesReturnsNull() {
-    assertNull(InferenceRunner.extractActualTokenCounts("Exceeding the maximum number of tokens allowed: 0 >= 0"))
+    assertNull(InferenceRunner.extractActualTokenCounts("Input token ids are too long. Exceeding the maximum number of tokens allowed: 0 >= 0"))
   }
 
   @Test
