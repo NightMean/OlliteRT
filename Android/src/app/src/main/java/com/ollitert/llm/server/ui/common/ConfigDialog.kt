@@ -311,7 +311,8 @@ fun NumberSliderRow(config: NumberSliderConfig, values: SnapshotStateMap<String,
           Modifier.width(80.dp).focusRequester(focusRequester).onFocusChanged {
             if (isFocused && !it.isFocused) {
               val typed = lastEdit?.takeIf { edit -> edit.value == values[config.key.id] }?.typed
-              if (typed != null) values[config.key.id] = typed.coerceIn(config.allowedRange)
+              // A field that is switched off has a fixed value.
+              if (typed != null && config.enabled) values[config.key.id] = typed.coerceIn(config.allowedRange)
               lastEdit = null
               numberInput.setOutOfRange(config.key, false)
             }
