@@ -536,7 +536,11 @@ object ServerPrefs {
    * The cached prefs instance is invalidated so the next access picks up the cleared state.
    */
   @Synchronized fun resetToDefaults(context: Context) {
-    prefs(context).edit { clear() }
+    prefs(context).edit {
+      clear()
+      // A value that the user saves later is not the old default, so the next start must keep it.
+      putBoolean(KEY_CLEANUP_AWAIT_MIGRATION_DONE, true)
+    }
     cachedPrefs = null
   }
 

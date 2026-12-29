@@ -25,6 +25,7 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import io.mockk.verifyOrder
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -49,6 +50,7 @@ class ServerPrefsMigrationTest {
     every { editor.putStringSet(any(), any()) } returns editor
     every { editor.putBoolean(any(), any()) } returns editor
     every { editor.remove(any()) } returns editor
+    every { editor.clear() } returns editor
     every { editor.apply() } returns Unit
     every { editor.commit() } returns true
 
@@ -261,5 +263,14 @@ class ServerPrefsMigrationTest {
     every { prefs.getBoolean(done, false) } returns true
     ServerPrefs.removeOldCleanupAwaitDefault(context)
     verify(exactly = 1) { editor.remove(KEY_TIMEOUT_CLEANUP_AWAIT) }
+  }
+
+  @Test
+  fun resetDoesNotRepeatTheRemovalOfTheOldCleanupWait() {
+    ServerPrefs.resetToDefaults(context)
+    verifyOrder {
+      editor.clear()
+      editor.putBoolean("cleanup_await_migration_v1", true)
+    }
   }
 }
