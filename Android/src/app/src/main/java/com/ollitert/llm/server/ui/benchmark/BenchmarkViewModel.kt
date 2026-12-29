@@ -142,6 +142,10 @@ constructor(
   private fun isServerActive(): Boolean =
     serverStateRepository.status.value.let { it == ServerStatus.RUNNING || it == ServerStatus.LOADING }
 
+  private fun stopForServer() {
+    _uiState.update { it.copy(serverConflictWarning = true, showResultsViewer = false) }
+  }
+
   @OptIn(ExperimentalApi::class)
   fun runBenchmark(
     model: Model,
@@ -193,7 +197,7 @@ constructor(
         }
         ensureActive()
         if (isServerActive()) {
-          _uiState.update { it.copy(serverConflictWarning = true, showResultsViewer = false) }
+          stopForServer()
           return@launch
         }
         // The cache can be as large as the model. A killed app leaves it behind.
@@ -226,15 +230,27 @@ constructor(
           Log.d(TAG, "Start running #$i...")
           val benchmarkInfo =
             LiteRtEngineFactory.withNativeFlagScope(backend) {
-              benchmark(
-                modelPath = modelPath,
-                backend = backend,
-                prefillTokens = prefillTokens,
-                decodeTokens = decodeTokens,
-                cacheDir = cacheDirPath,
-                speculativeDecodingConfig = speculativeDecodingConfig(speculativeDecoding),
-              )
+              // The server can start between two runs, or stop again and still have its model in the
+              // memory. It creates its engine under the same lock, so it cannot do that after this check.
+              if (isServerActive() || ServerCleanupCoordinator.lastCleanup().let { it != null && it.count > 0 }) {
+                null
+              } else {
+                benchmark(
+                  modelPath = modelPath,
+                  backend = backend,
+                  prefillTokens = prefillTokens,
+                  decodeTokens = decodeTokens,
+                  cacheDir = cacheDirPath,
+                  speculativeDecodingConfig = speculativeDecodingConfig(speculativeDecoding),
+                )
+              }
             }
+          if (benchmarkInfo == null) {
+            Log.w(TAG, "Benchmark stopped after $i of $runCount runs: the server uses a model")
+            if (!isServerActive()) throw IOException(appContext.getString(R.string.error_previous_model_still_unloading))
+            stopForServer()
+            return@launch
+          }
           ensureActive()
           Log.d(TAG, "Done #$i")
 

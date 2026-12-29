@@ -18,6 +18,7 @@ package com.ollitert.llm.server.ui.benchmark
 
 import android.content.Context
 import android.util.Log
+import com.google.ai.edge.litertlm.BenchmarkInfo
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
@@ -27,12 +28,17 @@ import com.ollitert.llm.server.data.storage.ModelDownloadLocks
 import com.ollitert.llm.server.proto.BenchmarkResult
 import com.ollitert.llm.server.proto.LlmBenchmarkBasicInfo
 import com.ollitert.llm.server.proto.LlmBenchmarkResult
+import com.ollitert.llm.server.runtime.CpuWeightCache
+import com.ollitert.llm.server.runtime.LiteRtEngineFactory
 import com.ollitert.llm.server.service.ServerCleanupCoordinator
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -87,6 +93,7 @@ class BenchmarkViewModelTest {
     every { appContext.getString(R.string.benchmark_error_cache) } returns "Cannot create benchmark cache"
     every { appContext.getString(R.string.error_previous_model_still_unloading) } returns "Still unloading"
     if (cacheDir != null) every { appContext.cacheDir } returns cacheDir
+    if (cacheDir != null) every { appContext.getExternalFilesDir(null) } returns cacheDir
     val serverStateRepo = mockk<ServerStateRepository>(relaxed = true)
     every { serverStateRepo.status } returns statusFlow
     vm = BenchmarkViewModel(
@@ -440,6 +447,41 @@ class BenchmarkViewModelTest {
     } finally {
       ModelDownloadLocks.cleanupLatch.set(previousCleanup)
       ServerCleanupCoordinator.resetAwaitTimeoutMsProvider()
+    }
+  }
+
+  @Test
+  fun benchmarkStopsWhenTheServerGetsAModelBetweenTwoRuns() = runTest(testDispatcher) {
+    val cacheDir = Files.createTempDirectory("benchmark-test").toFile()
+    val previousCleanup = ModelDownloadLocks.cleanupLatch.getAndSet(null)
+    mockkObject(LiteRtEngineFactory, CpuWeightCache)
+    every { CpuWeightCache.storageError(any(), any(), any(), any(), any()) } returns null
+    try {
+      val status = MutableStateFlow(ServerStatus.STOPPED)
+      // It starts, or it stopped again and its model is still in the memory.
+      for ((change, error) in listOf(
+        { status.value = ServerStatus.LOADING } to null,
+        { ModelDownloadLocks.cleanupLatch.set(CountDownLatch(1)) } to "Still unloading",
+      )) {
+        status.value = ServerStatus.STOPPED
+        var runs = 0
+        every { LiteRtEngineFactory.withNativeFlagScope<Any?>(any(), any()) } answers {
+          // Only the first run gets a result here. The native code of another run fails in this test.
+          if (runs++ > 0) secondArg<() -> Any?>()() else mockk<BenchmarkInfo>(relaxed = true).also { change() }
+        }
+        createVm(statusFlow = status, cacheDir = cacheDir)
+        vm.runBenchmark(Model(name = "test-model"), "CPU", prefillTokens = 64, decodeTokens = 64, runCount = 3)
+        advanceUntilIdle()
+
+        assertEquals(error, vm.uiState.value.errorMessage)
+        assertEquals(2, runs)
+        assertEquals(error == null, vm.uiState.value.serverConflictWarning)
+        assertFalse(vm.uiState.value.running)
+      }
+    } finally {
+      ModelDownloadLocks.cleanupLatch.set(previousCleanup)
+      unmockkObject(LiteRtEngineFactory, CpuWeightCache)
+      cacheDir.deleteRecursively()
     }
   }
 
