@@ -740,7 +740,7 @@ For the full list of metrics and Grafana setup, see the [Prometheus Integration 
 
 ## Thermal protection
 
-Open **Settings → Model Behaviour → Thermal Protection** to check the battery temperature and Android thermal status. These readings update while Settings is open, even when the server is stopped. Protection is off by default. Turn it on and save to apply it to a running server.
+Open **Settings → General → Thermal Protection** to check the battery temperature and Android thermal status. These readings update while Settings is open, even when the server is stopped. Protection is off by default. Turn it on and save to apply it to a running server.
 
 - Choose a battery limit from 35 to 45 °C. The default is 42 °C. After reaching the limit, the battery must cool to **below** the limit minus 3 °C. With the default limit, 39 °C still counts as paused.
 - Android can also pause inference at severe thermal throttling or higher. Inference becomes available again when Android reports a lower level and the battery condition has cleared.

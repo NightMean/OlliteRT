@@ -67,7 +67,7 @@ internal fun ThermalPauseDialog(thermal: ThermalSnapshot, onDismiss: () -> Unit)
           text = stringResource(
             R.string.thermal_change_settings,
             stringResource(R.string.topbar_settings),
-            stringResource(R.string.settings_card_model_behaviour),
+            stringResource(R.string.settings_card_general),
           ),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

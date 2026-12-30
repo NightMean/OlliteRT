@@ -122,9 +122,9 @@ See the [Security Guide](SECURITY.md) for more details.
 
 Running an LLM puts your GPU under load, comparable to playing a demanding game — roughly 5-10W (depending on phone model) while the model is generating responses, near-zero when idle with keep-alive unload enabled.
 
-> [!CAUTION]
-For unattended use, you can turn on [Thermal Protection](api/API.md#thermal-protection) in **Settings → Model Behaviour**. The Status screen shows when the server pauses inference and when it can accept requests again.
+For unattended use, you can turn on [Thermal Protection](api/API.md#thermal-protection) in **Settings → General**. Tap **COOLING** or **PAUSED** in the top bar to see when the server can accept new requests.
 
+> [!CAUTION]
 > For continuous use: keep the phone plugged in, remove the case for better heat dissipation, and place it on a cool, hard surface. Check the phone periodically for heat or battery swelling — especially older devices. Don't run OlliteRT on a phone that already has battery issues.
 
 If the server stops unexpectedly during heavy use, see [Troubleshooting → Server crashes](TROUBLESHOOTING.md#the-server-crashes--stops-unexpectedly).

@@ -89,6 +89,7 @@ internal fun GeneralCard(vm: SettingsViewModel) {
         }
       },
       afterToggleContent = { key, enabled ->
+        if (key == THERMAL_PROTECTION.key) ThermalSettings(vm, enabled)
         if (key == "floating_monitor" && !enabled && showAndroid10OverlayHelp) {
           Text(
             text = stringResource(R.string.settings_floating_monitor_android10_go),
