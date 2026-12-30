@@ -53,7 +53,7 @@ Both headers are compared in constant time. Requests without a valid token recei
 
 **Endpoints requiring auth (when enabled):**
 - `POST /generate` — simple text generation
-- All `/v1/*` inference and model endpoints (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages`, `/v1/messages/count_tokens`, `/v1/audio/transcriptions`, `/v1/models`, `/v1/models/{id}`)
+- All `/v1/*` inference and model endpoints (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages`, `/v1/messages/count_tokens`, `/v1/audio/transcriptions`, `/v1/embeddings`, `/v1/models`, `/v1/models/{id}`)
 - `GET /debug/models` — model list alias for debugging
 - All `/v1/server/*` control endpoints (`POST /v1/server/stop`, `POST /v1/server/reload`, `POST /v1/server/thinking`, `GET` and `POST /v1/server/config`)
 

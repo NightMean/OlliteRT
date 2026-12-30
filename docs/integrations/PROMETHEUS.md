@@ -1,6 +1,6 @@
 # Prometheus Metrics
 
-OlliteRT exposes a `GET /metrics` endpoint with up to 35 metrics (10 counters and 25 gauges) in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Always enabled, no authentication required.
+OlliteRT exposes a `GET /metrics` endpoint with up to 39 metrics (13 counters and 26 gauges) in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Always enabled, no authentication required.
 
 ## Table of Contents
 
@@ -33,7 +33,7 @@ scrape_configs:
 
 ## Metrics Reference
 
-### Counters (10)
+### Counters (13)
 
 Cumulative values that increase monotonically. Reset when the server stops.
 
@@ -49,8 +49,11 @@ Cumulative values that increase monotonically. Reset when the server stops.
 | `ollitert_request_text_total` | Text-only requests |
 | `ollitert_request_image_total` | Image multimodal requests |
 | `ollitert_request_audio_total` | Audio multimodal requests |
+| `ollitert_embedding_requests_total` | Embedding requests that returned vectors |
+| `ollitert_embedding_tokens_total` | Tokens in embedding requests (estimated) |
+| `ollitert_embedding_seconds_total` | Cumulative time for embedding requests (seconds) |
 
-### Gauges (25)
+### Gauges (26)
 
 Point-in-time values that can go up or down.
 
@@ -71,6 +74,7 @@ Point-in-time values that can go up or down.
 | `ollitert_requests_processing` | Currently inferring (0 or 1) |
 | `ollitert_model_speculative_decoding_enabled` | Speculative decoding (MTP) enabled (0 or 1) |
 | `ollitert_model_idle_unloaded` | Model unloaded due to keep-alive idle timeout (0 or 1) |
+| `ollitert_embedding_model_available` | An embedding model can answer requests (0 or 1). An idle model counts as available |
 | `ollitert_memory_native_heap_bytes` | Native heap allocated bytes (LiteRT model weights) |
 | `ollitert_memory_app_heap_used_bytes` | JVM heap used bytes |
 | `ollitert_memory_app_total_pss_bytes` | Total process PSS (JVM + native + mmap'd pages) |
@@ -101,6 +105,11 @@ rate(ollitert_errors_total[5m]) / rate(ollitert_requests_total[5m])
 ollitert_request_text_total
 ollitert_request_image_total
 ollitert_request_audio_total
+```
+
+**Average time for an embedding request over the last 5 minutes:**
+```promql
+rate(ollitert_embedding_seconds_total[5m]) / rate(ollitert_embedding_requests_total[5m])
 ```
 
 **Native heap memory (model weights):**

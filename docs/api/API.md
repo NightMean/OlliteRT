@@ -13,6 +13,7 @@ OlliteRT exposes an OpenAI-compatible HTTP API. The listener address, client IP 
 - [Anthropic Messages](#anthropic-messages--post-v1messages)
 - [Anthropic Token Counter](#anthropic-token-counter--post-v1messagescount_tokens)
 - [Audio Transcriptions](#audio-transcriptions--post-v1audiotranscriptions)
+- [Embeddings](#embeddings--post-v1embeddings)
 - [Models](#models--get-v1models)
 - [Model Detail](#model-detail--get-v1modelsid)
 - [Health](#health--get-health)
@@ -34,6 +35,7 @@ OlliteRT exposes an OpenAI-compatible HTTP API. The listener address, client IP 
 | `POST` | `/v1/messages` | Anthropic Messages API (streaming + non-streaming) |
 | `POST` | `/v1/messages/count_tokens` | Anthropic input-token estimator |
 | `POST` | `/v1/audio/transcriptions` | Audio transcription |
+| `POST` | `/v1/embeddings` | OpenAI Embeddings API |
 | `GET`  | `/v1/models` | List available models |
 | `GET`  | `/v1/models/{id}` | Get detail for a specific model |
 | `GET`  | `/debug/models` | Model list alias for debugging |
@@ -51,6 +53,8 @@ OlliteRT exposes an OpenAI-compatible HTTP API. The listener address, client IP 
 At most two inference requests, including token-count and audio requests, may be in
 flight at once. Additional requests receive HTTP 503 with `Retry-After` and can
 be retried. A streaming request occupies its slot until the stream ends.
+[Embedding requests](#embeddings--post-v1embeddings) have their own limit of two.
+More of them wait for up to five minutes instead of an immediate `503`.
 Server-control requests have a separate single-request limit. Request body reads
 time out after two minutes; this does not limit inference or stream duration.
 
@@ -503,9 +507,44 @@ curl http://PHONE_IP:8000/v1/audio/transcriptions \
   -F response_format=json
 ```
 
+## Embeddings — `POST /v1/embeddings`
+
+Turns texts into vectors, for example for document search or RAG. It needs an embedding model that runs alone or next to a chat model. See [Embedding Models](../MODELS.md#embedding-models).
+
+| Parameter | Type | Default | Description |
+|:----------|:-----|:--------|:------------|
+| `input` | string or array | *required* | One text, or a list of up to 2048 texts. Token numbers are not supported |
+| `model` | string | embedding model | Name of the embedding model that runs. Another name returns `400` |
+| `dimensions` | integer | **Vector Size** of the model | Size of each vector. Only the sizes of the model work, and other values return `400` |
+| `encoding_format` | string | `float` | `float` for a list of numbers, or `base64` for 32-bit little-endian numbers |
+
+```bash
+curl http://PHONE_IP:8000/v1/embeddings \
+  -H "Content-Type: application/json" \
+  -d '{"input": ["The garden needs water.", "Rain is expected tomorrow."]}'
+```
+
+```json
+{
+  "object": "list",
+  "data": [
+    {"object": "embedding", "index": 0, "embedding": [0.0123, -0.0456, "..."]},
+    {"object": "embedding", "index": 1, "embedding": [0.0789, 0.0012, "..."]}
+  ],
+  "model": "embedding-model-name",
+  "usage": {"prompt_tokens": 13, "total_tokens": 13}
+}
+```
+
+- You can compare only vectors of the same model and the same size. If you change the model or its vector size, create the vectors of your documents again.
+- The model does not know if a text is a question or a document. If the model card asks for a prefix, such as `task: search result | query: `, add it to the text yourself.
+- A text that is longer than **Max Tokens** of the model returns `400`. The server does not cut it, because the vector would then miss a part of the text.
+- The number of tokens in `usage` is an estimate.
+- A request waits while the embedding model loads. If the wait takes too long or the load fails, the answer is `503`.
+
 ## Models — `GET /v1/models`
 
-Returns a list of available models with their capabilities and update status.
+Returns the running models with their capabilities and update status. If an embedding model runs next to the chat model, the list has both, and the chat model comes first.
 
 ```json
 {
@@ -519,7 +558,8 @@ Returns a list of available models with their capabilities and update status.
       "image": true,
       "audio": true,
       "thinking": true,
-      "speculative_decoding": true
+      "speculative_decoding": true,
+      "embedding": false
     },
     "update_available": false
   }]
@@ -532,14 +572,14 @@ Returns a list of available models with their capabilities and update status.
 | `object` | string | Always `"model"` |
 | `created` | integer | Unix timestamp |
 | `owned_by` | string | Always `"ollitert"` |
-| `capabilities` | object | `image`, `audio`, `thinking`, `speculative_decoding` booleans. `thinking` indicates the model supports chain-of-thought AND it is currently enabled in settings (not just model capability). `speculative_decoding` indicates MTP is supported AND enabled. |
+| `capabilities` | object | `image`, `audio`, `thinking`, `speculative_decoding` booleans. `thinking` indicates the model supports chain-of-thought AND it is currently enabled in settings (not just model capability). `speculative_decoding` indicates MTP is supported AND enabled. `embedding` indicates a model that answers only `/v1/embeddings` and cannot chat. |
 | `update_available` | boolean | `true` if the allowlist has a newer version of this model that the app can download |
 
 ## Model Detail — `GET /v1/models/{id}`
 
 Returns detail for a specific model by name. The model ID is case-insensitive. Returns `404` if the model is not loaded (or not idle-unloaded by keep-alive).
 
-The response has the same shape as a single entry from the `/v1/models` list. Requests with an `anthropic-version` header get the Anthropic format, also for the `404` error.
+The response has the same shape as a single entry from the `/v1/models` list. Requests with an `anthropic-version` header get the Anthropic format, also for the `404` error. They do not show embedding models.
 
 ## Health — `GET /health`
 
@@ -560,6 +600,8 @@ Returns server health status. Also available at `/v1/health`.
 |:------|:-----|:------------|
 | `status` | string | `ok`, `idle` (keep-alive unloaded), `loading`, `stopped`, `error` |
 | `model` | string | Currently loaded (or idle-unloaded) model name. Omitted if no model. |
+| `embedding_model` | string | Embedding model, alone or next to the chat model. Omitted if there is none. |
+| `embedding_model_status` | string | State of the embedding model, with the values of `status` |
 | `uptime_seconds` | integer | Seconds since server entered RUNNING state. Omitted if not running. |
 | `update_available` | boolean | `true` if a newer OlliteRT version exists |
 | `thermal` | object | Present when [Thermal Protection](#thermal-protection) is enabled. Check `thermal.accepting` before sending work. |
@@ -582,6 +624,10 @@ Appends server info and a `metrics` object to the base response:
 | `metrics.requests_text` | integer | Total text-only requests |
 | `metrics.requests_image` | integer | Total image multimodal requests |
 | `metrics.requests_audio` | integer | Total audio multimodal requests |
+| `metrics.requests_embedding` | integer | Total embedding requests that returned vectors |
+| `metrics.embedding_tokens_total` | integer | Total tokens in embedding requests (estimated) |
+| `metrics.embedding_latency_last_ms` | integer | Time for the last embedding request (ms) |
+| `metrics.embedding_latency_avg_ms` | integer | Average time for an embedding request (ms) |
 | `metrics.ttfb_last_ms` | number | Last request time to first token (ms) |
 | `metrics.ttfb_avg_ms` | number | Average time to first token (ms) |
 | `metrics.decode_tokens_per_second` | number | Last request decode throughput (tokens/s) |
@@ -620,6 +666,7 @@ following fields in a non-empty `POST` body to update them:
 | `thinking_enabled` | boolean | Read/write | Chain-of-thought mode when the model supports it |
 | `thinking_budget` | integer | Read/write | Token budget for thinking; `0` clears the override |
 | `speculative_decoding_enabled` | boolean | Read-only | Whether speculative decoding is enabled |
+| `vector_size` | integer | Read-only | Vector size of an embedding model. Omitted for a chat model |
 | `auto_truncate_history` | boolean | Read/write | Drop older messages to fit context |
 | `auto_trim_prompts` | boolean | Read/write | Hard-trim prompts when context overflows |
 | `warmup_enabled` | boolean | Read/write | Run warmup inference after model load |
@@ -631,6 +678,10 @@ following fields in a non-empty `POST` body to update them:
 `default_seed` is always present in a configuration response: it is a number
 when configured and `null` when random seeding is active. Configuration updates
 are validated as a unit; an invalid request changes no configuration fields.
+
+This endpoint is about the main model, not about an embedding model next to it.
+If the main model is an embedding model, `max_tokens` takes only the sizes of the
+model, and the settings for sampling, thinking, and the system prompt return `400`.
 
 ```json
 {
@@ -681,7 +732,7 @@ Returns server identity, version, status, update availability, and the full list
 | `release_url` | string | GitHub release URL (only present when `update_available` is `true`) |
 | `allowlist_content_version` | integer | Version number of the model allowlist currently cached |
 | `allowlist_source` | string | Source of the active allowlist: `"asset"`, `"external:<path>"`, `"empty"`, or `"error"` |
-| `model_update_available` | boolean | `true` if the allowlist has a newer version of the loaded model that the app can download |
+| `model_update_available` | boolean | `true` if the allowlist has a newer version of a running model that the app can download |
 | `compatibility` | string | Always `"openai"` |
 | `endpoints` | array | List of supported endpoint paths |
 
@@ -728,7 +779,7 @@ The `type` is `invalid_request_error`, `authentication_error` (`401`), `permissi
 | `413` | Payload Too Large — request body exceeds size/part limit or chunked transfer-encoding used on a JSON POST |
 | `415` | Unsupported Media Type — missing or non-`application/json` `Content-Type` header on a JSON POST endpoint (including `/v1/server/*`) |
 | `500` | Internal server error |
-| `503` | Model not loaded, server not ready, too many in-flight requests, or [thermal protection](#thermal-protection) active |
+| `503` | Model not loaded or still loading, server not ready, too many in-flight requests, or [thermal protection](#thermal-protection) active |
 
 A `500` after a timeout, a stop in the app, or a server stop, reload or model switch has the header `x-should-retry: false`, so that client libraries do not start the same generation again.
 
@@ -736,7 +787,7 @@ See [Troubleshooting → Connection Issues](../TROUBLESHOOTING.md#connection-iss
 
 ## Prometheus Metrics — `GET /metrics`
 
-Returns server metrics in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Includes up to 35 metrics (10 counters and 25 gauges) covering throughput, latency, token counts, memory, thermal state, and more.
+Returns server metrics in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Includes up to 39 metrics (13 counters and 26 gauges) covering throughput, latency, token counts, memory, thermal state, and more.
 
 For the full list of metrics and Grafana setup, see the [Prometheus Integration Guide](../integrations/PROMETHEUS.md).
 

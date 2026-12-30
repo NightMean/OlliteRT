@@ -73,7 +73,7 @@ com.ollitert.llm.server/
 │   ├── formats/        # Streaming & protocol format encoders
 │   ├── http/           # Ktor CIO server, middleware, endpoint handlers, payload builders, metrics
 │   ├── inference/      # Inference runner/gateway, prompt building/compaction, tool calling, lifecycle
-│   └── routes/         # Ktor routing DSL definitions (management, models, chat, audio, control)
+│   └── routes/         # Ktor routing DSL definitions (management, models, chat, audio, embeddings, control)
 ├── ui/                 # Feature-first presentation layer
 │   ├── benchmark/      # Model benchmarking screen
 │   ├── gettingstarted/ # One-time onboarding screen
@@ -139,6 +139,10 @@ The heart of the app. Runs as an Android foreground service with a persistent no
 | `http/FinishReason.kt` | Infers finish reason (`stop`, `length`, `tool_calls`) from token counts |
 | `http/ApiModels.kt` | Kotlin data classes for OpenAI API request/response format |
 | `inference/AudioTranscriptionHandler.kt` | Audio transcription endpoint (`/v1/audio/transcriptions`) |
+| `http/EmbeddingsHandler.kt` | Embeddings endpoint (`/v1/embeddings`); request parsing and response format live in `http/EmbeddingApi.kt` |
+| `SecondModelSlot.kt` | Holds the embedding model that runs next to the main model: load, idle unload, reload, and retry. Outlives changes of the main model |
+| `LiteRtSecondModelRuntime.kt` | Connects `SecondModelSlot` to the model list, settings, and LiteRT runtime |
+| `inference/EmbeddingModelAccess.kt` | Reserves the model that answers an embedding request: the main model or the second one |
 | `inference/TranscriptionFormatter.kt` | Formats transcription output (json, text, verbose_json) |
 | `inference/AudioPreprocessor.kt` | Audio format detection and stereo-to-mono downmix |
 | `inference/SchemaInjectionBridge.kt` | SDK tool schema injection — converts OpenAI tool specs to LiteRT `ToolProvider`, builds native `Message` history, converts native `ToolCall` objects back to API format |
@@ -167,6 +171,8 @@ The heart of the app. Runs as an Android foreground service with a persistent no
 | File | Responsibility |
 |:-----|:---------------|
 | `ServerLlmModelHelper.kt` | Bridge to LiteRT LM SDK — model initialization, inference, cleanup, conversation management. Type aliases for inference callbacks |
+| `EmbeddingEngineFactory.kt` | Creates the LiteRT LM engine of an embedding model and checks that its accelerator returns usable vectors |
+| `EmbeddingModelInstance.kt` | A loaded embedding model — one text at a time, with a timeout and safe closing |
 | `npu/NpuRuntime.kt` | Provides the NPU libraries of the device. The libraries for Google Tensor and MediaTek chips are in the APK. Qualcomm libraries are downloaded after the user accepts their license |
 | `npu/NpuLibraryStore.kt` | Downloads single files out of published packages, checks them, and stores them |
 

@@ -36,6 +36,7 @@
 - **Hugging Face & ModelScope** — Search both sites in the app, see which files match your device, and download them directly. You can also import local `.litertlm` files or add your own model lists
 - **NPU Acceleration** — Run models on the NPU of supported Google Tensor, Snapdragon, and MediaTek Dimensity chips, often faster and with less battery use
 - **Multimodal & Reasoning** — Vision, audio, thinking, streaming support, and tool calling (experimental) for capable models
+- **[Embeddings](docs/MODELS.md#embedding-models)** — Run an embedding model alone or next to the chat model, for document search and RAG in your apps
 - **Benchmark Built-in** — Test and compare models on your device to find the best fit for your hardware
 - **Activity Logs** — Detailed request/response logs with search, filtering, and JSON highlighting
 - **Always On, Low Power** — Configurable auto-start on boot, sips ~5-10W vs 300W+ for a GPU server — perfect for that old phone in your drawer*
@@ -101,7 +102,7 @@ Tap **+** on the Models screen to search [Hugging Face](https://huggingface.co/l
 
 ## Integrations
 
-- **[Prometheus metrics](docs/integrations/PROMETHEUS.md)** — `/metrics` endpoint with up to 35 metrics (10 counters and 25 gauges) for Grafana, Datadog, etc.
+- **[Prometheus metrics](docs/integrations/PROMETHEUS.md)** — `/metrics` endpoint with up to 39 metrics (13 counters and 26 gauges) for Grafana, Datadog, etc.
 - **[Home Assistant REST API](docs/integrations/HOME_ASSISTANT.md)** — monitor server status, control model, update settings remotely
 
 ## API Endpoints
@@ -118,6 +119,7 @@ Tap **+** on the Models screen to search [Hugging Face](https://huggingface.co/l
 | `POST` | `/v1/messages` | Anthropic Messages API (streaming + non-streaming) |
 | `POST` | `/v1/messages/count_tokens` | Anthropic input-token estimator |
 | `POST` | `/v1/audio/transcriptions` | Audio transcription |
+| `POST` | `/v1/embeddings` | OpenAI Embeddings API |
 | `GET`  | `/v1/models` | List available models |
 | `GET`  | `/v1/models/{id}` | Get detail for a specific model |
 | `GET`  | `/debug/models` | Model list alias for debugging |
@@ -143,7 +145,7 @@ Full API docs and examples: **[docs/api/API.md](docs/api/API.md)**
 
 - **arm64-v8a only** — OlliteRT supports inference on ARM64 devices only. Other architectures (`armeabi-v7a`, `x86`, `x86_64`) are not supported. The LiteRT runtime includes x86_64 libraries, but native inference fails on Android emulators. Emulators can still be used for Android integration tests.
 - **NPU support depends on your chip** — it works only on some Google Tensor, Snapdragon, and MediaTek Dimensity chips, and the model needs a variant for your chip. **Temperature**, **Top-K**, **Top-P**, and `seed` have no effect on the NPU (LiteRT limitation). See [NPU Support](docs/SDK_COMPATIBILITY.md#npu-support).
-- **Single model, single request** — one model loaded at a time, requests run one after another (LiteRT SDK limitation). One request can wait, and more get HTTP 503. On-demand model loading via client requests is planned for a future release.
+- **One chat model, one request at a time** — only an [embedding model](docs/MODELS.md#embedding-models) can run next to the chat model. Chat requests run one after another (LiteRT SDK limitation). One request can wait, and more get HTTP 503. On-demand model loading via client requests is planned for a future release.
 - **Tool calling is model-dependent** — Native tool calling requires models trained for function calling (such as Gemma 4). For models that don't support native tool calling, you can disable **Tool Schema Injection** in settings to use prompt-based fallback parsing instead.
 - **Token counts are estimated** — the LiteRT runtime doesn't expose a tokenizer API, so counts are approximated using character length ÷ 4. Reasonably accurate for English text, less so for code or multilingual content.
 - **Imported models are copied to app storage** — when importing a model from your device, the file is copied rather than moved. You can delete the original after import to reclaim space.

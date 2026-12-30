@@ -7,6 +7,7 @@
 - [Capabilities Explained](#capabilities-explained)
 - [RAM Requirements](#ram-requirements)
 - [Context Window](#context-window)
+- [Embedding Models](#embedding-models)
 - [Model Variants](#model-variants)
 - [Favorite Models](#favorite-models)
 - [Importing Your Own Models](#importing-your-own-models)
@@ -52,6 +53,7 @@ The models in this table are downloaded from Hugging Face ([litert-community](ht
 | **Audio** | Send audio in API requests — the model can transcribe and respond via text to spoken content |
 | **Thinking** | Chain-of-thought reasoning mode — the model shows its reasoning process before answering (toggle per model in inference settings) |
 | **Tools** | **Experimental.** Function/tool calling via SDK schema injection (default) or prompt-based fallback. With schema injection enabled, tool schemas are registered directly with the LiteRT SDK for structured output. Best with Gemma 4 models, smaller models may not follow tool instructions reliably. See [Troubleshooting → Tool Calling](TROUBLESHOOTING.md#tool-calling-experimental) for tips |
+| **Embedding** | Turns text into vectors for document search and RAG. The model cannot chat. See [Embedding Models](#embedding-models) |
 | **MTP** | Multi-Token Prediction (speculative decoding) — the model predicts multiple tokens at once for faster decode speed without quality loss. Requires a model file that includes an MTP draft head. Toggle per model in inference settings. See [FAQ → What is speculative decoding?](FAQ.md#what-is-speculative-decoding--mtp) |
 
 ## RAM Requirements
@@ -79,6 +81,24 @@ The context window determines how much conversation history the model can "see" 
 > The word counts in the table above are approximate, based on ~0.75 words per token. Actual numbers vary depending on language, content type, and vocabulary — code and non-English text typically use more tokens per word.
 
 When a conversation exceeds the context window, OlliteRT can automatically compact older messages to fit. Two compaction strategies (**Truncate Conversation History** and **Trim Prompt**) are available in Settings → Context Management (both disabled by default). See the [FAQ](FAQ.md#what-is-prompt-compaction) for details, or [Troubleshooting](TROUBLESHOOTING.md#long-conversations-fail--context-window-exceeded) if conversations are failing.
+
+## Embedding Models
+
+An embedding model turns a text into a list of numbers, called a **vector**. Texts with a similar meaning get similar vectors. Apps such as Open WebUI use this to find the right parts of your documents, and then give them to the chat model.
+
+- An embedding model can run alone, or as the second model next to a chat model. On the card of the model, tap **Add as Second** to keep the chat model running, or **Switch Model** to replace it.
+- If you stop the chat model, the server stops, and the embedding model stops too.
+- Both models need RAM at the same time. OlliteRT warns you when the free RAM is probably not enough.
+- An embedding model starts on the CPU. You can select the GPU in its settings. It is faster for long texts, but the model then needs several times more RAM, so a chat model often does not fit next to it.
+- To start both models automatically, select a **Second Model** in Settings → Auto-Launch & Behavior. If there is not enough free RAM at that time, only the chat model starts.
+- [Keep-alive](FAQ.md#what-is-keep-alive--idle-unload) unloads each model after its own idle time.
+
+These models have two settings of their own instead of a context window:
+
+- **Max Tokens** — the longest text for one vector. OlliteRT refuses longer texts, so your app must split a document into shorter parts. Long texts need much more time and RAM: twice the length needs about four times as much of both on the CPU. The default of 1024 is enough for most apps.
+- **Vector Size** — how many numbers a vector has. A smaller vector needs less storage in your app but finds the right texts less often. If you change it, your app must create the vectors of all documents again.
+
+OlliteRT shows only the sizes that the model file supports. For the API, see [Embeddings](api/API.md#embeddings--post-v1embeddings).
 
 ## Model Variants
 
@@ -139,6 +159,7 @@ Tap the **+** button on the Models screen to explore Hugging Face or ModelScope,
 
 When importing a `.litertlm` file, the import dialog lets you configure the model before adding it:
 
+- **Model type** — chat or embedding. An embedding model has its own settings for [Max Tokens and Vector Size](#embedding-models) instead of the ones below
 - **Name** — editable model name (file extension is preserved automatically). If the name conflicts with an existing imported model, you're prompted to replace it. Names that conflict with built-in models and names with only periods are rejected
 - **Default max tokens** — sets the model's context window size (prompt and output combined). For NPU files, this is locked to the compiled context size when detected from the file
 - **Sampling & accelerators** — configure default Top-K, Top-P, temperature, and compatible accelerators (sampling controls are disabled for NPU-only models)

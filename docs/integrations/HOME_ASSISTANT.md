@@ -30,6 +30,8 @@ OlliteRT's `GET /health?metrics=true` endpoint returns a JSON payload with serve
 |:------|:-----|:------------|
 | Status | `status` | `ok`, `idle` (keep-alive unloaded), `loading`, `stopped`, `error` |
 | Model | `model` | Currently loaded (or idle-unloaded) model name |
+| Embedding Model | `embedding_model` | Embedding model, alone or next to the chat model. Absent if there is none |
+| Embedding Model Status | `embedding_model_status` | State of the embedding model, with the values of `status` |
 | Uptime | `uptime_seconds` | Seconds since server entered RUNNING state |
 | Update Available | `update_available` | `true` if a newer OlliteRT version exists (app update, not model update) |
 | Version | `version` | OlliteRT version string (e.g. `"1.2.0"`) |
@@ -55,6 +57,7 @@ OlliteRT's `GET /health?metrics=true` endpoint returns a JSON payload with serve
 | Text Requests | `metrics.requests_text` | Total text-only requests |
 | Image Requests | `metrics.requests_image` | Total image multimodal requests |
 | Audio Requests | `metrics.requests_audio` | Total audio multimodal requests |
+| Embedding Requests | `metrics.requests_embedding` | Total embedding requests that returned vectors |
 | Prompt Tokens | `metrics.prompt_tokens_total` | Total prompt tokens (estimated) |
 | Generation Tokens | `metrics.generation_tokens_total` | Total generated tokens (estimated) |
 
@@ -71,6 +74,10 @@ rest:
         value_template: "{{ value_json.status }}"
       - name: "OlliteRT Model"
         value_template: "{{ value_json.model | default('none') }}"
+      - name: "OlliteRT Embedding Model"
+        value_template: "{{ value_json.embedding_model | default('none') }}"
+      - name: "OlliteRT Embedding Model Status"
+        value_template: "{{ value_json.embedding_model_status | default('none') }}"
       - name: "OlliteRT Uptime"
         value_template: "{{ value_json.uptime_seconds | default(0) }}"
         unit_of_measurement: "s"
@@ -86,6 +93,8 @@ rest:
         value_template: "{{ 'off' if value_json.thermal is not defined else ('ready' if value_json.thermal.accepting else 'paused') }}"
       - name: "OlliteRT Requests"
         value_template: "{{ value_json.metrics.requests_total | default(0) }}"
+      - name: "OlliteRT Embedding Requests"
+        value_template: "{{ value_json.metrics.requests_embedding | default(0) }}"
       - name: "OlliteRT Errors"
         value_template: "{{ value_json.metrics.errors_total | default(0) }}"
       - name: "OlliteRT TTFB"
@@ -110,7 +119,7 @@ Control OlliteRT remotely from HA automations and scripts.
 | Endpoint | Method | Description | Payload |
 |:---------|:-------|:------------|:--------|
 | `/v1/server/stop` | `POST` | Stop the server | None |
-| `/v1/server/reload` | `POST` | Reload the current model | None |
+| `/v1/server/reload` | `POST` | Reload the current model. Also loads an embedding model again that failed next to it | None |
 | `/v1/server/thinking` | `POST` | Toggle thinking mode | `{"enabled": true}` or `{"enabled": false}` |
 | `/v1/server/config` | `GET` | Read current model/server configuration | None |
 | `/v1/server/config` | `POST` | Update inference and behavior settings | Any subset of fields (see below) |
@@ -128,6 +137,7 @@ Use `GET` to read the current configuration. For compatibility, `POST` with an e
 | `max_tokens` | integer | Context size of the model (prompt and answer together). A new value applies after a reload. You cannot change it for NPU models |
 | `top_k` | integer | Top-k sampling. You cannot set it for NPU models |
 | `top_p` | number | Nucleus sampling threshold. You cannot set it for NPU models |
+| `vector_size` | integer | Vector size, if the main model is an embedding model; read-only |
 | `default_seed` | integer or `null` | Global non-negative seed override; `null` clears it. Overrides request-level seeds and applies without a model restart |
 | `accelerator` | string | Active model accelerator (`CPU`, `GPU`, `NPU`, or `TPU`); read-only |
 | `thinking_enabled` | boolean | Enable chain-of-thought mode |
@@ -140,6 +150,8 @@ Use `GET` to read the current configuration. For compatibility, `POST` with an e
 | `keep_alive_minutes` | integer | Idle timeout duration (1 - 7200) |
 | `custom_prompts_enabled` | boolean | Enable custom system prompts |
 | `system_prompt` | string | Per-model system instruction text |
+
+These fields are about the main model, not about an embedding model next to it. If the main model is an embedding model, `max_tokens` takes only the sizes of the model, and you cannot set the sampling, thinking, and system prompt fields.
 
 > [!IMPORTANT]
 > If enabled - All server control endpoints require bearer token authentication. Without auth, anyone on your network can control the server. See the [Security Guide](../SECURITY.md) for details.

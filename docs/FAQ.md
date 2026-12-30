@@ -77,7 +77,7 @@ Inference runs on your device. After you download or import a model, you can run
 
 ### What's the difference between GPU, CPU, and NPU?
 
-**GPU** (default) uses your phone's graphics processor for model processing — significantly faster. **CPU** uses the main processor and is noticeably slower. Stick with GPU unless you're experiencing issues, in which case try CPU as a fallback. See [Troubleshooting → Performance](TROUBLESHOOTING.md#performance) for speed tips.
+**GPU** (default for chat models) uses your phone's graphics processor for model processing — significantly faster. **CPU** uses the main processor and is noticeably slower. Stick with GPU unless you're experiencing issues, in which case try CPU as a fallback. [Embedding models](MODELS.md#embedding-models) start on the CPU, because they need much less RAM there. See [Troubleshooting → Performance](TROUBLESHOOTING.md#performance) for speed tips.
 
 **NPU** (TPU on Pixel devices) is often faster than the GPU and uses less battery, but it needs a model variant that was made for your chip. Its answers can be less accurate. If quality matters more than speed, use the GPU / CPU variant.
 
@@ -91,7 +91,7 @@ Only some chips are supported, and not every model has a variant for each of the
 
 ### Can I run multiple models at once?
 
-No. OlliteRT loads one model at a time. Switching models requires unloading the current one and loading the new one.
+You can run one chat model and one [embedding model](MODELS.md#embedding-models) together. Two chat models at the same time are not possible. If you switch to another chat model, OlliteRT unloads the current one first.
 
 ---
 
@@ -172,7 +172,8 @@ If the model unloads unexpectedly, see [Troubleshooting → The model keeps unlo
 Yes. In Settings → Auto-Launch & Behavior:
 
 1. Select a **Default Model** — the model to load automatically upon app startup
-2. Enable **Start on Boot** — the server starts when the device boots. Useful when phone restarts or loses power.
+2. Optional: select a **Second Model** — an [embedding model](MODELS.md#embedding-models) that loads after the chat model
+3. Enable **Start on Boot** — the server starts when the device boots. Useful when phone restarts or loses power.
 
 > [!IMPORTANT]
 > Disable battery optimization for OlliteRT (Android Settings → Apps → OlliteRT → Battery → Unrestricted). Without this, Android may kill the server in the background or prevent it from starting on boot. See [Troubleshooting](TROUBLESHOOTING.md#auto-start-on-boot-doesnt-work) for device-specific instructions.

@@ -57,6 +57,14 @@ The server is running but no model is available. This can happen in rare edge ca
 
 A server control endpoint (`/v1/server/reload`, `/v1/server/thinking`, `/v1/server/config`) was called but no model is loaded. Load a model first.
 
+### "400 No embedding model is running"
+
+A client called `/v1/embeddings`, but only a chat model runs. Start an [embedding model](MODELS.md#embedding-models), or add it as the second model on the Models screen.
+
+### "503 The embedding model ... is not loaded"
+
+The embedding model could not load next to the chat model. The Status screen shows the reason and can load it again. After an auto-start, OlliteRT also tries again by itself with a later request. If there is not enough free RAM, select **CPU** and a lower **Max Tokens** value in the settings of the embedding model, or use a smaller chat model.
+
 ### "400 Bad Request" for a long conversation or an image
 
 - **Context window exceeded** — the conversation is too long for the model. Prompt compaction can be enabled in Settings → Context Management to handle this automatically, but it may reduce response quality by dropping older context. See the [FAQ](FAQ.md#what-is-prompt-compaction) for details
@@ -75,7 +83,7 @@ An unexpected error occurred while generating a response. Common causes:
 Phone GPUs are powerful for their size but much slower than desktop GPUs or cloud AI services. Performance varies significantly between devices — a recent flagship (2023+) with a high-end GPU will generate responses noticeably faster than an older or budget phone.
 
 Tips to improve speed:
-- Use the GPU accelerator (default) instead of CPU
+- For a chat model, use the GPU accelerator (default) instead of CPU
 - Use a smaller model if speed matters more than quality
 - Close other apps to free RAM
 - Keep the phone cool — thermal throttling reduces performance

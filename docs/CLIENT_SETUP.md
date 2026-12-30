@@ -1,6 +1,6 @@
 # Client Setup
 
-OlliteRT implements the OpenAI Chat Completions / Responses / Audio APIs **and** the Anthropic Messages API. Any tool or library that lets you set a custom base URL will work out of the box — no plugins, no adapters, no cloud required.
+OlliteRT implements the OpenAI Chat Completions / Responses / Audio / Embeddings APIs **and** the Anthropic Messages API. Any tool or library that lets you set a custom base URL will work out of the box — no plugins, no adapters, no cloud required.
 
 ## Table of Contents
 
@@ -397,6 +397,14 @@ curl http://PHONE_IP:8000/v1/chat/completions \
     "model": "Gemma-4-E2B-it",
     "messages": [{"role": "user", "content": "Hello!"}]
   }'
+```
+
+**Embeddings** (needs an [embedding model](MODELS.md#embedding-models)):
+
+```bash
+curl http://PHONE_IP:8000/v1/embeddings \
+  -H "Content-Type: application/json" \
+  -d '{"input": "The garden needs water."}'
 ```
 
 **List models:**
