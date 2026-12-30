@@ -266,6 +266,12 @@
   <string name="notif_action_stop_server">Stop Server</string>
   <string name="notif_action_copy_url">Copy URL</string>
   <string name="notif_server_running_title">OlliteRT Server Running</string>
+  <string name="notif_server_cooling_title">OlliteRT Server Cooling</string>
+  <string name="notif_server_paused_title">OlliteRT Server Paused</string>
+  <string name="notif_thermal_battery">Battery %1$.1f °C · Resume below %2$d °C</string>
+  <string name="notif_thermal_android">Android reports severe heat</string>
+  <string name="notif_thermal_waiting">Waiting for thermal readings</string>
+  <string name="notif_thermal_waiting_battery">Waiting for a battery reading below %1$d °C</string>
   <string name="notif_server_body_model">Model: %1$s</string>
   <plurals name="notif_server_body_requests">
     <item quantity="one">Requests: %1$d request</item>

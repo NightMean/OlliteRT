@@ -61,6 +61,11 @@ internal data class ThermalSnapshot(
   val batteryHot: Boolean,
 ) {
   val resumeBelowC get() = limitC - THERMAL_RESUME_MARGIN_C
+  val waitingForReading get() = when (pause) {
+    ThermalPause.UNAVAILABLE -> true
+    ThermalPause.BATTERY -> batteryTenthsC == null
+    ThermalPause.ANDROID, null -> false
+  }
   val pause: ThermalPause? get() = when {
     androidStatus != null && androidStatus >= PowerManager.THERMAL_STATUS_SEVERE -> ThermalPause.ANDROID
     batteryHot -> ThermalPause.BATTERY

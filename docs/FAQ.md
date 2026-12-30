@@ -184,7 +184,7 @@ Yes. In Settings → Auto-Launch & Behavior:
 
 ### Why does OlliteRT show a persistent notification?
 
-OlliteRT uses a foreground service notification to keep the HTTP server running in the background — without it, Android could kill the server after some time. The notification also provides quick actions to **Stop Server** and **Copy URL** (the server endpoint for your clients).
+OlliteRT uses a foreground service notification to keep the HTTP server running in the background. It shows when [Thermal Protection](api/API.md#thermal-protection) pauses generation and why. You can still use **Stop Server** and **Copy URL** while generation is paused.
 
 ---
 

@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ModelLoadPhase
 import com.ollitert.llm.server.common.ServerStatus
-import com.ollitert.llm.server.service.thermal.ThermalPause
 import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 import com.ollitert.llm.server.ui.theme.OlliteRTGreen400
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
@@ -73,11 +72,11 @@ internal fun statusPillState(
   ServerStatus.LOADING -> if (phase == ModelLoadPhase.RETRYING_CPU) StatusPillState.RETRYING_CPU
     else StatusPillState.STARTING
   // Cancellation can leave isInferring true briefly after the server stops accepting work.
-  ServerStatus.RUNNING -> when (thermal?.pause) {
-    ThermalPause.ANDROID -> StatusPillState.COOLING
-    ThermalPause.BATTERY -> if (thermal.batteryTenthsC == null) StatusPillState.PAUSED else StatusPillState.COOLING
-    ThermalPause.UNAVAILABLE -> StatusPillState.PAUSED
-    null -> if (isInferring) StatusPillState.PROCESSING else StatusPillState.RUNNING
+  ServerStatus.RUNNING -> when {
+    thermal?.waitingForReading == true -> StatusPillState.PAUSED
+    thermal?.pause != null -> StatusPillState.COOLING
+    isInferring -> StatusPillState.PROCESSING
+    else -> StatusPillState.RUNNING
   }
 }
 

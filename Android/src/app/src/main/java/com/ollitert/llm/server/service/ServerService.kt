@@ -66,6 +66,7 @@ import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -120,7 +121,7 @@ class ServerService : Service() {
   private var loadJob: Job? = null
 
   // Notification manager — encapsulates notification creation, updates, and intent building.
-  private val notificationManager by lazy { ServerNotificationManager(this) }
+  private val notificationManager by lazy { ServerNotificationManager(this, thermalGuard) }
 
   // Model lifecycle: keep-alive, model selection, image decoding — see ModelLifecycle.kt
   private lateinit var modelLifecycle: ModelLifecycle
@@ -215,6 +216,8 @@ class ServerService : Service() {
       NotificationHelper.createChannel(this)
       notificationManager.checkCorruptedDataStores()
       thermalProtection.configure()
+      // Capture the initial reading before the model load can publish its notification.
+      serviceScope.launch(start = CoroutineStart.UNDISPATCHED) { notificationManager.observeThermalChanges() }
     } catch (e: Exception) {
       Log.e(TAG, "Service initialization failed — stopping immediately", e)
       stopSelf()
@@ -343,7 +346,7 @@ class ServerService : Service() {
     }
     bootAddressChecks = 0
 
-    val notifState = notificationManager.buildNotificationIntents(networkConfig.advertisedHost, networkConfig.isLoopbackOnly, port)
+    val notifState = notificationManager.beginLoad(networkConfig.advertisedHost, networkConfig.isLoopbackOnly, port)
 
     notificationManager.showLoading(requestedModelName)
 
@@ -697,11 +700,11 @@ class ServerService : Service() {
   override fun onDestroy() {
     Log.noteWithState(TAG, "Service ends with status ${ServerMetrics.status.value}")
     activeInstance = null
-    thermalProtection.stop()
     // First, so that the load thread and running requests cannot start the server again or
     // show its notification after the stop.
     pendingReloadAfterLoad.set(null)
     notificationManager.clear()
+    thermalProtection.stop()
     addressMonitor?.stop()
     // The lock waits for an update that already runs, so no notification appears after the stop.
     synchronized(addressLock) { runningNetworkConfig = null }

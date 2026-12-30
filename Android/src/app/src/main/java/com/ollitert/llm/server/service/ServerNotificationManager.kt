@@ -17,9 +17,10 @@
 package com.ollitert.llm.server.service
 
 import com.ollitert.llm.server.common.ServerMetrics
-import com.ollitert.llm.server.service.http.*
-import com.ollitert.llm.server.service.inference.*
-import com.ollitert.llm.server.data.prefs.isNotifShowRequestCount
+import com.ollitert.llm.server.service.thermal.ThermalGuard
+import com.ollitert.llm.server.service.thermal.ThermalSnapshot
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -62,27 +63,51 @@ private data class RunningNotificationState(
  * Encapsulates notification creation, update, and intent building for [ServerService].
  * Isolates Android system notification orchestration from service lifecycle and inference.
  */
-class ServerNotificationManager(private val context: Context) {
+class ServerNotificationManager(private val context: Context, private val thermalGuard: ThermalGuard) {
 
   // Model loading publishes this snapshot from a service coroutine while Ktor
   // request threads read it to refresh live notification metrics.
-  @Volatile private var runningNotificationState: RunningNotificationState? = null
+  private var runningNotificationState: RunningNotificationState? = null
+  private var activeLoad: LoadNotificationState? = null
+  private var thermalPause: ThermalSnapshot? = null
+
+  internal suspend fun observeThermalChanges() {
+    // StateFlow can skip brief pauses. All posts must use the same observed value
+    // so a competing request refresh cannot publish a pause the collector never sees.
+    thermalGuard.state.map { it?.takeIf { reading -> reading.pause != null } }
+      .distinctUntilChanged()
+      .collect { pause ->
+        try {
+          synchronized(this) {
+            thermalPause = pause
+            refreshRunning()
+          }
+        } catch (e: RuntimeException) {
+          Log.w(TAG, "Could not update the thermal notification", e)
+        }
+      }
+  }
 
   /** Clears cached notification intent references on service shutdown. */
   @Synchronized
   fun clear() {
+    activeLoad = null
     runningNotificationState = null
   }
 
-  fun showLoading(modelName: String) = NotificationHelper.update(
-    context = context,
-    title = context.getString(R.string.notif_loading_model_title, modelName),
-    text = context.getString(R.string.notif_loading_model_body),
-    contentIntent = PendingIntent.getActivity(
-      context, 0, MainActivity.openIntent(context), PendingIntent.FLAG_IMMUTABLE,
-    ),
-    showProgress = true,
-  )
+  @Synchronized
+  fun showLoading(modelName: String) {
+    // A duplicate auto-start can reach here after loading has succeeded or failed.
+    val load = activeLoad ?: return
+    if (runningNotificationState != null) return
+    NotificationHelper.update(
+      context = context,
+      title = context.getString(R.string.notif_loading_model_title, modelName),
+      text = context.getString(R.string.notif_loading_model_body),
+      contentIntent = load.contentIntent,
+      showProgress = true,
+    )
+  }
 
   /** Starts the foreground service with a minimal placeholder notification to meet the Android 10s deadline. */
   fun startForegroundPlaceholder(service: Service) {
@@ -107,8 +132,15 @@ class ServerNotificationManager(private val context: Context) {
     }
   }
 
+  // A load can complete after clear() on stop or reload. Only the current load may post.
+  @Synchronized
+  fun beginLoad(displayAddress: String, isLoopbackOnly: Boolean, port: Int): LoadNotificationState {
+    runningNotificationState = null
+    return buildNotificationIntents(displayAddress, isLoopbackOnly, port).also { activeLoad = it }
+  }
+
   /** Builds notification PendingIntents (content, stop, copy URL) for the running server. */
-  fun buildNotificationIntents(
+  private fun buildNotificationIntents(
     displayAddress: String,
     isLoopbackOnly: Boolean,
     port: Int,
@@ -153,6 +185,7 @@ class ServerNotificationManager(private val context: Context) {
   /** Updates notification intents and displays the running notification. */
   @Synchronized
   fun updateToRunning(model: Model, notifState: LoadNotificationState) {
+    if (activeLoad !== notifState) return
     runningNotificationState = RunningNotificationState(
       modelName = model.name,
       contentIntent = notifState.contentIntent,
@@ -161,24 +194,7 @@ class ServerNotificationManager(private val context: Context) {
       resetPositionIntent = notifState.resetPositionIntent,
       endpointUrl = notifState.endpointUrl,
     )
-    val initialText = buildString {
-      if (ServerPrefs.isNotifShowRequestCount(context)) {
-        append(context.resources.getQuantityString(R.plurals.notif_server_body_requests, 0, 0))
-        append("\n")
-      }
-      append(context.getString(R.string.notif_server_body_model, model.name))
-      append("\n")
-      append(context.getString(R.string.notif_server_body_url, notifState.endpointUrl))
-    }
-    NotificationHelper.update(
-      context = context,
-      title = context.getString(R.string.notif_server_running_title),
-      text = initialText,
-      contentIntent = notifState.contentIntent,
-      stopIntent = notifState.stopIntent,
-      copyIntent = notifState.copyIntent,
-      resetPositionIntent = notifState.resetPositionIntent,
-    )
+    refreshRunning()
   }
 
   /** Shows the new address in the running notification. Returns false when nothing changed. */
@@ -193,7 +209,10 @@ class ServerNotificationManager(private val context: Context) {
   }
 
   /** Handles model load failure: error reporting and notification update. */
+  @Synchronized
   fun updateToLoadFailed(t: Throwable, model: Model, notifState: LoadNotificationState) {
+    if (activeLoad !== notifState) return
+    clear()
     val msg = t.message?.take(LOG_ERROR_PREVIEW_LONG_CHARS) ?: context.getString(R.string.error_model_init_unknown)
     NotificationHelper.update(
       context = context,
@@ -205,6 +224,7 @@ class ServerNotificationManager(private val context: Context) {
   }
 
   /** Update the foreground notification with the current request count and optional update badge. */
+  @Synchronized
   fun refreshRunning() {
     val state = runningNotificationState ?: return
     NotificationHelper.refreshRunning(
@@ -216,6 +236,7 @@ class ServerNotificationManager(private val context: Context) {
       copyIntent = state.copyIntent,
       resetPositionIntent = state.resetPositionIntent,
       cachedUpdateVersion = ServerMetrics.availableUpdateVersion.value,
+      thermal = thermalPause,
     )
   }
 
