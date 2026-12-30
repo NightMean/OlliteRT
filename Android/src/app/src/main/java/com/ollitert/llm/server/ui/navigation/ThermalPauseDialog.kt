@@ -36,7 +36,11 @@ import com.ollitert.llm.server.service.thermal.ThermalPause
 import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 
 @Composable
-internal fun ThermalPauseDialog(thermal: ThermalSnapshot, onDismiss: () -> Unit) {
+internal fun ThermalPauseDialog(
+  thermal: ThermalSnapshot,
+  onSettings: () -> Unit,
+  onDismiss: () -> Unit,
+) {
   val battery = thermal.batteryTenthsC
   val explanation = when (thermal.pause) {
     ThermalPause.ANDROID -> if (thermal.batteryHot) R.string.thermal_pause_both else R.string.thermal_pause_android
@@ -63,17 +67,12 @@ internal fun ThermalPauseDialog(thermal: ThermalSnapshot, onDismiss: () -> Unit)
           ThermalDetail(R.string.thermal_resume_label, stringResource(R.string.temperature_celsius, thermal.resumeBelowC))
         }
         Text(stringResource(explanation))
-        Text(
-          text = stringResource(
-            R.string.thermal_change_settings,
-            stringResource(R.string.topbar_settings),
-            stringResource(R.string.settings_card_general),
-          ),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
       }
     },
     confirmButton = {
+      TextButton(onClick = onSettings) { Text(stringResource(R.string.topbar_settings)) }
+    },
+    dismissButton = {
       TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
     },
   )

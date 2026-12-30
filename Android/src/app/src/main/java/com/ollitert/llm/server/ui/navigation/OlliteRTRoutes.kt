@@ -38,6 +38,10 @@ sealed interface OlliteRTRoute {
   @Serializable
   data object Settings : OlliteRTRoute
 
+  /** Reopens the existing Settings draft without discarding the subpage under it. */
+  @Serializable
+  data object SettingsShortcut : OlliteRTRoute
+
   @Serializable
   data class Benchmark(val modelName: String) : OlliteRTRoute
 

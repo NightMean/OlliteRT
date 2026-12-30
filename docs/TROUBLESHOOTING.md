@@ -47,7 +47,7 @@ The foreground notification shows **OlliteRT Server Cooling** when the phone is 
 
 Tap **COOLING** or **PAUSED** in the top bar to see what the server is waiting for. **COOLING** means the battery reached its limit or Android reports severe heat. **PAUSED** means the server needs a usable reading. The server stays online and accepts new requests automatically once the conditions clear. Send interrupted requests again. See [Thermal protection](api/API.md#thermal-protection) for the limits and the `thermal.reason` field in `/health`.
 
-Open **Settings → General → Thermal Protection** to see what Android reports. The temperature is for the battery. Android reports throttling separately. Some phones always report a normal thermal status. If the battery temperature looks wrong, compare it before and after generation. Settings warns when Android repeatedly reports the same temperature for at least 30 minutes of monitoring. A steady reading can be genuine, so this warning alone does not stop generation.
+Tap **Settings** in the pop-up to see the current readings in **General → Thermal Protection**. Clear the search to see all settings. The temperature is for the battery. Android reports throttling separately. Some phones always report a normal thermal status. If the battery temperature looks wrong, compare it before and after generation. Settings warns when Android repeatedly reports the same temperature for at least 30 minutes of monitoring. A steady reading can be genuine, so this warning alone does not stop generation.
 
 ### "503 No model is currently loaded"
 

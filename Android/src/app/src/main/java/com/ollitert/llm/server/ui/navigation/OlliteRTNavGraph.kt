@@ -45,6 +45,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -75,6 +77,22 @@ import com.ollitert.llm.server.ui.settings.SettingsViewModel
 import com.ollitert.llm.server.ui.server.StatusScreen
 
 private const val TRANSITION_DURATION_MS = 350
+private const val SHOW_THERMAL_SETTINGS = "showThermalSettings"
+
+internal fun NavHostController.openThermalSettings() {
+  if (currentDestination?.hasRoute<OlliteRTRoute.Settings>() != true &&
+      currentDestination?.hasRoute<OlliteRTRoute.SettingsShortcut>() != true) {
+    // Repositories and Provider Tokens are reachable both from Models and from Settings.
+    val destination = try {
+      getBackStackEntry<OlliteRTRoute.Settings>()
+      OlliteRTRoute.SettingsShortcut
+    } catch (_: IllegalArgumentException) {
+      OlliteRTRoute.Settings
+    }
+    navigate(destination)
+  }
+  currentBackStackEntry?.savedStateHandle?.set(SHOW_THERMAL_SETTINGS, true)
+}
 
 private fun enterTween(): FiniteAnimationSpec<IntOffset> =
   tween(TRANSITION_DURATION_MS, easing = EaseOutExpo)
@@ -268,14 +286,19 @@ fun OlliteRTNavHost(
     }
 
     // Settings screen
-    composable<OlliteRTRoute.Settings>(
-      enterTransition = { slideInLeft() },
-      exitTransition = { slideOutRight() },
-    ) { settingsBackStackEntry ->
+    val settingsContent: @Composable (NavBackStackEntry) -> Unit = { settingsBackStackEntry ->
+      val showThermalSettings by settingsBackStackEntry.savedStateHandle
+        .getStateFlow(SHOW_THERMAL_SETTINGS, false)
+        .collectAsStateWithLifecycle()
       val reposChanged = settingsBackStackEntry.savedStateHandle
         .getStateFlow("reposChanged", false)
         .collectAsStateWithLifecycle()
-      val settingsViewModel: SettingsViewModel = hiltViewModel()
+      // Never create a second editor that could save stale network or authentication settings.
+      val editor = remember(settingsBackStackEntry) {
+        if (settingsBackStackEntry.destination.hasRoute<OlliteRTRoute.Settings>()) settingsBackStackEntry
+        else navController.getBackStackEntry<OlliteRTRoute.Settings>()
+      }
+      val settingsViewModel: SettingsViewModel = hiltViewModel(editor)
       LaunchedEffect(reposChanged.value) {
         if (reposChanged.value) {
           settingsViewModel.refreshRepositoryCounts()
@@ -294,7 +317,13 @@ fun OlliteRTNavHost(
       val toastReloadPending = stringResource(R.string.toast_settings_saved_reload_pending)
       val toastRestarting = stringResource(R.string.toast_server_restarting)
       SettingsScreen(
+        vm = settingsViewModel,
+        ownsDraft = editor === settingsBackStackEntry,
         onBackClick = { navController.navigateUp() },
+        showThermalSettings = showThermalSettings,
+        onThermalSettingsShown = {
+          settingsBackStackEntry.savedStateHandle[SHOW_THERMAL_SETTINGS] = false
+        },
         serverStatus = settingsServerStatus,
         onRestartServer = {
           // Snapshot the status before issuing the reload so the toast reflects the
@@ -325,6 +354,15 @@ fun OlliteRTNavHost(
         onNavigateToProviderTokens = { navController.navigate(OlliteRTRoute.ProviderTokens) { launchSingleTop = true } },
       )
     }
+
+    composable<OlliteRTRoute.Settings>(
+      enterTransition = { slideInLeft() },
+      exitTransition = { slideOutRight() },
+    ) { settingsContent(it) }
+    composable<OlliteRTRoute.SettingsShortcut>(
+      enterTransition = { slideInLeft() },
+      exitTransition = { slideOutRight() },
+    ) { settingsContent(it) }
 
     composable<OlliteRTRoute.ProviderTokens>(enterTransition = { slideInLeft() }, exitTransition = { slideOutRight() }) {
       ProviderTokensScreen(onBack = { navController.popBackStack() }, onSetTopBarTrailingContent = onSetTopBarTrailingContent)

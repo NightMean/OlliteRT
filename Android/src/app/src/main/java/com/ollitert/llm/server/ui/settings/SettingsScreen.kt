@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -90,6 +91,10 @@ import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
 @Composable
 fun SettingsScreen(
+  vm: SettingsViewModel,
+  ownsDraft: Boolean,
+  showThermalSettings: Boolean,
+  onThermalSettingsShown: () -> Unit,
   onBackClick: () -> Unit,
   modifier: Modifier = Modifier,
   serverStatus: ServerStatus = ServerStatus.STOPPED,
@@ -105,7 +110,17 @@ fun SettingsScreen(
 ) {
   val context = LocalContext.current
 
-  val vm: SettingsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+  val thermalLabel = stringResource(R.string.settings_thermal_protection)
+  val scrollState = rememberScrollState()
+  val focusManager = LocalFocusManager.current
+  androidx.compose.runtime.LaunchedEffect(showThermalSettings) {
+    if (showThermalSettings) {
+      focusManager.clearFocus(force = true)
+      vm.searchQuery = thermalLabel
+      scrollState.scrollTo(0)
+      onThermalSettingsShown()
+    }
+  }
   // Save is still available when a search hides the thermal controls.
   LifecycleStartEffect(vm) {
     val unsubscribe = vm.observeThermalReadings()
@@ -171,7 +186,8 @@ fun SettingsScreen(
     handleSaveResult(vm.save(serverStatus))
   }
 
-  BackHandler(enabled = vm.hasUnsavedChanges) { vm.showDiscardDialog = true }
+  // Going back from the shortcut keeps the same draft open under the subpage.
+  BackHandler(enabled = ownsDraft && vm.hasUnsavedChanges) { vm.showDiscardDialog = true }
   val currentSave by rememberUpdatedState(performSave)
   DisposableEffect(Unit) {
     onSetTopBarTrailingContent {
@@ -195,7 +211,7 @@ fun SettingsScreen(
     modifier = Modifier
       .widthIn(max = SCREEN_CONTENT_MAX_WIDTH)
       .fillMaxWidth()
-      .verticalScroll(rememberScrollState())
+      .verticalScroll(scrollState)
       .padding(horizontal = 20.dp, vertical = 16.dp)
       // Lets the user scroll the version line above the unsaved changes banner, also with large text.
       .padding(bottom = 40.dp),

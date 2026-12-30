@@ -916,7 +916,6 @@
   <string name="thermal_show_details">Show thermal protection details</string>
   <string name="thermal_limit_label">Battery limit</string>
   <string name="thermal_resume_label">Resume below</string>
-  <string name="thermal_change_settings">Change Thermal Protection in %1$s → %2$s.</string>
   <string name="thermal_pause_battery">The server is online. It will accept new requests when the battery cools down.</string>
   <string name="thermal_pause_android">The server is online. It will accept new requests when Android no longer reports severe heat.</string>
   <string name="thermal_pause_both">The server is online. It will accept new requests when the battery cools down and Android no longer reports severe heat.</string>

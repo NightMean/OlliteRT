@@ -57,6 +57,7 @@ import com.ollitert.llm.server.ui.navigation.OlliteRTBottomNavBar
 import com.ollitert.llm.server.ui.navigation.OlliteRTNavHost
 import com.ollitert.llm.server.ui.navigation.OlliteRTTab
 import com.ollitert.llm.server.ui.navigation.OlliteRTTopBar
+import com.ollitert.llm.server.ui.navigation.openThermalSettings
 import com.ollitert.llm.server.ui.server.ServerViewModel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -360,6 +361,7 @@ fun OlliteRTApp(
               launchSingleTop = true
             }
           },
+          onThermalSettingsClick = { navController.openThermalSettings() },
           onBackClick = if (!showNav) {
             {
               // Dispatch back press so BackHandler in child screens can intercept

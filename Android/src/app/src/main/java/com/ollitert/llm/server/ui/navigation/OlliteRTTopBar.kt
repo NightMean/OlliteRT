@@ -72,6 +72,7 @@ internal fun OlliteRTTopBar(
   serverStatus: ServerStatus,
   thermal: ThermalSnapshot?,
   onSettingsClick: () -> Unit,
+  onThermalSettingsClick: () -> Unit,
   modifier: Modifier = Modifier,
   isInferring: Boolean = false,
   modelLoadPhase: ModelLoadPhase = ModelLoadPhase.STARTING,
@@ -137,7 +138,14 @@ internal fun OlliteRTTopBar(
     } else Modifier
     StatusPill(state, Modifier.align(Alignment.Center).then(tapTarget))
     if (showDetails && thermal != null) {
-      ThermalPauseDialog(thermal, onDismiss = { showDetails = false })
+      ThermalPauseDialog(
+        thermal = thermal,
+        onSettings = {
+          showDetails = false
+          onThermalSettingsClick()
+        },
+        onDismiss = { showDetails = false },
+      )
     }
 
     // Right: Settings gear (hidden when already on Settings)
