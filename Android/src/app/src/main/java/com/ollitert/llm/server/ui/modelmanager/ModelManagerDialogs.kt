@@ -22,6 +22,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.diagnostics.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -78,7 +79,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
-import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.ui.common.ErrorAlertDialog
@@ -144,9 +144,10 @@ fun ModelManagerDialogs(
   modelNamesKnown: Boolean,
   importedModelsUnreadable: Boolean,
   snackbarHostState: SnackbarHostState,
-  serverStatus: ServerStatus,
-  activeModelName: String?,
+  running: RunningModels,
+  shownName: (String) -> String,
   onSwitchModel: (Model) -> Unit,
+  onReplaceSecondModel: (Model) -> Unit,
   onExploreHuggingFace: () -> Unit,
   onExploreModelScope: () -> Unit,
 ) {
@@ -344,6 +345,7 @@ fun ModelManagerDialogs(
   // Confirmation dialog when switching models while server is running
   val switchModel = state.pendingSwitchModel
   if (state.showSwitchModelDialog && switchModel != null) {
+    val replacedSecond = (modelCardState(switchModel, running) as? ModelCardState.ReplaceSecond)?.stops
     AlertDialog(
       onDismissRequest = {
         state.showSwitchModelDialog = false
@@ -351,7 +353,7 @@ fun ModelManagerDialogs(
       },
       title = { Text(stringResource(R.string.dialog_switch_model_title)) },
       text = {
-        val currentName = activeModelName ?: stringResource(R.string.label_current_model)
+        val currentName = (replacedSecond ?: running.mainName)?.let(shownName) ?: stringResource(R.string.label_current_model)
         val nextName = switchModel.displayName.ifEmpty { switchModel.name }
         // Format the localized sentence first so the names can be inserted as literal text.
         val currentNameMarker = '\u0001'
@@ -375,7 +377,10 @@ fun ModelManagerDialogs(
               }
             }
           })
-          Text(stringResource(R.string.dialog_switch_model_restart))
+          if (replacedSecond == null) {
+            if (switchModel.isEmbedding && !running.isMainEmbedding) Text(stringResource(R.string.dialog_switch_model_no_chat))
+            Text(stringResource(R.string.dialog_switch_model_restart))
+          }
           WarningBanner(
             message = stringResource(R.string.dialog_switch_model_memory_warning),
             compact = false,
@@ -387,7 +392,7 @@ fun ModelManagerDialogs(
         Button(onClick = {
           state.showSwitchModelDialog = false
           state.pendingSwitchModel = null
-          onSwitchModel(switchModel)
+          if (replacedSecond != null) onReplaceSecondModel(switchModel) else onSwitchModel(switchModel)
         }) {
           Text(stringResource(R.string.button_switch))
         }

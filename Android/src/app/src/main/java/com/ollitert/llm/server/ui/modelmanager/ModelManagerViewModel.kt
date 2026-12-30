@@ -30,6 +30,7 @@ import androidx.work.await
 import com.ollitert.llm.server.OlliteRTLifecycleProvider
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.activeName
 import com.ollitert.llm.server.common.GitHubConfig
 import com.ollitert.llm.server.common.SemVer
 import com.ollitert.llm.server.common.humanReadableSize
@@ -531,6 +532,7 @@ internal constructor(
         !it.imported && it.name != model.name && it.normalizedName.equals(model.normalizedName, ignoreCase = true)
       }
     ) return null
+    if (serverStateRepository.secondModel.value.activeName.equals(model.name, ignoreCase = true)) return null
     val unfinished = downloadRepository.hasUnfinishedDownload(model.name)
     // The status probe can select an older version. Keep that change off the UI's model instance.
     val status = modelStorageRepository.getModelDownloadStatus(model.copy(configs = emptyList())).status

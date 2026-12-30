@@ -21,6 +21,7 @@ import androidx.work.Operation
 import com.google.common.util.concurrent.ListenableFuture
 import com.ollitert.llm.server.OlliteRTLifecycleProvider
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.allowlist.LoadResult
 import com.ollitert.llm.server.data.allowlist.ModelScopeSite
@@ -246,9 +247,11 @@ class ModelManagerViewModelDisabledSourcesTest {
     }
     val liveStatus = MutableStateFlow(ServerStatus.STOPPED)
     val liveModel = MutableStateFlow<String?>(null)
+    val liveSecondModel = MutableStateFlow<SecondModelState>(SecondModelState.None)
     val server = mockk<ServerStateRepository>(relaxed = true) {
       every { status } returns liveStatus
       every { activeModelName } returns liveModel
+      every { secondModel } returns liveSecondModel
     }
     val downloads = mockk<DownloadRepository>(relaxed = true) {
       every { getModelDownloadWork() } returns ModelDownloadWork()
@@ -280,6 +283,14 @@ class ModelManagerViewModelDisabledSourcesTest {
     owner.deleteModelAndRefreshStorage(model)
     advanceUntilIdle()
     assertTrue(artifact.isFile)
+
+    liveModel.value = "chat"
+    liveSecondModel.value = SecondModelState.Running(model.name)
+    owner.deleteModelAndRefreshStorage(model)
+    advanceUntilIdle()
+    assertTrue(artifact.isFile)
+    liveSecondModel.value = SecondModelState.None
+    liveModel.value = model.name
 
     model.updatable = true
     owner.downloadModel(model)
@@ -352,6 +363,7 @@ class ModelManagerViewModelDisabledSourcesTest {
       serverStateRepository = mockk(relaxed = true) {
         every { status } returns MutableStateFlow(ServerStatus.STOPPED)
         every { activeModelName } returns MutableStateFlow(null)
+        every { secondModel } returns MutableStateFlow(SecondModelState.None)
       },
       modelStorageRepository = storage, ioDispatcher = testDispatcher, mainDispatcher = testDispatcher,
     )
@@ -392,6 +404,7 @@ class ModelManagerViewModelDisabledSourcesTest {
     val server = mockk<ServerStateRepository>(relaxed = true) {
       every { status } returns MutableStateFlow(ServerStatus.STOPPED)
       every { activeModelName } returns MutableStateFlow(null)
+      every { secondModel } returns MutableStateFlow(SecondModelState.None)
     }
     val result = mockk<ListenableFuture<Operation.State.SUCCESS>> {
       every { isDone } returns true

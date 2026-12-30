@@ -17,7 +17,6 @@
 
 package com.ollitert.llm.server.ui.modelmanager
 
-import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,12 +78,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ollitert.llm.server.ui.modelmanager.components.shownName
+import com.ollitert.llm.server.ui.modelmanager.components.ModelRunActions
+import com.ollitert.llm.server.data.model.canBenchmark
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.data.allowlist.OFFICIAL_REPO_ID
-import com.ollitert.llm.server.data.model.RuntimeType
 import com.ollitert.llm.server.data.allowlist.UNKNOWN_REPO_LABEL
 import com.ollitert.llm.server.common.isPixelDevice
 import com.ollitert.llm.server.data.model.llmSupportsNpu
@@ -114,11 +115,9 @@ fun ModelManagerScreen(
   onNavigateToRepositories: () -> Unit = {},
   onExploreHuggingFace: () -> Unit = {},
   onExploreModelScope: () -> Unit = {},
-  serverStatus: ServerStatus = ServerStatus.STOPPED,
-  activeModelName: String? = null,
-  lastError: String? = null,
-  onStopServer: () -> Unit = {},
-  onSwitchModel: (Model) -> Unit = {},
+  running: RunningModels,
+  runActions: ModelRunActions,
+  onSwitchModel: (Model) -> Unit,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val showRecommendations by viewModel.showModelRecommendations.collectAsStateWithLifecycle()
@@ -266,7 +265,7 @@ fun ModelManagerScreen(
 
   val pleaseWaitModelLoadingText = stringResource(R.string.label_please_wait_model_loading)
   val handleClickModel: (Model) -> Unit = { model ->
-    if (serverStatus == ServerStatus.LOADING) {
+    if (running.isLoading) {
       // Block model selection while a model is loading to prevent OOM from concurrent warmups
       Toast.makeText(
         context,
@@ -274,9 +273,8 @@ fun ModelManagerScreen(
         Toast.LENGTH_SHORT,
       ).show()
     } else {
-      val isServerActive = serverStatus == ServerStatus.RUNNING
-      val isDifferentModel = activeModelName != null && !activeModelName.equals(model.name, ignoreCase = true)
-      if (isServerActive && isDifferentModel) {
+      val replacesModel = running.mainName != null && !running.isMain(model)
+      if (running.status == ServerStatus.RUNNING && replacesModel) {
         // Ask user to confirm switching models
         dialogState.pendingSwitchModel = model
         dialogState.showSwitchModelDialog = true
@@ -285,6 +283,13 @@ fun ModelManagerScreen(
       }
     }
   }
+
+  val cardActions = runActions.copy(
+    add = { model ->
+      if (running.isLoading) Toast.makeText(context, pleaseWaitModelLoadingText, Toast.LENGTH_SHORT).show()
+      else runActions.add(model)
+    },
+  )
 
   // Not inside the card, because a card that leaves the visible part of the list closes its dialogs.
   // A larger font or a smaller window moves cards.
@@ -296,7 +301,7 @@ fun ModelManagerScreen(
   if (settingsModel != null) {
     // The key keeps restored values with their model.
     key(settingsModelKey) {
-      ModelSettings(settingsModel, viewModel, serverStatus, activeModelName, onDismiss = { settingsModelKey = null })
+      ModelSettings(settingsModel, viewModel, running, onDismiss = { settingsModelKey = null })
     }
   }
 
@@ -309,10 +314,8 @@ fun ModelManagerScreen(
       onModelClicked = handleClickModel,
       onBenchmarkClicked = onBenchmarkClicked,
       onOpenSettings = { settingsModelKey = it.listKey() },
-      serverStatus = serverStatus,
-      activeModelName = activeModelName,
-      lastError = lastError,
-      onStopServer = onStopServer,
+      running = running,
+      runActions = cardActions,
       onNavigateToProviderTokens = onNavigateToProviderTokens,
       searchQuery = searchQuery,
       showRecommendations = showRecommendations,
@@ -322,11 +325,9 @@ fun ModelManagerScreen(
       onModelClicked = handleClickModel,
       onBenchmarkClicked = onBenchmarkClicked,
       onOpenSettings = { settingsModelKey = it.listKey() },
-      showBenchmarkButton = model.runtimeType == RuntimeType.LITERT_LM,
-      serverStatus = serverStatus,
-      activeModelName = activeModelName,
-      lastError = lastError,
-      onStopServer = onStopServer,
+      showBenchmarkButton = model.canBenchmark,
+      running = running,
+      runActions = cardActions,
       onNavigateToProviderTokens = onNavigateToProviderTokens,
       searchQuery = searchQuery,
       showRecommendations = showRecommendations,
@@ -655,9 +656,10 @@ fun ModelManagerScreen(
     modelNamesKnown = uiState.modelNamesKnown,
     importedModelsUnreadable = uiState.importedModelsUnreadable,
     snackbarHostState = snackbarHostState,
-    serverStatus = serverStatus,
-    activeModelName = activeModelName,
+    running = running,
+    shownName = uiState.models::shownName,
     onSwitchModel = onSwitchModel,
+    onReplaceSecondModel = cardActions.add,
     onExploreHuggingFace = onExploreHuggingFace,
     onExploreModelScope = onExploreModelScope,
   )

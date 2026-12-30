@@ -33,10 +33,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.ollitert.llm.server.service.loadSecondModel
 import com.ollitert.llm.server.service.queueReloadAfterLoad
 import com.ollitert.llm.server.service.reload
 import com.ollitert.llm.server.service.start
 import com.ollitert.llm.server.service.stop
+import com.ollitert.llm.server.service.unloadSecondModel
 
 /**
  * ViewModel that exposes server state to the UI layer.
@@ -55,6 +57,7 @@ class ServerViewModel @Inject constructor(
   val status = serverStateRepository.status
   val isInferring = serverStateRepository.isInferring
   val activeModelName = serverStateRepository.activeModelName
+  val secondModel = serverStateRepository.secondModel
   val activeModelSize = serverStateRepository.activeModelSize
   val port = serverStateRepository.port
   val bindAddress = serverStateRepository.bindAddress
@@ -148,6 +151,22 @@ class ServerViewModel @Inject constructor(
     setActionInFlight()
     ServerService.reload(context, port, modelName)
   }
+
+  /** Restarts the server with [modelName] as the main model. The embedding model that runs now loads after it. */
+  fun addChatModel(modelName: String, port: Int = preferencesRepository.getPort()) {
+    if (actionInFlight) return
+    setActionInFlight()
+    ServerService.reload(context, port, modelName, secondModelName = activeModelName.value)
+  }
+
+  /** Returns false if the server does not run any more. */
+  fun loadSecondModel(modelName: String): Boolean {
+    if (actionInFlight) return true
+    setActionInFlight()
+    return ServerService.loadSecondModel(modelName)
+  }
+
+  fun unloadSecondModel() = ServerService.unloadSecondModel()
 
   fun getBearerToken(): String = preferencesRepository.getBearerToken()
   fun getCorsAllowedOrigins(): String = preferencesRepository.getCorsAllowedOrigins()

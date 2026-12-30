@@ -29,9 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ollitert.llm.server.ui.modelmanager.RunningModels
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.ui.modelmanager.EditModelDefaultsDialog
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.common.activeName
 import com.ollitert.llm.server.data.allowlist.DiscoveredModelEntry
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.isEmbedding
@@ -54,6 +56,7 @@ import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import java.io.File
 import com.ollitert.llm.server.runtime.npu.usesNpu
+import com.ollitert.llm.server.service.loadSecondModel
 import com.ollitert.llm.server.service.queueReloadAfterLoad
 import com.ollitert.llm.server.ui.common.rememberNpuSetup
 import com.ollitert.llm.server.service.reload
@@ -63,8 +66,7 @@ import com.ollitert.llm.server.service.reload
 internal fun ModelSettings(
   model: Model,
   modelManagerViewModel: ModelManagerViewModel,
-  serverStatus: ServerStatus,
-  activeModelName: String?,
+  running: RunningModels,
   onDismiss: () -> Unit,
 ) {
   val context = LocalContext.current
@@ -92,7 +94,7 @@ internal fun ModelSettings(
         fileExtension = extension,
         initialDefaults = loadedInfo.defaults.correctedBy(target),
         target = target,
-        isCurrentlyActive = activeModelName == model.name && serverStatus != ServerStatus.STOPPED,
+        isCurrentlyActive = running.uses(model),
         onDismiss = { showEditDefaults = false },
         validateName = { name ->
           val newFileName = name + extension
@@ -135,7 +137,7 @@ internal fun ModelSettings(
         fileExtension = "." + loadedEntry.allowed.modelFile.substringAfterLast('.'),
         initialDefaults = loadedEntry.record.toDefaults().correctedBy(target),
         target = target,
-        isCurrentlyActive = activeModelName == model.name && serverStatus != ServerStatus.STOPPED,
+        isCurrentlyActive = running.uses(model),
         onDismiss = { showEditDefaults = false },
         onSave = { name, defaults, onResult ->
           modelManagerViewModel.updateDiscoveredModelDefaults(loadedEntry, name, defaults) { saved ->
@@ -152,8 +154,7 @@ internal fun ModelSettings(
 
   val withNpuReady = rememberNpuSetup()
   // The server can stop or change its model while the licence is open, so read its state again after that.
-  val currentServerStatus by rememberUpdatedState(serverStatus)
-  val currentActiveModelName by rememberUpdatedState(activeModelName)
+  val currentlyRunning by rememberUpdatedState(running)
 
   // Inference Settings bottom sheet
   val settingsSavedReloadPendingText = stringResource(R.string.toast_settings_saved_reload_pending)
@@ -168,10 +169,12 @@ internal fun ModelSettings(
   fun apply(newConfigValues: Map<String, Any>, systemPrompt: String, isReset: Boolean) {
     // Treat the model as "active" if it's running, loading, or in error state —
     // in all cases the server has this model loaded (or is loading it) and needs a reload.
-    fun isServerActive() = currentActiveModelName == model.name && currentServerStatus != ServerStatus.STOPPED
+    fun isServerActive() = currentlyRunning.isMain(model) && currentlyRunning.status != ServerStatus.STOPPED
+    fun isActiveSecond() = currentlyRunning.second.activeName == model.name
     // Ask before anything changes. A reload that needs the licence would stop a working server.
-    withNpuReady(isServerActive() && usesNpu(newConfigValues)) {
-      val isServerActiveForModel = isServerActive()
+    withNpuReady((isServerActive() || isActiveSecond()) && usesNpu(newConfigValues)) {
+      val isSecond = isActiveSecond()
+      val isServerActiveForModel = isServerActive() || isSecond
       // Persist system prompt for this model
       val oldSystemPrompt = modelManagerViewModel.getSystemPrompt(model.prefsKey)
       modelManagerViewModel.setSystemPrompt(model.prefsKey, systemPrompt)
@@ -219,7 +222,7 @@ internal fun ModelSettings(
       // Log config changes and trigger model reload if needed.
       if (changes.isNotEmpty() && isServerActiveForModel) {
         val changesSummary = changes.joinToString(", ")
-        val isLoading = currentServerStatus == ServerStatus.LOADING
+        val isLoading = currentlyRunning.status == ServerStatus.LOADING
         // Build structured JSON body for the log card.
         // Schema: {"type":"inference_settings","changes":[{"param":"TopK","old":"14","new":"15"},...],
         //          "prompt_diffs":{"system_prompt":{"old":"...","new":"..."},...},
@@ -278,7 +281,10 @@ internal fun ModelSettings(
         )
         if (needReinitialization) {
           val port = modelManagerViewModel.getPort()
-          if (isLoading) {
+          if (isSecond) {
+            ServerService.loadSecondModel(model.name)
+            Toast.makeText(context, if (isLoading) settingsSavedReloadPendingText else settingsSavedReloadingText, Toast.LENGTH_SHORT).show()
+          } else if (isLoading) {
             ServerService.queueReloadAfterLoad(port, model.name, newConfigValues)
             Toast.makeText(context, settingsSavedReloadPendingText, Toast.LENGTH_SHORT).show()
           } else {
@@ -287,7 +293,7 @@ internal fun ModelSettings(
           }
         } else {
           // Push config changes to the running service model without reloading
-          ServerService.updateConfigValues(newConfigValues)
+          if (!isSecond) ServerService.updateConfigValues(newConfigValues)
           Toast.makeText(context, settingsSavedText, Toast.LENGTH_SHORT).show()
         }
       } else {

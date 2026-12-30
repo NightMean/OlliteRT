@@ -382,6 +382,9 @@ data class Model(
 }
 
 val Model.isEmbedding: Boolean get() = ModelCapability.EMBEDDING in capabilities
+
+/** The benchmark measures generated tokens, which an embedding model does not have. */
+val Model.canBenchmark: Boolean get() = runtimeType == RuntimeType.LITERT_LM && !isEmbedding
 val Model.llmSupportImage: Boolean get() = ModelCapability.VISION in capabilities
 val Model.llmSupportAudio: Boolean get() = ModelCapability.AUDIO in capabilities
 val Model.llmSupportThinking: Boolean get() = ModelCapability.THINKING in capabilities

@@ -57,7 +57,7 @@ fun ServerService.Companion.queueReloadAfterLoad(port: Int, modelName: String, c
       pendingReloadAfterLoad.set(ServerService.Companion.PendingReload(port, modelName, configValues))
     }
 
-fun ServerService.Companion.reload(context: Context, port: Int = DEFAULT_PORT, modelName: String? = null, configValues: Map<String, Any>? = null): Boolean {
+fun ServerService.Companion.reload(context: Context, port: Int = DEFAULT_PORT, modelName: String? = null, configValues: Map<String, Any>? = null, secondModelName: String? = null): Boolean {
       // The request ID is the ownership key. Each delivered intent can consume only
       // its own overrides, even if several reloads are queued before onStartCommand.
       val overrideRequestId =
@@ -66,6 +66,7 @@ fun ServerService.Companion.reload(context: Context, port: Int = DEFAULT_PORT, m
         action = ACTION_RELOAD
         putExtra(EXTRA_PORT, port)
         if (modelName != null) putExtra(EXTRA_MODEL_NAME, modelName)
+        if (secondModelName != null) putExtra(EXTRA_SECOND_MODEL_NAME, secondModelName)
         if (overrideRequestId != null) putExtra(EXTRA_CONFIG_OVERRIDE_REQUEST_ID, overrideRequestId)
       }
       return try {
@@ -76,6 +77,21 @@ fun ServerService.Companion.reload(context: Context, port: Int = DEFAULT_PORT, m
         Log.e(TAG, "Failed to reload service", e)
         false
       }
+    }
+
+/** Loads an embedding model next to the main model, or loads it again. Returns false if no main model runs. */
+fun ServerService.Companion.loadSecondModel(modelName: String): Boolean {
+      val slot = activeInstance?.secondModelSlot ?: return false
+      when (ServerMetrics.status.value) {
+        ServerStatus.RUNNING -> slot.load(modelName)
+        ServerStatus.LOADING -> slot.loadAfterMainModel(modelName)
+        ServerStatus.STOPPED, ServerStatus.ERROR -> return false
+      }
+      return true
+    }
+
+fun ServerService.Companion.unloadSecondModel() {
+      activeInstance?.secondModelSlot?.unload()
     }
 
 fun ServerService.Companion.resetKeepAliveTimer(context: Context) {

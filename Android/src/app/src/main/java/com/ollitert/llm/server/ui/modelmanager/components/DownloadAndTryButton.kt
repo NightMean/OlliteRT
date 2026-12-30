@@ -17,7 +17,6 @@
 
 package com.ollitert.llm.server.ui.modelmanager.components
 
-import android.content.Context
 import android.content.Intent
 import android.os.Environment
 import android.os.StatFs
@@ -36,7 +35,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
@@ -46,9 +44,10 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,11 +77,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.allowlist.isHuggingFaceUrl
-import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.common.isWifiConnected
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.runtime.npu.usesNpu
 import com.ollitert.llm.server.ui.common.ErrorAlertDialog
@@ -96,7 +95,10 @@ import com.ollitert.llm.server.ui.common.rememberNpuSetup
 import com.ollitert.llm.server.ui.common.suppressMemoryWarning
 import com.ollitert.llm.server.ui.modelmanager.DownloadGateCoordinator
 import com.ollitert.llm.server.ui.modelmanager.DownloadGateOutcome
+import com.ollitert.llm.server.ui.modelmanager.ModelCardState
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
+import com.ollitert.llm.server.ui.modelmanager.RunningModels
+import com.ollitert.llm.server.ui.modelmanager.modelCardState
 import com.ollitert.llm.server.data.allowlist.ModelUrlResult
 import com.ollitert.llm.server.data.allowlist.configuredHfTokenOrNull
 import com.ollitert.llm.server.ui.common.KeepInList
@@ -151,15 +153,10 @@ fun DownloadAndTryButton(
   modifierWhenExpanded: Modifier = Modifier,
   compact: Boolean = false,
   canShowTryIt: Boolean = true,
-  serverStatus: ServerStatus = ServerStatus.STOPPED,
-  activeModelName: String? = null,
-  onStopServer: () -> Unit = {},
+  running: RunningModels = RunningModels(),
+  runActions: ModelRunActions? = null,
   onCheckingAccessChange: (Boolean) -> Unit = {},
 ) {
-  val isThisModelActive = activeModelName != null &&
-    activeModelName.equals(model.name, ignoreCase = true)
-  val isThisModelLoading = isThisModelActive && serverStatus == ServerStatus.LOADING
-  val isThisModelRunning = isThisModelActive && serverStatus == ServerStatus.RUNNING
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
   var checkingToken by remember { mutableStateOf(false) }
@@ -172,6 +169,7 @@ fun DownloadAndTryButton(
   var showMemoryWarning by remember { mutableStateOf(false) }
   var showStorageWarning by remember { mutableStateOf(false) }
   var showWifiWarning by remember { mutableStateOf(false) }
+  var startAdds by remember { mutableStateOf(false) }
   var useHuggingFaceToken by rememberSaveable(model.name) { mutableStateOf(false) }
   val sheetState = rememberModalBottomSheetState()
   val downloadGate = remember { DownloadGateCoordinator.forViewModel(modelManagerViewModel) }
@@ -262,7 +260,9 @@ fun DownloadAndTryButton(
         }
       } else {
         withContext(Dispatchers.Main) {
-          if (!isWifiConnected(context)) {
+          if (startAdds) {
+            runActions?.add?.invoke(model)
+          } else if (!isWifiConnected(context)) {
             showWifiWarning = true
           } else {
             onClicked()
@@ -285,7 +285,11 @@ fun DownloadAndTryButton(
     }
   }
 
-
+  fun start(add: Boolean) {
+    if (checkingToken) return
+    startAdds = add
+    checkMemoryAndClickDownloadButton()
+  }
 
   if (!showDownloadProgress) {
     var buttonModifier: Modifier = modifier.defaultMinSize(minHeight = 42.dp)
@@ -293,74 +297,60 @@ fun DownloadAndTryButton(
       buttonModifier = buttonModifier.then(modifierWhenExpanded)
     }
 
-    if (isThisModelLoading) {
-      Button(
-        modifier = buttonModifier,
-        colors = ButtonDefaults.buttonColors(
-          containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        enabled = false,
-        onClick = {},
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          CircularProgressIndicator(
-            modifier = Modifier.size(18.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            strokeWidth = 2.dp,
-          )
-          if (!compact) {
-            Text(
-              stringResource(R.string.label_loading_model),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              style = MaterialTheme.typography.titleMedium,
-              maxLines = 1,
-              autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 16.sp, stepSize = 1.sp),
-            )
-          }
-        }
-      }
-    } else if (isThisModelRunning) {
-      Button(
-        modifier = buttonModifier,
-        colors = ButtonDefaults.buttonColors(
-          containerColor = MaterialTheme.colorScheme.errorContainer,
-        ),
-        contentPadding = PaddingValues(horizontal = 12.dp),
+    val cardState = modelCardState(model, running)
+    if (cardState == ModelCardState.Loading || cardState == ModelCardState.LoadingSecond) {
+      ModelLoadingButton(
+        if (cardState == ModelCardState.Loading) R.string.label_loading_model else R.string.label_loading_second_model,
+        buttonModifier,
+        compact,
+      )
+    } else if (cardState is ModelCardState.StopServer || cardState is ModelCardState.StopSecond) {
+      val stopsServer = cardState is ModelCardState.StopServer
+      ModelRunButton(
+        textRes = if (stopsServer) R.string.button_stop_server else R.string.button_stop_second_model,
+        icon = Icons.Outlined.StopCircle,
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.error,
         onClick = {
-          if (RequestLogStore.entries.value.any { it.isPending }) {
-            showStopActiveDialog = true
-          } else {
-            onStopServer()
-          }
+          if (!stopsServer) runActions?.stopSecond?.invoke()
+          else if (RequestLogStore.entries.value.any { it.isPending }) showStopActiveDialog = true
+          else runActions?.stopServer?.invoke()
         },
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Icon(
-            Icons.Outlined.StopCircle,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.error,
+        modifier = buttonModifier,
+        compact = compact,
+      )
+    } else if (downloadSucceeded && (cardState is ModelCardState.SwitchOrAdd || cardState is ModelCardState.ReplaceSecond)) {
+      Box(buttonModifier) {
+        // The same size for both, because the longer text would shrink alone.
+        val maxFontSize = if (cardState is ModelCardState.SwitchOrAdd) 14.sp else 16.sp
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          ModelRunButton(
+            textRes = R.string.button_switch_model,
+            icon = Icons.Rounded.SwapHoriz,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            onClick = { start(add = false) },
+            modifier = Modifier.weight(1f),
+            enabled = !running.isLoading,
+            compact = compact,
+            maxFontSize = maxFontSize,
           )
-          if (!compact) {
-            Text(
-              stringResource(R.string.button_stop_server),
-              color = MaterialTheme.colorScheme.error,
-              style = MaterialTheme.typography.titleMedium,
-              maxLines = 1,
-              autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 16.sp, stepSize = 1.sp),
-            )
-          }
+          if (cardState is ModelCardState.SwitchOrAdd) ModelRunButton(
+            textRes = if (model.isEmbedding) R.string.button_add_second_model else R.string.button_add_chat_model,
+            icon = Icons.Rounded.Add,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            onClick = { start(add = true) },
+            modifier = Modifier.weight(1f),
+            enabled = !running.isLoading,
+            compact = compact,
+            maxFontSize = maxFontSize,
+          )
         }
+        if (running.isLoading) LoadingBlockingOverlay(stringResource(R.string.model_loading_hint_wait))
       }
     } else {
-      val isAnyModelLoading = serverStatus == ServerStatus.LOADING
-      val isStartDisabled = isAnyModelLoading && downloadSucceeded
+      val isStartDisabled = running.isLoading && downloadSucceeded
       val effectiveEnabled = enabled && !isStartDisabled
       Box(modifier = buttonModifier) {
         Button(
@@ -375,11 +365,7 @@ fun DownloadAndTryButton(
             }
           ),
           contentPadding = PaddingValues(horizontal = 12.dp),
-          onClick = {
-            if (!checkingToken) {
-              checkMemoryAndClickDownloadButton()
-            }
-          },
+          onClick = { start(add = false) },
         ) {
           val textColor = if (!effectiveEnabled) {
             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -542,7 +528,7 @@ fun DownloadAndTryButton(
     StopActiveRequestsDialog(
       onConfirmStop = {
         showStopActiveDialog = false
-        onStopServer()
+        runActions?.stopServer?.invoke()
       },
       onDismiss = { showStopActiveDialog = false },
     )

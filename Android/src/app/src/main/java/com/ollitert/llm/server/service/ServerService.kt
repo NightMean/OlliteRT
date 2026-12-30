@@ -20,6 +20,7 @@ import com.ollitert.llm.server.service.thermal.AndroidThermalSensors
 import com.ollitert.llm.server.service.thermal.ServerThermalProtection
 import com.ollitert.llm.server.service.thermal.ThermalGuard
 
+import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.allowlist.ModelFactory
@@ -144,6 +145,8 @@ class ServerService : Service() {
   // Model loader helper — encapsulates background model loading, warmup, and failure recovery.
   private lateinit var modelLoader: ServerModelLoader
 
+  internal val secondModelSlot by lazy { SecondModelSlot(this) }
+
   private var addressMonitor: ServerAddressMonitor? = null
   /** More than 0 while a start after boot waits for its bind address. Main thread only. */
   private var bootAddressChecks = 0
@@ -199,7 +202,11 @@ class ServerService : Service() {
           defaultModel = model
           modelCache[model.name] = model
         },
-        onRunningShown = ::onNetworkChanged,
+        onRunningShown = { model ->
+          // The network can change during the load.
+          onNetworkChanged()
+          updateSecondModel(model)
+        },
         onOomRecover = {
           // Both lifecycle references must be cleared under keepAliveLock —
           // an unlocked cache clear raced idle/emergency unload paths.
@@ -316,6 +323,8 @@ class ServerService : Service() {
       stopSelf()
       return START_NOT_STICKY
     }
+
+    intent.getStringExtra(EXTRA_SECOND_MODEL_NAME)?.let(secondModelSlot::loadAfterMainModel)
 
     bootAddressChecks = 0
     return beginStart(port, requestedModelName, intent.getStringExtra(EXTRA_START_SOURCE), reloadConfigOverrides)
@@ -496,6 +505,14 @@ class ServerService : Service() {
     if (::wakeLockHelper.isInitialized) {
       wakeLockHelper.acquire()
     }
+  }
+
+  /** Runs on the load thread, so that two models never load at the same time. */
+  private fun updateSecondModel(mainModel: Model) {
+    val second = ServerMetrics.secondModel.value
+    // An embedding model runs alone or next to a chat model.
+    if (mainModel.isEmbedding) secondModelSlot.unload()
+    else if (second is SecondModelState.Waiting) secondModelSlot.load(second.modelName)
   }
 
   /** Runs on a network callback thread, and after each model load. */
@@ -750,6 +767,7 @@ class ServerService : Service() {
       source = "ModelCleanup",
     )
 
+    secondModelSlot.close()
     ServerMetrics.onServerStopped(preserveError = preserveStartupError)
     if (modelName != null) {
       RequestLogStore.addEvent("Server stopped", modelName = modelName, category = EventCategory.SERVER)
@@ -829,6 +847,8 @@ class ServerService : Service() {
     internal const val TAG = "OlliteRT.Service"
     const val EXTRA_PORT = "extra_port"
     const val EXTRA_MODEL_NAME = "extra_model_name"
+    /** Optional: an embedding model that loads after the main model. */
+    internal const val EXTRA_SECOND_MODEL_NAME = "extra_second_model_name"
     internal const val EXTRA_CONFIG_OVERRIDE_REQUEST_ID = "extra_config_override_request_id"
     /** Optional: identifies what triggered the start (e.g. "boot", "launch") for better error messages. */
     const val EXTRA_START_SOURCE = "extra_start_source"

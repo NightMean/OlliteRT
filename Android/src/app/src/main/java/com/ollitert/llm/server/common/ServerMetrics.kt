@@ -63,6 +63,10 @@ object ServerMetrics {
   private val _activeModelName = sessionFlow<String?>(null)
   val activeModelName: StateFlow<String?> = _activeModelName.asStateFlow()
 
+  // Not a session flow, because this model stays loaded while the server changes its main model.
+  private val _secondModel = MutableStateFlow<SecondModelState>(SecondModelState.None)
+  val secondModel: StateFlow<SecondModelState> = _secondModel.asStateFlow()
+
   // App-level state — not reset on server stop, only on resetForTesting()
   private val _port = MutableStateFlow(SERVER_DEFAULT_PORT)
   val port: StateFlow<Int> = _port.asStateFlow()
@@ -329,6 +333,7 @@ object ServerMetrics {
   }
 
   @Synchronized fun onServerStarting(port: Int, modelName: String?) {
+    clearSecondModelError(modelName)
     applyLifecycleState(stateMachine.process(ServerLifecycleEvent.StartRequested(port, modelName)))
   }
 
@@ -359,16 +364,28 @@ object ServerMetrics {
   /** A [message] with the text of an exception needs its own [loggableMessage]. */
   @Synchronized fun onServerError(message: String? = null, loggableMessage: String? = message) {
     loggableLastError = loggableMessage
+    // Without a main model, it would wait forever.
+    if (_secondModel.value is SecondModelState.Waiting) _secondModel.value = SecondModelState.None
     applyLifecycleState(stateMachine.process(ServerLifecycleEvent.ErrorOccurred(message)))
   }
 
   @Synchronized fun clearErrorIfModel(modelName: String) {
+    clearSecondModelError(modelName)
     val next = stateMachine.process(ServerLifecycleEvent.ClearErrorIfModel(modelName))
     if (next is ServerLifecycleState.Stopped) {
       _status.value = ServerStatus.STOPPED
       _lastError.value = null
       _activeModelName.value = null
     }
+  }
+
+  @Synchronized fun setSecondModel(state: SecondModelState) {
+    _secondModel.value = state
+  }
+
+  private fun clearSecondModelError(modelName: String?) {
+    val second = _secondModel.value
+    if (second is SecondModelState.Failed && second.modelName == modelName) _secondModel.value = SecondModelState.None
   }
 
   fun incrementRequestCount() {
@@ -568,6 +585,7 @@ object ServerMetrics {
   @Synchronized fun resetForTesting() {
     onServerStopped()
     stateMachine.reset()
+    _secondModel.value = SecondModelState.None
     _availableUpdateVersion.value = null
     _availableUpdateUrl.value = null
     _port.value = SERVER_DEFAULT_PORT

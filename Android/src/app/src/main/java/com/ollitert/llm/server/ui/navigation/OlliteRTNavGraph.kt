@@ -18,6 +18,9 @@
 package com.ollitert.llm.server.ui.navigation
 
 import android.widget.Toast
+import com.ollitert.llm.server.ui.modelmanager.components.ModelRunActions
+import com.ollitert.llm.server.ui.modelmanager.RunningModels
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.R
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
@@ -218,6 +221,8 @@ fun OlliteRTNavHost(
       val serverStatus by serverViewModel.status.collectAsStateWithLifecycle()
       val activeModelName by serverViewModel.activeModelName.collectAsStateWithLifecycle()
       val lastError by serverViewModel.lastError.collectAsStateWithLifecycle()
+      val secondModel by serverViewModel.secondModel.collectAsStateWithLifecycle()
+      val modelsUiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
       ModelManagerScreen(
         viewModel = modelManagerViewModel,
         navigateUp = { navController.navigateUp() },
@@ -237,10 +242,26 @@ fun OlliteRTNavHost(
         onBenchmarkClicked = { model ->
           navController.navigate(OlliteRTRoute.Benchmark(model.name)) { launchSingleTop = true }
         },
-        serverStatus = serverStatus,
-        activeModelName = activeModelName,
-        lastError = lastError,
-        onStopServer = { serverViewModel.stopServer() },
+        running = RunningModels(
+          status = serverStatus,
+          mainName = activeModelName,
+          isMainEmbedding = modelsUiState.models.any { it.name == activeModelName && it.isEmbedding },
+          lastError = lastError,
+          second = secondModel,
+        ),
+        runActions = ModelRunActions(
+          stopServer = { serverViewModel.stopServer() },
+          add = { model ->
+            withNpuReady(model.usesNpu) {
+              // A dialog can stay open while the server stops.
+              if (!model.isEmbedding) serverViewModel.addChatModel(model.name)
+              else if (!serverViewModel.loadSecondModel(model.name)) {
+                Toast.makeText(context, R.string.toast_second_model_needs_server, Toast.LENGTH_LONG).show()
+              }
+            }
+          },
+          stopSecond = { serverViewModel.unloadSecondModel() },
+        ),
         onSwitchModel = { model ->
           withNpuReady(model.usesNpu) {
             // Track model switches the same way as fresh starts for the engagement prompt

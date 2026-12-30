@@ -43,21 +43,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.ui.modelmanager.RunningModels
 import com.ollitert.llm.server.R
-import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.allowlist.isDiscoveredSource
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.ui.common.KeepInList
 import com.ollitert.llm.server.ui.common.MarkdownText
 import com.ollitert.llm.server.ui.common.TooltipIconButton
-import com.ollitert.llm.server.ui.common.formatModelError
-import com.ollitert.llm.server.ui.common.npuDownloadStatus
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.theme.OlliteRTDeleteRed
 import com.ollitert.llm.server.ui.theme.customColors
@@ -78,10 +75,8 @@ fun ModelItem(
   modifier: Modifier = Modifier,
   showDeleteButton: Boolean = true,
   showBenchmarkButton: Boolean = false,
-  serverStatus: ServerStatus = ServerStatus.STOPPED,
-  activeModelName: String? = null,
-  lastError: String? = null,
-  onStopServer: () -> Unit = {},
+  running: RunningModels = RunningModels(),
+  runActions: ModelRunActions? = null,
   onNavigateToProviderTokens: () -> Unit = {},
   searchQuery: String = "",
   showRecommendations: Boolean = true,
@@ -91,21 +86,19 @@ fun ModelItem(
     derivedStateOf { modelManagerUiState.modelDownloadStatus[model.name] }
   }
 
-  val isServerRunning = serverStatus == ServerStatus.RUNNING
-  val isModelLoading = serverStatus == ServerStatus.LOADING && activeModelName == model.name
-  val isActiveModel = isServerRunning && activeModelName == model.name
+  val isInUse = running.isInUse(model)
   // A model that is already on the device does not need its download link. This includes an older
   // version during its update, and a model in use, which must keep its Stop button.
   val isDownloadRefused = model.downloadRefused && downloadStatus?.status != ModelDownloadStatusType.SUCCEEDED &&
-    !model.updatable && !isActiveModel && !isModelLoading
+    !model.updatable && !isInUse
   val isUnavailable = model.incompatibilityReason != null || isDownloadRefused
 
   val isDiscovered = isDiscoveredSource(model.sourceRepositoryId)
   val showRemove = !isUnavailable && isDiscovered &&
-    downloadStatus?.status == ModelDownloadStatusType.NOT_DOWNLOADED && !isActiveModel && !isModelLoading
+    downloadStatus?.status == ModelDownloadStatusType.NOT_DOWNLOADED && !isInUse
   val showDelete = !isUnavailable && model.localFileRelativeDirPathOverride.isEmpty() &&
     downloadStatus?.status == ModelDownloadStatusType.SUCCEEDED && showDeleteButton
-  val showSettings = !isUnavailable && (isActiveModel || isModelLoading ||
+  val showSettings = !isUnavailable && (isInUse ||
     downloadStatus?.status == ModelDownloadStatusType.SUCCEEDED || model.imported)
   val actionCount = 1 + listOf(showRemove, showDelete, showSettings).count { it }
   val actionInset = (actionCount * 40 + (actionCount - 1) * 8 + 12).dp
@@ -118,8 +111,8 @@ fun ModelItem(
       .clip(RoundedCornerShape(size = 12.dp))
       .background(color = MaterialTheme.customColors.modelCardBgColor)
 
-  // Imported models are clickable to select them
-  if (model.imported && !showBenchmarkButton && !isUnavailable) {
+  // Imported models are clickable to select them. A tap on an embedding model could mean "switch" or "add".
+  if (model.imported && !showBenchmarkButton && !isUnavailable && !model.isEmbedding) {
     boxModifier = boxModifier.clickable { onModelClicked(model) }
   }
 
@@ -137,9 +130,10 @@ fun ModelItem(
         modifier = dimmed.fillMaxWidth(),
       )
 
-      if (!model.imported && model.info.isNotEmpty()) {
+      val description = modelCardDescription(model)
+      if (description.isNotEmpty()) {
         MarkdownText(
-          model.info,
+          description,
           smallFontSize = true,
           textColor = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = dimmed.padding(top = 4.dp),
@@ -168,12 +162,16 @@ fun ModelItem(
         onBenchmarkClicked = { onBenchmarkClicked(model) },
         onNavigateToProviderTokens = onNavigateToProviderTokens,
         showBenchmarkButton = showBenchmarkButton,
-        serverStatus = serverStatus,
-        activeModelName = activeModelName,
-        onStopServer = onStopServer,
+        running = running,
+        runActions = runActions,
       )
 
-      ModelRunStatusText(model, serverStatus, activeModelName, lastError)
+      ModelRunStatusText(
+        model = model,
+        running = running,
+        isDownloaded = !isUnavailable && downloadStatus?.status == ModelDownloadStatusType.SUCCEEDED,
+        shownName = modelManagerUiState.models::shownName,
+      )
     }
 
     // Action icons overlaid at top-right of card (hidden for models that cannot be used)
@@ -199,7 +197,7 @@ fun ModelItem(
           modelManagerViewModel = modelManagerViewModel,
           downloadStatus = downloadStatus,
           showDeleteButton = showDeleteButton,
-          isModelInUse = isActiveModel || isModelLoading,
+          isModelInUse = isInUse,
         )
       }
       FavoriteButton(listOf(model), modelManagerViewModel)
@@ -236,29 +234,4 @@ internal fun FavoriteButton(models: List<Model>, modelManagerViewModel: ModelMan
     tint = (if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
       .copy(alpha = if (canToggle) 1f else 0.38f),
   )
-}
-
-/** Error or loading hint for the model that the server is running. */
-@Composable
-internal fun ModelRunStatusText(model: Model, serverStatus: ServerStatus, activeModelName: String?, lastError: String?) {
-  if (activeModelName != model.name) return
-  if (serverStatus == ServerStatus.ERROR) {
-    val errorText = formatModelError(LocalContext.current, lastError)
-    Text(
-      text = errorText,
-      style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.error,
-      textAlign = TextAlign.Center,
-      maxLines = 2,
-      modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-    )
-  } else if (serverStatus == ServerStatus.LOADING) {
-    Text(
-      text = npuDownloadStatus() ?: stringResource(R.string.model_loading_hint),
-      style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      textAlign = TextAlign.Center,
-      modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-    )
-  }
 }

@@ -26,6 +26,7 @@ import android.os.Process
 import android.os.SystemClock
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.common.activeName
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.runtime.GpuAvailability
 import java.io.IOException
@@ -94,6 +95,7 @@ private fun serverFacts(): Map<String, String> = with(ServerMetrics) {
   mapOf(
     "status" to status.value.name,
     "model" to activeModelName.value.toString(),
+    "second_model" to secondModel.value.activeName.toString(),
     "backend" to activeAccelerator.value.toString(),
     "running_seconds" to if (startedAtElapsedMs.value > 0) secondsSince(startedAtElapsedMs.value) else "0",
     "model_load_ms" to modelLoadTimeMs.value.toString(),

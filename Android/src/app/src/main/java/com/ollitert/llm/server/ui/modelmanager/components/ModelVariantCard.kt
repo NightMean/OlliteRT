@@ -64,9 +64,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ollitert.llm.server.data.model.canBenchmark
+import com.ollitert.llm.server.ui.modelmanager.RunningModels
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.SOC
-import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.common.humanReadableSize
 import com.ollitert.llm.server.common.isPixelDevice
 import com.ollitert.llm.server.data.allowlist.chipDisplayName
@@ -74,7 +75,6 @@ import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
-import com.ollitert.llm.server.data.model.RuntimeType
 import com.ollitert.llm.server.data.model.UnsupportedModelVariant
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.NumberSliderConfig
@@ -100,19 +100,16 @@ internal fun ModelVariantCard(
   onModelClicked: (Model) -> Unit,
   onBenchmarkClicked: (Model) -> Unit,
   onOpenSettings: (Model) -> Unit,
-  serverStatus: ServerStatus,
-  activeModelName: String?,
-  lastError: String?,
-  onStopServer: () -> Unit,
+  running: RunningModels,
+  runActions: ModelRunActions,
   onNavigateToProviderTokens: () -> Unit,
   searchQuery: String,
   showRecommendations: Boolean,
 ) {
   val uiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
-  val isServerActive = serverStatus == ServerStatus.RUNNING || serverStatus == ServerStatus.LOADING
   val (offered, started) = group.variants.partition {
     // A model in use keeps its row, and with it the Stop button, even if its file is gone.
-    isOfferedForDownload(uiState.modelDownloadStatus[it.name]) && !(isServerActive && it.name == activeModelName)
+    isOfferedForDownload(uiState.modelDownloadStatus[it.name]) && !running.isInUse(it)
   }
   // Saved, because the sheet must be there to receive the result of a licence page or permission
   // request when Android has recreated the activity in the meantime.
@@ -135,9 +132,10 @@ internal fun ModelVariantCard(
         showStatus = false,
         capabilities = group.capabilities,
       )
-      if (group.primary.info.isNotEmpty()) {
+      val description = modelCardDescription(group.primary)
+      if (description.isNotEmpty()) {
         MarkdownText(
-          group.primary.info,
+          description,
           smallFontSize = true,
           textColor = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(top = 4.dp),
@@ -154,10 +152,9 @@ internal fun ModelVariantCard(
             onModelClicked = onModelClicked,
             onBenchmarkClicked = onBenchmarkClicked,
             onOpenSettings = onOpenSettings,
-            serverStatus = serverStatus,
-            activeModelName = activeModelName,
-            lastError = lastError,
-            onStopServer = onStopServer,
+            running = running,
+            runActions = runActions,
+            shownName = uiState.models::shownName,
             onNavigateToProviderTokens = onNavigateToProviderTokens,
           )
         }
@@ -215,13 +212,12 @@ private fun StartedVariant(
   onModelClicked: (Model) -> Unit,
   onBenchmarkClicked: (Model) -> Unit,
   onOpenSettings: (Model) -> Unit,
-  serverStatus: ServerStatus,
-  activeModelName: String?,
-  lastError: String?,
-  onStopServer: () -> Unit,
+  running: RunningModels,
+  runActions: ModelRunActions,
+  shownName: (String) -> String,
   onNavigateToProviderTokens: () -> Unit,
 ) {
-  val isInUse = activeModelName == model.name && (serverStatus == ServerStatus.RUNNING || serverStatus == ServerStatus.LOADING)
+  val isInUse = running.isInUse(model)
   // Download progress and errors are too long to share a line with the buttons.
   val isDownloaded = downloadStatus?.status == ModelDownloadStatusType.SUCCEEDED
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -262,12 +258,11 @@ private fun StartedVariant(
       onTryItClicked = { onModelClicked(model) },
       onBenchmarkClicked = { onBenchmarkClicked(model) },
       onNavigateToProviderTokens = onNavigateToProviderTokens,
-      showBenchmarkButton = model.runtimeType == RuntimeType.LITERT_LM,
-      serverStatus = serverStatus,
-      activeModelName = activeModelName,
-      onStopServer = onStopServer,
+      showBenchmarkButton = model.canBenchmark,
+      running = running,
+      runActions = runActions,
     )
-    ModelRunStatusText(model, serverStatus, activeModelName, lastError)
+    ModelRunStatusText(model, running, isDownloaded, shownName)
   }
 }
 

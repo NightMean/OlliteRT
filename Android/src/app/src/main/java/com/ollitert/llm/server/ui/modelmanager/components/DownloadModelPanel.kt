@@ -41,13 +41,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ollitert.llm.server.R
-import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.data.model.RuntimeType
 import com.ollitert.llm.server.ui.common.LoadingBlockingOverlay
+import com.ollitert.llm.server.ui.modelmanager.ModelCardState
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
+import com.ollitert.llm.server.ui.modelmanager.RunningModels
+import com.ollitert.llm.server.ui.modelmanager.modelCardState
 
 @Composable
 fun DownloadModelPanel(
@@ -59,19 +61,20 @@ fun DownloadModelPanel(
   modifier: Modifier = Modifier,
   onNavigateToProviderTokens: () -> Unit = {},
   showBenchmarkButton: Boolean = false,
-  serverStatus: ServerStatus = ServerStatus.STOPPED,
-  activeModelName: String? = null,
-  onStopServer: () -> Unit = {},
+  running: RunningModels = RunningModels(),
+  runActions: ModelRunActions? = null,
 ) {
   val downloadSucceeded = downloadStatus?.status == ModelDownloadStatusType.SUCCEEDED
+  // They need the full width. Benchmark and Update do not work while the server runs.
+  val hasTwoRunButtons = modelCardState(model, running) is ModelCardState.SwitchOrAdd
   Row(
     modifier = modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.End,
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    if (showBenchmarkButton && downloadSucceeded) {
+    if (showBenchmarkButton && downloadSucceeded && !hasTwoRunButtons) {
       // Benchmark button.
-      val isServerActive = serverStatus == ServerStatus.RUNNING || serverStatus == ServerStatus.LOADING
+      val isServerActive = running.isServerActive
       Box(modifier = Modifier.weight(1f)) {
         Button(
           modifier = Modifier.height(42.dp).fillMaxWidth(),
@@ -111,8 +114,8 @@ fun DownloadModelPanel(
     }
 
     // Update button — shown when a newer version is available and its download link is allowed.
-    if (model.updatable && downloadSucceeded && !model.downloadRefused) {
-      val isServerActive = serverStatus == ServerStatus.RUNNING || serverStatus == ServerStatus.LOADING
+    if (model.updatable && downloadSucceeded && !model.downloadRefused && !hasTwoRunButtons) {
+      val isServerActive = running.isServerActive
       Box {
         Button(
           modifier = Modifier.height(42.dp),
@@ -166,9 +169,8 @@ fun DownloadModelPanel(
       compact = false,
       modifier = Modifier,
       modifierWhenExpanded = Modifier.weight(1f),
-      serverStatus = serverStatus,
-      activeModelName = activeModelName,
-      onStopServer = onStopServer,
+      running = running,
+      runActions = runActions,
     )
   }
 }
