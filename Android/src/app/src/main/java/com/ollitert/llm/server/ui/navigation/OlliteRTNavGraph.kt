@@ -109,6 +109,8 @@ private fun AnimatedContentTransitionScope<*>.slideInLeft(): EnterTransition =
 private fun AnimatedContentTransitionScope<*>.slideOutRight(): ExitTransition =
   slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Right, exitTween())
 
+private fun List<Model>.isEmbedding(name: String?) = any { it.name == name && it.isEmbedding }
+
 private fun activeDownloadsByRepoId(
   models: List<Model>,
   statuses: Map<String, ModelDownloadStatus>,
@@ -245,7 +247,7 @@ fun OlliteRTNavHost(
         running = RunningModels(
           status = serverStatus,
           mainName = activeModelName,
-          isMainEmbedding = modelsUiState.models.any { it.name == activeModelName && it.isEmbedding },
+          isMainEmbedding = modelsUiState.models.isEmbedding(activeModelName),
           lastError = lastError,
           second = secondModel,
         ),
@@ -292,11 +294,20 @@ fun OlliteRTNavHost(
 
     // Status tab
     composable<OlliteRTRoute.Status> {
+      val activeModelName by serverViewModel.activeModelName.collectAsStateWithLifecycle()
+      val modelsUiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
       StatusScreen(
         serverViewModel = serverViewModel,
+        isMainEmbedding = modelsUiState.models.isEmbedding(activeModelName),
         onReloadModel = {
           // Reload the model atomically within the service (clean up old model, then re-init)
           serverViewModel.reloadServer()
+        },
+        onReloadSecondModel = { name ->
+          // The server can stop while the confirmation is open.
+          if (!serverViewModel.loadSecondModel(name)) {
+            Toast.makeText(context, R.string.toast_second_model_needs_server, Toast.LENGTH_LONG).show()
+          }
         },
       )
     }

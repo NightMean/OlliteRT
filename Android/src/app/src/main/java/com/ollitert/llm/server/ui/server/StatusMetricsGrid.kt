@@ -45,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.EmbeddingMetrics
 import com.ollitert.llm.server.ui.common.PlainTooltipIconButton
 import java.util.Locale
 
@@ -71,6 +72,9 @@ internal fun StatusMetricsGrid(
   lastLatencyMs: Long,
   avgLatencyMs: Long,
   peakLatencyMs: Long,
+  embedding: EmbeddingMetrics,
+  isMainEmbedding: Boolean,
+  showEmbeddings: Boolean,
   modifier: Modifier = Modifier,
 ) {
   var showMetricsInfoDialog by remember { mutableStateOf(false) }
@@ -112,6 +116,12 @@ internal fun StatusMetricsGrid(
       )
     }
 
+    val noDataText = stringResource(R.string.status_value_no_data)
+    val successRate = if (requestCount > 0) {
+      val percent = String.format(Locale.US, "%.0f%%", ((requestCount - errorCount).toDouble() / requestCount) * 100)
+      stringResource(R.string.status_value_success_rate, percent, errorCount)
+    } else noDataText
+
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -126,6 +136,16 @@ internal fun StatusMetricsGrid(
         value = requestCount.toString(),
         modifier = Modifier.weight(1f),
       )
+    }
+
+    // The other values are only for generated text.
+    if (isMainEmbedding) {
+      MetricRow(
+        R.string.status_metric_tokens_in to tokensIn.toString(),
+        R.string.status_metric_success_rate to successRate,
+      )
+      EmbeddingDurations(embedding)
+      return@Column
     }
 
     Row(
@@ -181,15 +201,25 @@ internal fun StatusMetricsGrid(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      val noDataText = stringResource(R.string.status_value_no_data)
-      val successRate = remember(requestCount, errorCount, noDataText) {
-        if (requestCount > 0) String.format(Locale.US, "%.0f%%", ((requestCount - errorCount).toDouble() / requestCount) * 100) else noDataText
-      }
       MetricCard(
         label = stringResource(R.string.status_metric_success_rate),
-        value = if (requestCount > 0) stringResource(R.string.status_value_success_rate, successRate, errorCount) else stringResource(R.string.status_value_no_data),
+        value = successRate,
         modifier = Modifier.weight(1f),
       )
+    }
+
+    if (showEmbeddings) {
+      Text(
+        text = stringResource(R.string.status_section_embeddings),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
+      )
+      MetricRow(
+        R.string.status_metric_requests to embedding.requests.toString(),
+        R.string.status_metric_tokens_in to embedding.tokensIn.toString(),
+      )
+      EmbeddingDurations(embedding)
     }
 
     // Request modality breakdown
@@ -282,6 +312,25 @@ internal fun StatusMetricsGrid(
       }
     }
   }
+}
+
+@Composable
+private fun EmbeddingDurations(embedding: EmbeddingMetrics) {
+  // A short text can take less than one millisecond.
+  @Composable
+  fun duration(ms: Long) = stringResource(if (embedding.requests > 0) R.string.status_value_ms else R.string.status_value_no_data, ms)
+  MetricRow(
+    R.string.status_metric_last_request to duration(embedding.lastMs),
+    R.string.status_metric_avg_request to duration(embedding.avgMs),
+  )
+}
+
+@Composable
+private fun MetricRow(vararg metrics: Pair<Int, String>) = Row(
+  modifier = Modifier.fillMaxWidth(),
+  horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+  for ((label, value) in metrics) MetricCard(label = stringResource(label), value = value, modifier = Modifier.weight(1f))
 }
 
 @Composable

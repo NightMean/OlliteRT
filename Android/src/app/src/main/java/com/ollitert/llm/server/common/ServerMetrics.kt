@@ -23,6 +23,7 @@ import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -119,6 +120,14 @@ object ServerMetrics {
   private val _audioRequests = sessionAtomic()
   private val _audioRequestsFlow = sessionFlow(0L)
   val audioRequests: StateFlow<Long> = _audioRequestsFlow.asStateFlow()
+
+  private val _embeddingMetrics = sessionFlow(EmbeddingMetrics())
+  val embeddingMetrics: StateFlow<EmbeddingMetrics> = _embeddingMetrics.asStateFlow()
+
+  /** Call this in addition to the common counters, such as [incrementRequestCount] and [addTokensIn]. */
+  fun recordEmbeddingRequest(tokensIn: Long, durationMs: Long) = _embeddingMetrics.update {
+    EmbeddingMetrics(it.requests + 1, it.tokensIn + tokensIn, durationMs, it.totalMs + durationMs)
+  }
 
   // Anthropic /v1/messages requests — counted in addition to the modality counter so
   // operators can see how many of their text requests come through the Anthropic API

@@ -23,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,12 +33,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,13 +49,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ErrorSuggestions
+import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.common.activeName
 import com.ollitert.llm.server.common.humanReadableSize
 import com.ollitert.llm.server.ui.common.TooltipIconButton
 import com.ollitert.llm.server.ui.common.formatModelError
@@ -75,6 +82,10 @@ internal fun ActiveModelCard(
   loadingElapsedSeconds: Long,
   lastError: String?,
   onReloadClick: () -> Unit,
+  isEmbedding: Boolean,
+  second: SecondModelState,
+  secondLoadingElapsedSeconds: Long,
+  onReloadSecondClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val isStopped = status == ServerStatus.STOPPED
@@ -82,161 +93,243 @@ internal fun ActiveModelCard(
   val hasNoActiveModel = isStopped || (status == ServerStatus.ERROR && modelName == null)
   val context = LocalContext.current
 
-  Box(
+  // One chat model needs no label.
+  val role = when {
+    hasNoActiveModel -> null
+    isEmbedding -> stringResource(R.string.capability_embedding)
+    second != SecondModelState.None -> stringResource(R.string.model_type_chat)
+    else -> null
+  }
+
+  Column(
     modifier = modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(24.dp))
       .background(MaterialTheme.colorScheme.surfaceContainerLow)
       .padding(20.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
+    ModelRow(
+      icon = if (isEmbedding) Icons.Outlined.FindInPage else Icons.Outlined.ViewInAr,
+      name = if (hasNoActiveModel) stringResource(R.string.status_no_model_loaded) else (modelName ?: stringResource(R.string.status_model_loading)),
+      isActive = !isStopped,
+      isLoading = isLoading,
+      reloadTooltip = stringResource(R.string.status_reload_model_tooltip),
+      onReloadClick = onReloadClick.takeUnless { hasNoActiveModel },
+      chips = {
+        if (!hasNoActiveModel && !isLoading) {
+          StatusCapabilityChips(
+            accelerator = activeAccelerator,
+            thinkingEnabled = thinkingEnabled,
+            mtpEnabled = speculativeDecodingEnabled,
+          )
+        }
+      },
     ) {
-      // Model icon box
-      Box(
-        modifier = Modifier
-          .size(48.dp)
-          .clip(RoundedCornerShape(14.dp))
-          .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = Icons.Outlined.ViewInAr,
-          contentDescription = null,
-          tint = if (isStopped) MaterialTheme.colorScheme.onSurfaceVariant else OlliteRTPrimary,
-          modifier = Modifier.size(26.dp),
+      if (status == ServerStatus.ERROR) {
+        val errorText = if (hasNoActiveModel) {
+          when {
+            lastError.isNullOrBlank() -> stringResource(R.string.error_unknown)
+            lastError.length > 80 -> stringResource(R.string.error_server_check_logs)
+            else -> lastError
+          }
+        } else formatModelError(context, lastError)
+        ErrorLines(role, errorText, lastError)
+      } else if (isLoading) {
+        LoadingLine(role, modelSizeBytes, loadingElapsedSeconds)
+      } else if (!isStopped && isIdleUnloaded) {
+        IdleLine(role)
+      } else if (!isStopped && modelLoadTimeMs > 0) {
+        LoadedLine(role, modelSizeBytes, modelLoadTimeMs)
+      } else if (isStopped) {
+        Text(
+          text = stringResource(R.string.status_start_model_hint),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
         )
       }
-      Spacer(modifier = Modifier.width(14.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Text(
-            text = if (hasNoActiveModel) stringResource(R.string.status_no_model_loaded) else (modelName ?: stringResource(R.string.status_model_loading)),
-            style = MaterialTheme.typography.titleMedium,
-            color = if (isStopped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f, fill = false),
-          )
-          if (!hasNoActiveModel && !isLoading) {
-            StatusCapabilityChips(
-              accelerator = activeAccelerator,
-              thinkingEnabled = thinkingEnabled,
-              mtpEnabled = speculativeDecodingEnabled,
-            )
-          }
-        }
-        Spacer(modifier = Modifier.height(2.dp))
-        if (status == ServerStatus.ERROR) {
-          val errorText = if (hasNoActiveModel) {
-            when {
-              lastError.isNullOrBlank() -> stringResource(R.string.error_unknown)
-              lastError.length > 80 -> stringResource(R.string.error_server_check_logs)
-              else -> lastError
-            }
-          } else formatModelError(context, lastError)
-          Text(
-            text = errorText,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.error,
-            maxLines = 2,
-          )
-          if (!lastError.isNullOrBlank()) {
-            val suggestion = remember(lastError) {
-              val kind = ErrorSuggestions.classifyFromString(lastError)
-              ErrorSuggestions.suggest(kind, context)
-            }
-            if (suggestion != null) {
-              Text(
-                text = suggestion,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
-              )
-            }
-          }
-        } else if (isLoading) {
-          Text(
-            text = npuDownloadStatus() ?: if (modelSizeBytes > 0) {
-              stringResource(R.string.status_loading_elapsed_with_size, modelSizeBytes.humanReadableSize(), loadingElapsedSeconds)
-            } else {
-              stringResource(R.string.status_loading_elapsed, loadingElapsedSeconds)
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = OlliteRTPrimary.copy(alpha = 0.7f),
-          )
-        } else if (!isStopped && isIdleUnloaded) {
-          Text(
-            text = stringResource(R.string.status_idle_unloaded),
-            style = MaterialTheme.typography.labelSmall,
-            color = OlliteRTWarningYellow.copy(alpha = 0.8f),
-          )
-        } else if (!isStopped && modelLoadTimeMs > 0) {
-          Text(
-            text = if (modelSizeBytes > 0) {
-              stringResource(R.string.status_loaded_in_with_size, modelSizeBytes.humanReadableSize(), formatLoadTime(modelLoadTimeMs))
-            } else {
-              stringResource(R.string.status_loaded_in, formatLoadTime(modelLoadTimeMs))
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-          )
-        } else if (isStopped) {
-          Text(
-            text = stringResource(R.string.status_start_model_hint),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-          )
-        }
-        if (thermal != null && status == ServerStatus.RUNNING) {
-          val battery = thermal.batteryTenthsC
-          Text(
-            text = when (thermal.pause) {
-              ThermalPause.ANDROID -> stringResource(R.string.thermal_android_paused)
-              ThermalPause.BATTERY -> if (battery == null) stringResource(R.string.thermal_missing)
-                else stringResource(R.string.thermal_battery_paused, battery / 10.0, thermal.resumeBelowC)
-              ThermalPause.UNAVAILABLE -> stringResource(R.string.thermal_missing)
-              null -> if (battery == null) stringResource(R.string.thermal_android_only)
-                else stringResource(R.string.thermal_battery, battery / 10.0)
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = if (thermal.pause == null) MaterialTheme.colorScheme.onSurfaceVariant else OlliteRTWarningYellow,
-          )
-        }
+      if (thermal != null && status == ServerStatus.RUNNING) {
+        val battery = thermal.batteryTenthsC
+        Text(
+          text = when (thermal.pause) {
+            ThermalPause.ANDROID -> stringResource(R.string.thermal_android_paused)
+            ThermalPause.BATTERY -> if (battery == null) stringResource(R.string.thermal_missing)
+              else stringResource(R.string.thermal_battery_paused, battery / 10.0, thermal.resumeBelowC)
+            ThermalPause.UNAVAILABLE -> stringResource(R.string.thermal_missing)
+            null -> if (battery == null) stringResource(R.string.thermal_android_only)
+              else stringResource(R.string.thermal_battery, battery / 10.0)
+          },
+          style = MaterialTheme.typography.labelSmall,
+          color = if (thermal.pause == null) MaterialTheme.colorScheme.onSurfaceVariant else OlliteRTWarningYellow,
+        )
       }
-      if (!hasNoActiveModel) {
-        if (isLoading) {
-          Box(
-            modifier = Modifier
-              .size(40.dp)
-              .clip(RoundedCornerShape(10.dp))
-              .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            contentAlignment = Alignment.Center,
-          ) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(22.dp),
-              color = OlliteRTPrimary,
-              strokeWidth = 2.dp,
-            )
-          }
-        } else {
-          TooltipIconButton(
-            icon = Icons.Outlined.Refresh,
-            tooltip = stringResource(R.string.status_reload_model_tooltip),
-            onClick = onReloadClick,
-            tint = OlliteRTPrimary,
+    }
+    if (second != SecondModelState.None) {
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+      SecondModelRow(
+        second = second,
+        loadingElapsedSeconds = secondLoadingElapsedSeconds,
+        // The server loads it only next to a main model.
+        onReloadClick = onReloadSecondClick.takeUnless { isStopped || status == ServerStatus.ERROR },
+      )
+    }
+  }
+}
+
+@Composable
+private fun SecondModelRow(second: SecondModelState, loadingElapsedSeconds: Long, onReloadClick: (() -> Unit)?) {
+  val role = stringResource(R.string.capability_embedding)
+  ModelRow(
+    icon = Icons.Outlined.FindInPage,
+    name = (second as? SecondModelState.Failed)?.modelName ?: second.activeName ?: return,
+    isActive = true,
+    isLoading = second is SecondModelState.Loading || second is SecondModelState.Waiting,
+    reloadTooltip = stringResource(R.string.status_reload_embedding_tooltip),
+    onReloadClick = onReloadClick,
+    chips = {
+      if (second is SecondModelState.Running) {
+        StatusCapabilityChips(accelerator = second.accelerator, thinkingEnabled = false, mtpEnabled = false)
+      }
+    },
+  ) {
+    when (second) {
+      is SecondModelState.Waiting ->
+        StatusLine(role, stringResource(R.string.status_loads_after_chat_model), OlliteRTPrimary.copy(alpha = 0.7f))
+      is SecondModelState.Loading -> LoadingLine(role, second.sizeBytes, loadingElapsedSeconds)
+      is SecondModelState.Running ->
+        if (second.isIdleUnloaded) IdleLine(role)
+        else if (second.loadTimeMs > 0) LoadedLine(role, second.sizeBytes, second.loadTimeMs)
+      is SecondModelState.Failed -> ErrorLines(
+        role = role,
+        text = if (second.message.length > 80) stringResource(R.string.error_model_load_failed_short) else second.message,
+        error = second.message,
+      )
+      SecondModelState.None -> Unit
+    }
+  }
+}
+
+/** @param onReloadClick Null if the model cannot load again now. */
+@Composable
+private fun ModelRow(
+  icon: ImageVector,
+  name: String,
+  isActive: Boolean,
+  isLoading: Boolean,
+  reloadTooltip: String,
+  onReloadClick: (() -> Unit)?,
+  chips: @Composable () -> Unit,
+  statusLines: @Composable ColumnScope.() -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+      modifier = Modifier
+        .size(48.dp)
+        .clip(RoundedCornerShape(14.dp))
+        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = if (isActive) OlliteRTPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(26.dp),
+      )
+    }
+    Spacer(modifier = Modifier.width(14.dp))
+    Column(modifier = Modifier.weight(1f)) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(
+          text = name,
+          style = MaterialTheme.typography.titleMedium,
+          color = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.weight(1f, fill = false),
+        )
+        chips()
+      }
+      Spacer(modifier = Modifier.height(2.dp))
+      statusLines()
+    }
+    if (onReloadClick != null) {
+      if (isLoading) {
+        Box(
+          modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+          contentAlignment = Alignment.Center,
+        ) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(22.dp),
+            color = OlliteRTPrimary,
+            strokeWidth = 2.dp,
           )
         }
+      } else {
+        TooltipIconButton(
+          icon = Icons.Outlined.Refresh,
+          tooltip = reloadTooltip,
+          onClick = onReloadClick,
+          tint = OlliteRTPrimary,
+        )
       }
     }
   }
 }
 
 @Composable
+private fun StatusLine(role: String?, text: String, color: Color, maxLines: Int = Int.MAX_VALUE) = Text(
+  text = if (role == null) text else stringResource(R.string.status_model_role, role, text),
+  style = MaterialTheme.typography.labelSmall,
+  color = color,
+  maxLines = maxLines,
+)
+
+@Composable
+private fun LoadingLine(role: String?, sizeBytes: Long, elapsedSeconds: Long) = StatusLine(
+  role = role,
+  text = npuDownloadStatus() ?: if (sizeBytes > 0) {
+    stringResource(R.string.status_loading_elapsed_with_size, sizeBytes.humanReadableSize(), elapsedSeconds)
+  } else {
+    stringResource(R.string.status_loading_elapsed, elapsedSeconds)
+  },
+  color = OlliteRTPrimary.copy(alpha = 0.7f),
+)
+
+@Composable
+private fun LoadedLine(role: String?, sizeBytes: Long, loadTimeMs: Long) = StatusLine(
+  role = role,
+  text = if (sizeBytes > 0) {
+    stringResource(R.string.status_loaded_in_with_size, sizeBytes.humanReadableSize(), formatLoadTime(loadTimeMs))
+  } else {
+    stringResource(R.string.status_loaded_in, formatLoadTime(loadTimeMs))
+  },
+  color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+)
+
+@Composable
+private fun IdleLine(role: String?) =
+  StatusLine(role, stringResource(R.string.status_idle_unloaded), OlliteRTWarningYellow.copy(alpha = 0.8f))
+
+/** @param error The complete error, which decides the suggestion. */
+@Composable
+private fun ErrorLines(role: String?, text: String, error: String?) {
+  StatusLine(role, text, MaterialTheme.colorScheme.error, maxLines = 2)
+  if (error.isNullOrBlank()) return
+  val context = LocalContext.current
+  val suggestion = remember(error) { ErrorSuggestions.suggest(ErrorSuggestions.classifyFromString(error), context) }
+  if (suggestion != null) StatusLine(null, suggestion, MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+}
+
+@Composable
 internal fun ReloadModelConfirmDialog(
-  modelName: String?,
+  text: String,
   onConfirm: () -> Unit,
   onDismiss: () -> Unit,
 ) {
@@ -250,7 +343,7 @@ internal fun ReloadModelConfirmDialog(
     },
     text = {
       Text(
-        text = stringResource(R.string.status_dialog_reload_body, modelName ?: stringResource(R.string.status_model_loading)),
+        text = text,
         style = MaterialTheme.typography.bodyMedium,
       )
     },

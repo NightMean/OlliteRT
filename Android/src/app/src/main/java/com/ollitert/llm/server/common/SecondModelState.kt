@@ -23,12 +23,34 @@ sealed interface SecondModelState {
   /** Loads as soon as the main model runs. */
   data class Waiting(val modelName: String) : SecondModelState
 
-  data class Loading(val modelName: String) : SecondModelState
+  data class Loading(
+    val modelName: String,
+    val sizeBytes: Long = 0,
+    /** [android.os.SystemClock.elapsedRealtime] at the start, or 0 if unknown. */
+    val startedAtElapsedMs: Long = 0,
+  ) : SecondModelState
 
-  data class Running(val modelName: String) : SecondModelState
+  data class Running(
+    val modelName: String,
+    val sizeBytes: Long = 0,
+    val accelerator: String? = null,
+    val loadTimeMs: Long = 0,
+    /** Keep Alive freed its memory. The next request loads it again. */
+    val isIdleUnloaded: Boolean = false,
+  ) : SecondModelState
 
   /** The main model keeps running. */
   data class Failed(val modelName: String, val message: String) : SecondModelState
+}
+
+/** Embedding requests since the server started. The common counters include them too. */
+data class EmbeddingMetrics(
+  val requests: Long = 0,
+  val tokensIn: Long = 0,
+  val lastMs: Long = 0,
+  val totalMs: Long = 0,
+) {
+  val avgMs: Long get() = if (requests > 0) totalMs / requests else 0
 }
 
 /** The second model that runs or will run, or null. */

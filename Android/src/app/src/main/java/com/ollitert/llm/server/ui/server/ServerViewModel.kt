@@ -58,6 +58,7 @@ class ServerViewModel @Inject constructor(
   val isInferring = serverStateRepository.isInferring
   val activeModelName = serverStateRepository.activeModelName
   val secondModel = serverStateRepository.secondModel
+  val embeddingMetrics = serverStateRepository.embeddingMetrics
   val activeModelSize = serverStateRepository.activeModelSize
   val port = serverStateRepository.port
   val bindAddress = serverStateRepository.bindAddress

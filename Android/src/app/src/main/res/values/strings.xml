@@ -642,8 +642,11 @@
   <string name="status_idle_unloaded">Idle — model unloaded to free RAM</string>
   <string name="status_loaded_in">Loaded in %1$s</string>
   <string name="status_loaded_in_with_size">%1$s · Loaded in %2$s</string>
+  <string name="status_model_role" translatable="false">%1$s · %2$s</string>
+  <string name="status_loads_after_chat_model">Loads after the chat model</string>
   <string name="status_start_model_hint">Start a model from the Models tab</string>
   <string name="status_reload_model_tooltip">Reload model</string>
+  <string name="status_reload_embedding_tooltip">Reload embedding model</string>
 
   <!-- Status: Endpoint card -->
   <string name="status_active_api_endpoint">Active API Endpoint</string>
@@ -667,6 +670,7 @@
   <string name="status_metrics_info_tooltip">Token estimation info</string>
   <string name="status_metrics_info_title">Estimated Metrics</string>
   <string name="status_metrics_info_body">Token counts (Tokens In, Tokens Out) and metrics derived from them (Decode Speed, Prefill Speed, Throughput, Inter-Token Latency) are estimates based on character length ÷ 4.\n\nThe LiteRT SDK does not expose exact token counts, so this approximation is used instead. Actual values may vary depending on the tokenizer.</string>
+  <string name="status_section_embeddings">Embeddings</string>
   <string name="status_section_request_types">Request Types</string>
   <string name="status_section_advanced">Advanced</string>
 
@@ -680,6 +684,8 @@
   <string name="status_metric_last_ttfb">Last TTFB</string>
   <string name="status_metric_avg_ttfb">Avg TTFB</string>
   <string name="status_metric_success_rate">Success Rate</string>
+  <string name="status_metric_last_request">Last Request</string>
+  <string name="status_metric_avg_request">Avg Request</string>
 
   <!-- Status: Request type labels -->
   <string name="status_metric_text">Text</string>
@@ -703,6 +709,7 @@
   <!-- Status: Reload dialog -->
   <string name="status_dialog_reload_title">Reload Model</string>
   <string name="status_dialog_reload_body">This will restart the server and reload %1$s. Any in-flight requests will be interrupted.</string>
+  <string name="status_dialog_reload_embedding_body">This will reload %1$s and interrupt its requests. It does not affect the chat model.</string>
   <string name="status_dialog_reload_confirm">Reload</string>
 
   <!-- Logs screen labels -->

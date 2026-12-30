@@ -15,6 +15,7 @@
  */
 
 package com.ollitert.llm.server.data.repository
+import com.ollitert.llm.server.common.EmbeddingMetrics
 import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerLifecycleState
@@ -37,6 +38,7 @@ interface ServerStateRepository {
   val isInferring: StateFlow<Boolean>
   val activeModelName: StateFlow<String?>
   val secondModel: StateFlow<SecondModelState>
+  val embeddingMetrics: StateFlow<EmbeddingMetrics>
   val activeModelSize: StateFlow<Long>
   val port: StateFlow<Int>
   val bindAddress: StateFlow<String?>
@@ -96,6 +98,7 @@ class DefaultServerStateRepository @Inject constructor() : ServerStateRepository
   override val isInferring: StateFlow<Boolean> get() = ServerMetrics.isInferring
   override val activeModelName: StateFlow<String?> get() = ServerMetrics.activeModelName
   override val secondModel: StateFlow<SecondModelState> get() = ServerMetrics.secondModel
+  override val embeddingMetrics: StateFlow<EmbeddingMetrics> get() = ServerMetrics.embeddingMetrics
   override val activeModelSize: StateFlow<Long> get() = ServerMetrics.activeModelSize
   override val port: StateFlow<Int> get() = ServerMetrics.port
   override val bindAddress: StateFlow<String?> get() = ServerMetrics.bindAddress
