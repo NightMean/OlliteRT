@@ -16,6 +16,10 @@
 
 package com.ollitert.llm.server.ui.settings
 
+import com.ollitert.llm.server.data.prefs.THERMAL_ENABLED
+import com.ollitert.llm.server.data.prefs.THERMAL_LIMIT
+import com.ollitert.llm.server.data.prefs.THERMAL_LIMIT_RANGE
+
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.prefs.DEFAULT_STT_TRANSCRIPTION_PROMPT_TEXT
 
@@ -86,6 +90,30 @@ val REJECT_WHEN_BUSY = SettingDef.Toggle(
   prefsKey = "reject_when_busy",
   read = { it.isRejectWhenBusy() },
   write = { repo, v -> repo.setRejectWhenBusy(v) },
+)
+
+val THERMAL_PROTECTION = SettingDef.Toggle(
+  key = THERMAL_ENABLED.key,
+  labelRes = R.string.settings_thermal_protection,
+  descriptionRes = R.string.settings_thermal_protection_desc,
+  card = CardId.MODEL_BEHAVIOUR,
+  default = THERMAL_ENABLED.default,
+  prefsKey = THERMAL_ENABLED.key,
+  read = { it.isThermalProtectionEnabled() },
+  write = { repo, v -> repo.setThermalProtectionEnabled(v) },
+)
+
+val BATTERY_LIMIT = SettingDef.NumericPlain(
+  key = THERMAL_LIMIT.key,
+  labelRes = R.string.settings_battery_limit,
+  descriptionRes = R.string.settings_battery_limit_desc,
+  card = CardId.MODEL_BEHAVIOUR,
+  default = THERMAL_LIMIT.default,
+  prefsKey = THERMAL_LIMIT.key,
+  min = THERMAL_LIMIT_RANGE.first,
+  max = THERMAL_LIMIT_RANGE.last,
+  read = { it.getThermalLimit() },
+  write = { repo, v -> repo.setThermalLimit(v) },
 )
 
 val WARMUP_MESSAGE = SettingDef.Toggle(

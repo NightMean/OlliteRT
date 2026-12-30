@@ -105,6 +105,7 @@ internal fun handleBlockingInferenceError(
       )
     }
   }
+  if (kind == ErrorKind.THERMAL) return httpThermalPause()
   // The request itself is the problem here. With a 500, clients send the same request again.
   val isClientError = kind == ErrorKind.CONTEXT_OVERFLOW
   val response = httpJsonError(if (isClientError) 400 else 500, errorMsg, suggestion, kind)

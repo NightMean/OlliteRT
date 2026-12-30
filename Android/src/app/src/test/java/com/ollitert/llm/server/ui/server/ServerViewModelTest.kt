@@ -16,6 +16,8 @@
 
 package com.ollitert.llm.server.ui.server
 
+import com.ollitert.llm.server.service.thermal.ThermalGuard
+
 import android.content.Context
 import com.ollitert.llm.server.data.prefs.ACTION_IN_FLIGHT_DEBOUNCE_MS
 import com.ollitert.llm.server.data.repository.FakePreferencesRepository
@@ -61,7 +63,7 @@ class ServerViewModelTest {
     every { ServerService.stop(any()) } returns Unit
     every { ServerService.reload(any(), any(), any(), any()) } returns true
     fakePrefs = FakePreferencesRepository().apply { savePort(8000) }
-    vm = ServerViewModel(mockContext, preferencesRepository = fakePrefs)
+    vm = ServerViewModel(mockContext, ThermalGuard(), preferencesRepository = fakePrefs)
   }
 
   @After

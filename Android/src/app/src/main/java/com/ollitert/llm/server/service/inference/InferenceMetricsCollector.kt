@@ -17,6 +17,8 @@
 
 package com.ollitert.llm.server.service.inference
 
+import com.ollitert.llm.server.service.thermal.THERMAL_REFUSED_ERROR
+
 import android.content.Context
 import com.ollitert.llm.server.common.ErrorSuggestions
 import com.ollitert.llm.server.data.model.ErrorKind
@@ -59,6 +61,7 @@ object InferenceMetricsCollector {
   }
 
   internal fun classifyLlmError(error: String): ErrorKind {
+    if (error == THERMAL_REFUSED_ERROR) return ErrorKind.THERMAL
     val origin = ERROR_ORIGIN.find(error) ?: return ErrorKind.UNKNOWN_LITERT
     val (statusCode, status) = origin.destructured
     fun startsWith(text: Regex) = text.matchesAt(error, origin.range.last + 1)

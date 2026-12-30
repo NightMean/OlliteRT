@@ -41,6 +41,10 @@ The active Client IP access policy rejected the client's direct network address.
 
 The model was unloaded by [keep-alive](FAQ.md#what-is-keep-alive--idle-unload) and is currently reloading because another request triggered the reload. Retry after a few seconds — the model will be ready once the reload completes.
 
+### "503 Thermal protection paused inference"
+
+Check **Status** for the reason or read `thermal.reason` in `/health`. Wait for the phone to cool or for missing readings to return. The server accepts new requests automatically. See [Thermal protection](api/API.md#thermal-protection) for the limits and retry behavior.
+
 ### "503 No model is currently loaded"
 
 The server is running but no model is available. This can happen in rare edge cases (e.g. model failed to load). Check the Logs screen for details and try reloading the model from the Models screen.

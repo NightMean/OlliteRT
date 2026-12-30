@@ -497,6 +497,19 @@ class SettingsViewModelTest {
   }
 
   @Test
+  fun thermalProtectionAppliesBothSettingsLiveAndResetsTogether() {
+    val enabled = checkNotNull(vm.getToggleEntry(THERMAL_PROTECTION.key))
+    enabled.update(true)
+    vm.batteryLimitEntry.update(BATTERY_LIMIT.min)
+    assertEquals(SettingsViewModel.SaveResult.Success, vm.save(ServerStatus.RUNNING))
+    assertTrue(fakePreferences.isThermalProtectionEnabled())
+    assertEquals(BATTERY_LIMIT.min, fakePreferences.getThermalLimit())
+    vm.resetToDefaults()
+    assertFalse(fakePreferences.isThermalProtectionEnabled())
+    assertEquals(BATTERY_LIMIT.default, vm.batteryLimitEntry.current)
+  }
+
+  @Test
   fun savePersistsToggleValueToSharedPreferences() {
     vm.keepScreenOnEntry.update(false)
     vm.save(ServerStatus.STOPPED)

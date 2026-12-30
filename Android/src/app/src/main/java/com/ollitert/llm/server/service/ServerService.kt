@@ -16,6 +16,9 @@
 
 package com.ollitert.llm.server.service
 
+import com.ollitert.llm.server.service.thermal.AndroidThermalSensors
+import com.ollitert.llm.server.service.thermal.ThermalGuard
+
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.allowlist.ModelFactory
@@ -98,6 +101,8 @@ class ServerService : Service() {
   @Inject internal lateinit var discoveredModelsRepository: DiscoveredModelsRepository
   @Inject lateinit var preferencesRepository: PreferencesRepository
   @Inject lateinit var serverStateRepository: ServerStateRepository
+  @Inject lateinit var thermalGuard: ThermalGuard
+  private val thermalSensors by lazy { AndroidThermalSensors(applicationContext, thermalGuard) }
 
   @Volatile internal var server: KtorServer? = null
   private var inferenceRunner: InferenceRunner? = null
@@ -207,6 +212,7 @@ class ServerService : Service() {
       }
       NotificationHelper.createChannel(this)
       notificationManager.checkCorruptedDataStores()
+      thermalSensors.configure()
     } catch (e: Exception) {
       Log.e(TAG, "Service initialization failed — stopping immediately", e)
       stopSelf()
@@ -586,6 +592,7 @@ class ServerService : Service() {
     inferenceExecutor?.shutdownNow()
 
     val pipeline = ServerServicePipelineFactory.createPipeline(
+      thermalGuard = thermalGuard,
       context = this,
       port = port,
       bindHost = bindHost,
@@ -688,6 +695,7 @@ class ServerService : Service() {
   override fun onDestroy() {
     Log.noteWithState(TAG, "Service ends with status ${ServerMetrics.status.value}")
     activeInstance = null
+    thermalSensors.stop()
     // First, so that the load thread and running requests cannot start the server again or
     // show its notification after the stop.
     pendingReloadAfterLoad.set(null)
@@ -837,6 +845,10 @@ class ServerService : Service() {
     @Volatile
     internal var activeInstance: ServerService? = null
 
+
+    fun refreshThermalProtection() {
+      activeInstance?.thermalSensors?.configure()
+    }
 
     fun updateConfigValues(configValues: Map<String, Any>) {
       // Runs on the main thread, so it must not wait for the inference lock. A running

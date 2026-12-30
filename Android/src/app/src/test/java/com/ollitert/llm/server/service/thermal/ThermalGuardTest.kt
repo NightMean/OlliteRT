@@ -16,136 +16,162 @@
 
 package com.ollitert.llm.server.service.thermal
 
-import org.junit.After
+import android.os.PowerManager
+import com.ollitert.llm.server.data.prefs.THERMAL_LIMIT
+import com.ollitert.llm.server.data.prefs.THERMAL_RESUME_MARGIN_C
+import com.ollitert.llm.server.service.inference.InferenceGateway
+import com.ollitert.llm.server.service.inference.InferenceRuntimeHealth
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
+import org.junit.Assert.fail
 import org.junit.Test
 
 class ThermalGuardTest {
-  private var now = 0L
-  private var reading: ThermalReading? = ThermalReading(30f, 45f, 33f, 0, 0.5f)
-  private var limited = false
-  private var cancels = 0
+  private val limit = THERMAL_LIMIT.default
+  private val threshold = limit * 10
+  private val resume = (limit - THERMAL_RESUME_MARGIN_C) * 10
+  private val guard = ThermalGuard()
+  private val health = InferenceRuntimeHealth(guard)
 
-  private fun install(enabled: Boolean = true) {
-    ThermalGuard.install(
-      read = { reading },
-      enabled = { enabled },
-      limitedAllowed = { limited },
-      clock = { now },
-      startSampler = false,
+  private fun update(battery: Int?, status: Int?, limitC: Int = limit): ThermalPause? {
+    val state = evaluateThermalState(guard.state.value, limitC, battery, status)
+    guard.update(state)
+    return state.pause
+  }
+
+  @Test
+  fun bothSignalsMustRecoverBeforeTheServerAcceptsWork() {
+    assertNull(update(threshold - 1, PowerManager.THERMAL_STATUS_MODERATE))
+    assertEquals(ThermalPause.BATTERY, update(threshold, null))
+    assertEquals(ThermalPause.ANDROID, update(resume + 1, PowerManager.THERMAL_STATUS_SEVERE))
+    assertEquals(ThermalPause.BATTERY, update(resume, PowerManager.THERMAL_STATUS_NONE))
+    assertNull(update(resume - 1, PowerManager.THERMAL_STATUS_NONE))
+    assertEquals(ThermalPause.ANDROID, update(null, PowerManager.THERMAL_STATUS_CRITICAL))
+    assertNull(update(null, PowerManager.THERMAL_STATUS_LIGHT))
+  }
+
+  @Test
+  fun missingSignalsAndLiveLimitChangesAreReevaluated() {
+    assertEquals(ThermalPause.UNAVAILABLE, update(null, null))
+    assertNull(update(threshold - 1, null))
+    assertEquals(ThermalPause.BATTERY, update(threshold - 1, null, limit - 1))
+    assertEquals(ThermalPause.BATTERY, update(null, PowerManager.THERMAL_STATUS_NONE, limit - 1))
+    assertEquals(ThermalPause.BATTERY, update(threshold - 1, null, limit))
+    assertNull(update(resume - 1, null, limit))
+  }
+
+  @Test
+  fun aQueuedStreamEndsImmediatelyAndDoesNotStartAfterCooling() {
+    lateinit var queued: Runnable
+    val errors = mutableListOf<String>()
+    InferenceGateway.executeStreaming(
+      prompt = "hello",
+      executor = Executor { queued = it },
+      inferenceLock = Any(),
+      resetConversation = { fail("queued generation was cancelled") },
+      runInference = { _, _, _ -> fail("generation started") },
+      cancelInference = { fail("no native generation to stop") },
+      onToken = { _, _, _ -> fail("unexpected token") },
+      onError = { errors.add(it) },
+      runtimeHealth = health,
     )
-    ThermalGuard.sample()
-  }
-
-  @After
-  fun tearDown() = ThermalGuard.uninstall()
-
-  @Test
-  fun `cool device admits work`() {
-    install()
-    assertNotNull(ThermalGuard.admit { cancels++ })
+    update(threshold, null)
+    assertEquals(listOf(THERMAL_REFUSED_ERROR), errors)
+    assertFalse(health.hasActiveWork())
+    update(resume - 1, null)
+    queued.run()
+    assertEquals(1, errors.size)
+    assertFalse(health.hasActiveWork())
   }
 
   @Test
-  fun `hot chip cancels running work once and refuses until below resume point`() {
-    install()
-    ThermalGuard.admit { cancels++ }!!.running()
-    reading = reading!!.copy(computeC = 70f)
-    ThermalGuard.sample()
-    ThermalGuard.sample()
-    assertEquals(1, cancels)
-    assertNull(ThermalGuard.admit { })
-    reading = reading!!.copy(computeC = 65f)
-    ThermalGuard.sample()
-    assertNull(ThermalGuard.admit { })
-    reading = reading!!.copy(computeC = 59f)
-    ThermalGuard.sample()
-    assertNotNull(ThermalGuard.admit { })
-  }
-
-  @Test
-  fun `battery, skin and android status each pause`() {
-    for (hot in listOf(
-      ThermalReading(40f, 45f, 33f, 0, null),
-      ThermalReading(30f, 45f, 43f, 0, null),
-      ThermalReading(30f, 45f, 33f, 1, null),
-    )) {
-      reading = hot
-      install()
-      assertNotNull(ThermalGuard.refusal())
+  fun warmupRetainsItsEngineUntilNativeStopFinishes() = runBlocking {
+    val executor = Executors.newSingleThreadExecutor()
+    val settled = CountDownLatch(1)
+    try {
+      val result = InferenceGateway.execute(
+        prompt = "warmup",
+        executor = executor,
+        inferenceLock = Any(),
+        resetConversation = {},
+        runInference = { _, _, _ -> update(threshold, null) },
+        cancelInference = {},
+        onInferenceFinished = { settled.countDown() },
+        elapsedMs = { 0L },
+        isWarmup = true,
+        runtimeHealth = health,
+      )
+      assertEquals(THERMAL_REFUSED_ERROR, result.error)
+      assertEquals(0L, settled.count)
+      assertFalse(health.hasActiveWork())
+    } finally {
+      executor.shutdownNow()
     }
   }
 
   @Test
-  fun `missing data and a failing sensor fail closed`() {
-    reading = null
-    install()
-    assertNotNull(ThermalGuard.refusal())
-    ThermalGuard.install(read = { error("boom") }, enabled = { true }, limitedAllowed = { true }, clock = { now }, startSampler = false)
-    ThermalGuard.sample()
-    assertNotNull(ThermalGuard.refusal())
+  fun aBlockedNativeStopDoesNotHoldTheHttpResponse() = runBlocking {
+    val executor = Executors.newSingleThreadExecutor()
+    val release = CountDownLatch(1)
+    try {
+      val result = withTimeout(5_000) {
+        InferenceGateway.execute(
+          prompt = "test",
+          executor = executor,
+          inferenceLock = Any(),
+          resetConversation = {},
+          runInference = { _, _, _ -> update(threshold, null) },
+          cancelInference = { release.await() },
+          elapsedMs = { 0L },
+          runtimeHealth = health,
+        )
+      }
+      assertEquals(THERMAL_REFUSED_ERROR, result.error)
+      assertTrue(health.hasActiveWork())
+    } finally {
+      release.countDown()
+      executor.shutdown()
+      executor.awaitTermination(5, TimeUnit.SECONDS)
+    }
+    assertFalse(health.hasActiveWork())
   }
 
   @Test
-  fun `a monitor that stops sampling fails closed`() {
-    install()
-    now += 6_000
-    assertNotNull(ThermalGuard.refusal())
-  }
+  fun enablingProtectionStopsNativeWorkOnceAndBlocksNewWorkUntilCool() = runBlocking {
+    var starts = 0
+    var stops = 0
+    suspend fun generate() = InferenceGateway.execute(
+      prompt = "test",
+      executor = Executor { it.run() },
+      inferenceLock = Any(),
+      resetConversation = {},
+      runInference = { _, token, _ ->
+        starts++
+        if (starts == 1) {
+          update(threshold, null)
+          update(threshold + 1, null)
+        }
+        token("done", true, null)
+      },
+      cancelInference = { stops++ },
+      elapsedMs = { 0L },
+      runtimeHealth = health,
+    )
 
-  @Test
-  fun `limited sensors are refused unless allowed`() {
-    reading = ThermalReading(30f, null, null, 0, 0.5f)
-    install()
-    assertNotNull(ThermalGuard.refusal())
-    limited = true
-    assertNull(ThermalGuard.refusal())
-  }
-
-  @Test
-  fun `limited mode bounds run time and enforces rest`() {
-    reading = ThermalReading(30f, null, null, 0, 0.5f)
-    limited = true
-    install()
-    val ticket = ThermalGuard.admit { cancels++ }!!
-    ticket.running()
-    now += 30_000
-    ThermalGuard.sample()
-    assertEquals(1, cancels)
-    ticket.close()
-    assertNotNull(ThermalGuard.refusal())
-    now += 30_001
-    ThermalGuard.sample()
-    assertNull(ThermalGuard.refusal())
-  }
-
-  @Test
-  fun `a failing limited-sensor setting fails closed instead of throwing`() {
-    reading = ThermalReading(30f, null, null, 0, 0.5f)
-    ThermalGuard.install(read = { reading }, enabled = { true }, limitedAllowed = { error("boom") }, clock = { now }, startSampler = false)
-    ThermalGuard.sample()
-    assertNotNull(ThermalGuard.refusal())
-  }
-
-  @Test
-  fun `work admitted while protection was off is cancelled once it is on`() {
-    var enabled = false
-    ThermalGuard.install(read = { reading }, enabled = { enabled }, limitedAllowed = { false }, clock = { now }, startSampler = false)
-    ThermalGuard.sample()
-    ThermalGuard.admit { cancels++ }!!.running()
-    enabled = true
-    reading = reading!!.copy(batteryC = 41f)
-    ThermalGuard.sample()
-    assertEquals(1, cancels)
-  }
-
-  @Test
-  fun `disabled protection changes nothing`() {
-    reading = null
-    install(enabled = false)
-    assertNotNull(ThermalGuard.admit { cancels++ })
-    assertNull(ThermalGuard.snapshot())
+    assertEquals(THERMAL_REFUSED_ERROR, generate().error)
+    assertEquals(THERMAL_REFUSED_ERROR, generate().error)
+    assertEquals(1, starts)
+    assertEquals(1, stops)
+    update(resume - 1, null)
+    assertEquals("done", generate().output)
+    assertFalse(health.hasActiveWork())
   }
 }

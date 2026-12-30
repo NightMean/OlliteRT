@@ -17,11 +17,6 @@
 package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.data.prefs.isHaIntegrationEnabled
-import com.ollitert.llm.server.data.prefs.setThermalLimitedSensorsAllowed
-import com.ollitert.llm.server.service.thermal.toJson
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import com.ollitert.llm.server.service.thermal.ThermalGuard
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.ServerNetworkMonitor
@@ -66,6 +61,7 @@ private const val REOPEN_STOP_TIMEOUT_MS = 500L
 private const val ANSWER_FLUSH_MS = 100L
 
 class KtorServer(
+  private val thermalGuard: ThermalGuard,
   private val port: Int,
   private val bindHost: String,
   initialClientIpAccessPolicy: ClientIpAccessPolicy,
@@ -235,6 +231,13 @@ class KtorServer(
     )
   }
 
+  internal suspend fun refuseIfPaused(call: ApplicationCall, anthropic: Boolean = false): Boolean {
+    if (thermalGuard.state.value?.pause == null) return false
+    val error = httpThermalPause()
+    withGetLogging(call) { if (anthropic) toAnthropicError(json, error) else error }
+    return true
+  }
+
   internal suspend fun withRequestLogging(
     call: ApplicationCall,
     admitModelRequest: Boolean = false,
@@ -249,16 +252,7 @@ class KtorServer(
       prefs: RequestPrefsSnapshot,
     ) -> HttpResponse,
   ) {
-    val thermalRefusal = if (inferenceRequest) ThermalGuard.refusal() else null
-    if (thermalRefusal != null) {
-      val message = "Thermal protection: $thermalRefusal. Retry later."
-      val retry = mapOf("Retry-After" to "30")
-      val response = if (anthropicRequest) {
-        httpAnthropicError(503, "overloaded_error", message).copy(extraHeaders = retry)
-      } else httpServiceUnavailable(message).copy(extraHeaders = retry)
-      withGetLogging(call) { response }
-      return
-    }
+    if (admitModelRequest && refuseIfPaused(call, anthropicRequest)) return
     val permit = if (inferenceRequest) {
       requestBodyAdmission.tryAcquire()
     } else {
@@ -292,21 +286,6 @@ class KtorServer(
   // ── Server control delegates ──────────────────────────────────────────────
 
   internal fun handleServerStop(): HttpResponse = serverControlHandler.handleServerStop()
-
-  /** Reports thermal protection; a body may only change whether limited-sensor operation is allowed. */
-  internal fun handleServerThermal(body: String?): HttpResponse {
-    if (body != null) {
-      val allowed = try {
-        (Json.parseToJsonElement(body) as? JsonObject)?.get("allow_limited_sensors")
-          ?.let { it as? JsonPrimitive }?.takeUnless { it.isString }?.booleanOrNull
-      } catch (_: Exception) {
-        null
-      } ?: return httpBadRequest("expected {\"allow_limited_sensors\": true|false}")
-      ServerPrefs.setThermalLimitedSensorsAllowed(serviceContext, allowed)
-    }
-    val snapshot = ThermalGuard.snapshot() ?: return httpNotFound("thermal_protection_disabled")
-    return httpOkJson(snapshot.toJson().toString())
-  }
 
   internal fun handleServerReload(): HttpResponse =
     serverControlHandler.handleServerReload(defaultModel, keepAliveUnloadedModelName)
@@ -347,7 +326,7 @@ class KtorServer(
     val includeMetrics =
       call.request.queryParameters["metrics"]?.equals("true", ignoreCase = true) == true
     val response = httpOkJson(
-      PayloadBuilders.health(defaultModel, keepAliveUnloadedModelName, includeMetrics),
+      PayloadBuilders.health(defaultModel, keepAliveUnloadedModelName, includeMetrics, thermalGuard.state.value),
     )
     val prefs = ServerPrefs.captureRequestSnapshot(serviceContext)
     if (prefs.hideHealthLogs) {

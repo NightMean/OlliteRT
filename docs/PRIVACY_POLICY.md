@@ -51,6 +51,7 @@ When the server is running, OlliteRT listens for incoming HTTP connections on yo
 - The server only accepts connections from your local network
 - It is not accessible from the internet unless you explicitly configure port forwarding (not recommended)
 - Optional bearer token authentication can be enabled to restrict access
+- Health checks do not require a bearer token. When you enable Thermal Protection, clients that can reach `/health` can read the battery temperature, the configured limit, Android thermal status and whether heat has paused inference.
 
 ## Data Storage
 

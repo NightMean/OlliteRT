@@ -71,7 +71,8 @@ internal sealed class ParsedEventType {
   data class PromptActive(val promptType: String, val promptText: String) : ParsedEventType()
   /** Server stopped cleanly. */
   data object ServerStopped : ParsedEventType()
-  /** Warmup skipped because disabled in settings. */
+  data class Thermal(val paused: Boolean, val details: String) : ParsedEventType()
+  /** Warmup skipped by the setting or by thermal protection. */
   data class WarmupSkipped(val reason: String) : ParsedEventType()
   /** Model load failed with an error message. */
   data class ModelLoadFailed(val errorMessage: String) : ParsedEventType()
@@ -254,6 +255,10 @@ internal fun parseEventType(message: String, eventBody: String? = null): ParsedE
     return ParsedEventType.ServerStopped
   }
 
+  if (message == "Thermal protection paused inference" || message == "Thermal protection resumed inference") {
+    return ParsedEventType.Thermal(message == "Thermal protection paused inference", eventBody.orEmpty())
+  }
+
   // Warmup skipped: "Warmup skipped — model loaded without test inference (disabled in Settings)"
   if (message.startsWith("Warmup skipped")) {
     // Extract everything after "Warmup skipped — " as the body text
@@ -426,6 +431,7 @@ internal fun resolveEventHeadline(context: Context, parsed: ParsedEventType): St
   is ParsedEventType.SettingsToggle -> context.getString(R.string.logs_headline_settings_changed)
   is ParsedEventType.PromptActive -> context.getString(R.string.logs_headline_prompt_active, parsed.promptType)
   is ParsedEventType.ServerStopped -> context.getString(R.string.logs_headline_server_stopped)
+  is ParsedEventType.Thermal -> context.getString(if (parsed.paused) R.string.logs_thermal_paused else R.string.logs_thermal_resumed)
   is ParsedEventType.WarmupSkipped -> context.getString(R.string.logs_headline_warmup_skipped)
   is ParsedEventType.ModelLoadFailed -> context.getString(R.string.logs_headline_model_load_failed)
   is ParsedEventType.CpuFallbackStarted -> context.getString(R.string.logs_headline_cpu_fallback_started)

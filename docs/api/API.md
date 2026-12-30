@@ -562,6 +562,7 @@ Returns server health status. Also available at `/v1/health`.
 | `model` | string | Currently loaded (or idle-unloaded) model name. Omitted if no model. |
 | `uptime_seconds` | integer | Seconds since server entered RUNNING state. Omitted if not running. |
 | `update_available` | boolean | `true` if a newer OlliteRT version exists |
+| `thermal` | object | Present when [Thermal Protection](#thermal-protection) is enabled. Check `thermal.accepting` before sending work. |
 
 ### Extended Response — `GET /health?metrics=true`
 
@@ -725,7 +726,7 @@ The `type` is `invalid_request_error`, `authentication_error` (`401`), `permissi
 | `413` | Payload Too Large — request body exceeds size/part limit or chunked transfer-encoding used on a JSON POST |
 | `415` | Unsupported Media Type — missing or non-`application/json` `Content-Type` header on a JSON POST endpoint (including `/v1/server/*`) |
 | `500` | Internal server error |
-| `503` | Model not loaded, server not ready, or too many in-flight requests |
+| `503` | Model not loaded, server not ready, too many in-flight requests, or [thermal protection](#thermal-protection) active |
 
 A `500` after a timeout, a stop in the app, or a server stop, reload or model switch has the header `x-should-retry: false`, so that client libraries do not start the same generation again.
 
@@ -739,18 +740,27 @@ For the full list of metrics and Grafana setup, see the [Prometheus Integration 
 
 ## Thermal protection
 
-Optional and off by default (`thermal_protection_enabled`). While on, inference is cancelled and new inference answers
-`503` with `Retry-After` when the device is hot, when temperatures cannot be read, or when the monitor stops sampling.
+Turn on **Settings → Model Behaviour → Thermal Protection** to stop generation when the phone gets hot. It is off by default. Saving applies the change to the running server.
 
-| Signal | Pause at | Resume below |
-|---|---|---|
-| Battery temperature | 40 °C | 37 °C |
-| Chip temperature (when readable) | 70 °C | 60 °C |
-| Skin temperature (when readable) | 43 °C | 40 °C |
-| Android thermal status | light or higher | none |
-| Thermal headroom (only without chip sensors) | 0.85 | 0.75 |
+- Choose a battery limit from 35 to 45 °C. The default is 42 °C. After reaching the limit, the battery must cool to **below** the limit minus 3 °C. With the default limit, 39 °C still counts as paused.
+- Android can also pause inference at severe thermal throttling or higher. Inference becomes available again when Android reports a lower level and the battery condition has cleared.
+- The server uses the readings the device provides. If neither is available, inference pauses until a reading arrives. If a hot battery stops reporting, the server waits for a new battery reading.
 
-`/health` gains a `thermal` object. `sensor_mode` is `full` when the app can read the kernel thermal zones, otherwise
-`limited`. Limited mode refuses all inference until explicitly allowed with
-`POST /v1/server/thermal {"allow_limited_sensors": true}` (same auth as other server control endpoints). In limited mode a
-generation is cancelled after 30 s and the next one waits at least as long as the last one ran (minimum 10 s).
+The server stays online. A new generation or an interrupted blocking request returns `503` with `Retry-After` in seconds. A stream that already started ends with an error event. Send a new request after cooling. Interrupted answers do not continue automatically. Token counting, health checks and server controls remain available.
+
+Both `/health` and `/v1/health` include the following object while protection is on. These endpoints require no bearer token. A server with `status: "ok"` can still have `thermal.accepting` set to `false`.
+
+```json
+{
+  "thermal": {
+    "accepting": false,
+    "reason": "battery",
+    "battery_limit_c": 42,
+    "resume_below_c": 39,
+    "battery_c": 42.1,
+    "android_status": 0
+  }
+}
+```
+
+`reason` appears only while paused and is `battery`, `android`, or `unavailable`. Missing readings are omitted. `android_status` uses the [Android thermal status codes](https://developer.android.com/reference/android/os/PowerManager#THERMAL_STATUS_SEVERE).

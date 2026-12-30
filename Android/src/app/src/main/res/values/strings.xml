@@ -350,6 +350,22 @@
   <string name="settings_confirm_clear_logs_desc">Show a confirmation dialog before clearing logs</string>
   <string name="settings_keep_partial_response">Keep Partial Response</string>
   <string name="settings_keep_partial_response_desc">Preserve incomplete response text in logs when a streaming request is cancelled by the client</string>
+  <string name="settings_thermal_protection">Thermal Protection</string>
+  <string name="settings_thermal_protection_desc">Stop generation and pause new requests at the battery limit or when Android reports severe heat. Resume automatically after cooling.</string>
+  <string name="settings_battery_limit">Battery Temperature Limit</string>
+  <string name="settings_battery_limit_desc">Pause inference when the battery reaches this temperature</string>
+  <string name="settings_battery_resume">Resume below %1$d °C</string>
+  <string name="temperature_celsius">%1$d °C</string>
+  <string name="thermal_android_paused">Inference paused · Android reports severe heat. Resumes after cooling.</string>
+  <string name="thermal_battery_paused">Inference paused · Battery %1$.1f °C\nResumes below %2$d °C</string>
+  <string name="thermal_limit_reached">The battery reached the temperature limit.</string>
+  <string name="thermal_recovered">Thermal protection allows new requests again.</string>
+  <string name="thermal_disabled">Thermal protection was turned off.</string>
+  <string name="thermal_missing">Inference paused · Waiting for temperature data</string>
+  <string name="thermal_android_only">Thermal protection · Android status only</string>
+  <string name="thermal_battery">Battery %1$.1f °C</string>
+  <string name="logs_thermal_paused">Inference Paused</string>
+  <string name="logs_thermal_resumed">Inference Resumed</string>
   <string name="settings_reject_when_busy">Reject Requests When Busy</string>
   <string name="settings_reject_when_busy_desc">Return an error immediately when a request is already being processed, instead of queueing</string>
 

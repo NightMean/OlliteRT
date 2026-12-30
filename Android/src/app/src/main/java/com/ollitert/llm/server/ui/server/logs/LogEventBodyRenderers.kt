@@ -196,6 +196,14 @@ internal fun LogEventBodyRenderer(
       }
     }
 
+    is ParsedEventType.Thermal -> {
+      Text(
+        text = highlightPlainIfSearching(parsedEvent.details),
+        style = MaterialTheme.typography.bodySmall.copy(fontFamily = SpaceGroteskFontFamily, fontSize = LOG_BODY_FONT_SIZE),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+
     is ParsedEventType.WarmupSkipped -> {
       Text(
         text = highlightPlainIfSearching(parsedEvent.reason),

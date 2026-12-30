@@ -838,6 +838,7 @@ fun finalizeLogEntry(
       requestBody = requestBodySnapshot ?: it.requestBody,
       responseBody = finalResponseBody,
       loggableError = (response as? HttpResponse.Json)?.loggableError ?: it.loggableError,
+      errorKind = (response as? HttpResponse.Json)?.errorKind ?: it.errorKind,
       statusCode = statusCode,
       latencyMs = if (isStreaming) it.latencyMs else elapsedMs,
       isStreaming = isStreaming,

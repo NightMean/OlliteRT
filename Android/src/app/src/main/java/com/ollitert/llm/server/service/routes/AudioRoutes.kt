@@ -50,7 +50,7 @@ internal fun Routing.audioRoutes(server: KtorServer) {
   with(server) {
     route("/v1/audio/transcriptions") {
       post {
-        if (!requireInferenceRequest(call, json = false)) return@post
+        if (!requireInferenceRequest(call, json = false) || refuseIfPaused(call)) return@post
         val bodyAdmission = requestBodyAdmission.tryAcquire() ?: run {
           withGetLogging(call) { httpServiceUnavailable("Too many in-flight requests. Retry later.") }
           return@post

@@ -16,6 +16,11 @@
 
 package com.ollitert.llm.server.data.repository
 
+import com.ollitert.llm.server.data.prefs.isThermalProtectionEnabled
+import com.ollitert.llm.server.data.prefs.setThermalProtectionEnabled
+import com.ollitert.llm.server.data.prefs.getThermalLimit
+import com.ollitert.llm.server.data.prefs.setThermalLimit
+
 import android.content.Context
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyConfig
 import com.ollitert.llm.server.data.prefs.ServerBindConfig
@@ -193,6 +198,10 @@ interface PreferencesRepository {
   fun setKeepAliveEnabled(enabled: Boolean)
   fun getKeepAliveMinutes(): Int
   fun setKeepAliveMinutes(minutes: Int)
+  fun isThermalProtectionEnabled(): Boolean
+  fun setThermalProtectionEnabled(enabled: Boolean)
+  fun getThermalLimit(): Int
+  fun setThermalLimit(limitC: Int)
   fun isRejectWhenBusy(): Boolean
   fun setRejectWhenBusy(enabled: Boolean)
   fun isVerboseDebugEnabled(): Boolean
@@ -336,6 +345,10 @@ class DefaultPreferencesRepository @Inject constructor(
   override fun setKeepAliveEnabled(enabled: Boolean) = ServerPrefs.setKeepAliveEnabled(context, enabled)
   override fun getKeepAliveMinutes(): Int = ServerPrefs.getKeepAliveMinutes(context)
   override fun setKeepAliveMinutes(minutes: Int) = ServerPrefs.setKeepAliveMinutes(context, minutes)
+  override fun isThermalProtectionEnabled() = ServerPrefs.isThermalProtectionEnabled(context)
+  override fun setThermalProtectionEnabled(enabled: Boolean) = ServerPrefs.setThermalProtectionEnabled(context, enabled)
+  override fun getThermalLimit() = ServerPrefs.getThermalLimit(context)
+  override fun setThermalLimit(limitC: Int) = ServerPrefs.setThermalLimit(context, limitC)
   override fun isRejectWhenBusy(): Boolean = ServerPrefs.isRejectWhenBusy(context)
   override fun setRejectWhenBusy(enabled: Boolean) = ServerPrefs.setRejectWhenBusy(context, enabled)
   override fun isVerboseDebugEnabled(): Boolean = ServerPrefs.isVerboseDebugEnabled(context)

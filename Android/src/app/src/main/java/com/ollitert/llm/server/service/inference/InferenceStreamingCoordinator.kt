@@ -17,6 +17,8 @@
 
 package com.ollitert.llm.server.service.inference
 
+import com.ollitert.llm.server.service.http.httpThermalPause
+
 import com.ollitert.llm.server.common.ServerMetrics
 import android.content.Context
 import android.os.SystemClock
@@ -89,6 +91,7 @@ internal class InferenceStreamingCoordinator(
     presencePenalty: Double?,
     maxOutputToken: Int?,
   ): HttpResponse {
+    if (runtimeHealth.thermalGuard.state.value?.pause != null) return httpThermalPause()
     val streamStartMs = SystemClock.elapsedRealtime()
     ServerMetrics.addTokensIn(estimateTokensLong(countedPrompt))
     ServerMetrics.recordModality(hasImages = images.isNotEmpty(), hasAudio = audioClips.isNotEmpty())

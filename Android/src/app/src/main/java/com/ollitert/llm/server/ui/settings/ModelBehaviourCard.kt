@@ -16,6 +16,10 @@
 
 package com.ollitert.llm.server.ui.settings
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
+import com.ollitert.llm.server.data.prefs.THERMAL_RESUME_MARGIN_C
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -55,7 +59,31 @@ internal fun ModelBehaviourCard(vm: SettingsViewModel) {
     title = stringResource(R.string.settings_card_model_behaviour),
     searchQuery = vm.searchQuery,
   ) {
-    ToggleCardContent(cardId = CardId.MODEL_BEHAVIOUR, vm = vm)
+    ToggleCardContent(cardId = CardId.MODEL_BEHAVIOUR, vm = vm) { key, enabled ->
+      if (key == THERMAL_PROTECTION.key && enabled) {
+        SettingDivider()
+        val entry = vm.batteryLimitEntry
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Column(Modifier.weight(1f)) {
+            SettingLabel(stringResource(BATTERY_LIMIT.labelRes), vm.searchQuery)
+            Text(
+              stringResource(R.string.settings_battery_resume, entry.current - THERMAL_RESUME_MARGIN_C),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Spacer(Modifier.width(12.dp))
+          SettingsDropdown(
+            selectedValue = entry.current,
+            options = (BATTERY_LIMIT.min..BATTERY_LIMIT.max).map {
+              SettingsDropdownOption(it, stringResource(R.string.temperature_celsius, it))
+            },
+            onSelected = { entry.update(it) },
+            modifier = Modifier.width(116.dp),
+          )
+        }
+      }
+    }
 
     // Expandable prompt text editor (visible only when STT Transcription Prompt is ON and matches search)
     AnimatedVisibility(

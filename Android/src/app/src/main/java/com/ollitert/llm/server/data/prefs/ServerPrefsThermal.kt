@@ -17,10 +17,19 @@ package com.ollitert.llm.server.data.prefs
 
 import android.content.Context
 
-internal val THERMAL_PROTECTION = BoolPref("thermal_protection_enabled", false)
-internal val THERMAL_ALLOW_LIMITED = BoolPref("thermal_allow_limited_sensors", false)
+internal const val THERMAL_RESUME_MARGIN_C = 3
+internal val THERMAL_LIMIT_RANGE = 35..45
+internal val THERMAL_ENABLED = BoolPref("thermal_protection_enabled", false)
+internal val THERMAL_LIMIT = IntPref("thermal_battery_limit_c", 42)
 
-fun ServerPrefs.isThermalProtectionEnabled(context: Context): Boolean = get(context, THERMAL_PROTECTION)
-fun ServerPrefs.setThermalProtectionEnabled(context: Context, enabled: Boolean) = set(context, THERMAL_PROTECTION, enabled)
-fun ServerPrefs.isThermalLimitedSensorsAllowed(context: Context): Boolean = get(context, THERMAL_ALLOW_LIMITED)
-fun ServerPrefs.setThermalLimitedSensorsAllowed(context: Context, allowed: Boolean) = set(context, THERMAL_ALLOW_LIMITED, allowed)
+internal fun ServerPrefs.isThermalProtectionEnabled(context: Context) = get(context, THERMAL_ENABLED)
+internal fun ServerPrefs.setThermalProtectionEnabled(context: Context, enabled: Boolean) =
+  set(context, THERMAL_ENABLED, enabled)
+
+internal fun ServerPrefs.getThermalLimit(context: Context): Int =
+  get(context, THERMAL_LIMIT).takeIf { it in THERMAL_LIMIT_RANGE } ?: THERMAL_LIMIT.default
+
+internal fun ServerPrefs.setThermalLimit(context: Context, limitC: Int) {
+  require(limitC in THERMAL_LIMIT_RANGE)
+  set(context, THERMAL_LIMIT, limitC)
+}

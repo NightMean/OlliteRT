@@ -17,7 +17,7 @@
 
 package com.ollitert.llm.server.service.http
 
-import com.ollitert.llm.server.service.thermal.ThermalGuard
+import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 import com.ollitert.llm.server.service.thermal.toJson
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.service.*
@@ -172,10 +172,11 @@ object PayloadBuilders {
    */
   // IMPORTANT: When adding or changing fields here, also update the HA YAML template
   // in HomeAssistantCard.kt (haConfig buildString block) so the generated configuration stays in sync.
-  fun health(
+  internal fun health(
     activeModel: Model?,
     idleUnloadedModelName: String?,
     includeMetrics: Boolean = false,
+    thermal: ThermalSnapshot? = null,
   ): String {
     val snapshot = serverStatusSnapshot(activeModel, idleUnloadedModelName)
     val info = buildMap {
@@ -191,7 +192,7 @@ object PayloadBuilders {
       snapshot.uptimeSeconds?.let { put("uptime_seconds", JsonPrimitive(it)) }
       // Surface update availability in health response — lightweight boolean for monitoring dashboards
       put("update_available", JsonPrimitive(ServerMetrics.availableUpdateVersion.value != null))
-      ThermalGuard.snapshot()?.let { put("thermal", it.toJson()) }
+      thermal?.let { put("thermal", it.toJson()) }
 
       if (includeMetrics) {
         put("version", JsonPrimitive(BuildConfig.VERSION_NAME))

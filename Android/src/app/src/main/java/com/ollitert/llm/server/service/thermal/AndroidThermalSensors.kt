@@ -16,67 +16,151 @@
 
 package com.ollitert.llm.server.service.thermal
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
-import java.io.File
+import com.ollitert.llm.server.R
+import androidx.annotation.MainThread
+import com.ollitert.llm.server.data.model.EventCategory
+import com.ollitert.llm.server.data.model.LogLevel
+import com.ollitert.llm.server.data.prefs.ServerPrefs
+import com.ollitert.llm.server.data.prefs.getThermalLimit
+import com.ollitert.llm.server.data.prefs.isThermalProtectionEnabled
+import com.ollitert.llm.server.data.repository.RequestLogStore
+import com.ollitert.llm.server.diagnostics.Log
 
-/**
- * Reads temperatures available to an ordinary app, without any permission:
- * battery temperature and PowerManager thermal status/headroom (official APIs), plus kernel thermal zones
- * when the device's security policy lets the app read them.
- */
-class AndroidThermalSensors(private val context: Context) {
-  private val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-  private val zones: List<Pair<String, File>> by lazy { findZones() }
-  private var headroom: Float? = null
-  private var tick = 0
+private const val TAG = "OlliteRT.Thermal"
 
-  fun read(): ThermalReading {
-    val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-      ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
-      ?.takeIf { it != Int.MIN_VALUE }
-      ?.let { it / 10f }
-    // The platform returns NaN when asked more than about once per second.
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && tick++ % 2 == 0) {
-      headroom = power.getThermalHeadroom(HEADROOM_FORECAST_S).takeUnless { it.isNaN() }
-    }
-    var compute: Float? = null
-    var skin: Float? = null
-    for ((type, file) in zones) {
-      val celsius = readCelsius(file) ?: continue
-      if (COMPUTE_PREFIXES.any { type.startsWith(it) }) compute = maxOf(compute ?: celsius, celsius)
-      if (type.startsWith(SKIN_PREFIX)) skin = maxOf(skin ?: celsius, celsius)
-    }
-    return ThermalReading(battery, compute, skin, power.currentThermalStatus, headroom)
-  }
+/** Owned by ServerService. Both callbacks and settings changes run on the main thread. */
+internal class AndroidThermalSensors(private val context: Context, private val guard: ThermalGuard) {
+  private val handler = Handler(Looper.getMainLooper())
+  private var registration: Registration? = null
 
-  private fun findZones(): List<Pair<String, File>> = try {
-    File("/sys/class/thermal").listFiles().orEmpty()
-      .filter { it.name.startsWith("thermal_zone") }
-      .mapNotNull { zone ->
-        val type = try { File(zone, "type").readText().trim() } catch (_: Exception) { return@mapNotNull null }
-        val wanted = type.startsWith(SKIN_PREFIX) || COMPUTE_PREFIXES.any { type.startsWith(it) }
-        if (wanted) type to File(zone, "temp") else null
+  @MainThread
+  fun configure() {
+    if (!ServerPrefs.isThermalProtectionEnabled(context)) {
+      if (registration != null) {
+        val paused = guard.state.value?.pause != null
+        stop()
+        if (paused) logChange(false, R.string.thermal_disabled, "disabled")
+        Log.note(TAG, "Thermal protection disabled")
       }
-  } catch (_: Exception) {
-    emptyList()
+      return
+    }
+    val limit = ServerPrefs.getThermalLimit(context)
+    val sensors = registration ?: Registration().also { registration = it }
+    sensors.start()
+    Log.note(TAG, "Thermal protection enabled, battery limit $limit C")
+    sensors.publish(limit)
   }
 
-  private fun readCelsius(file: File): Float? = try {
-    file.readText().trim().toInt().takeIf { it in 10_000..120_000 }?.let { it / 1000f }
-  } catch (_: Exception) {
-    null
+  @MainThread
+  fun stop() {
+    val old = registration
+    registration = null
+    old?.unregister()
+    guard.update(null)
   }
 
-  private companion object {
-    const val HEADROOM_FORECAST_S = 10
-    const val SKIN_PREFIX = "shell_"
+  private fun logChange(paused: Boolean, reason: Int, details: String) {
+    RequestLogStore.addEvent(
+      if (paused) "Thermal protection paused inference" else "Thermal protection resumed inference",
+      level = if (paused) LogLevel.WARNING else LogLevel.INFO,
+      category = EventCategory.SERVER,
+      body = context.getString(reason),
+      safeDetails = details,
+    )
+  }
 
-    // Qualcomm kernel zone names for CPU, GPU and NPU. Other SoCs fall back to limited-sensor mode.
-    val COMPUTE_PREFIXES = listOf("cpu-", "cpuss-", "gpuss-", "nsphmx-", "nsphvx-")
+  // A broadcast or a binder callback can already be queued when the setting is switched off.
+  private inner class Registration : BroadcastReceiver(), PowerManager.OnThermalStatusChangedListener {
+    private var power: PowerManager? = null
+    private var batteryRegistered = false
+    private var statusRegistered = false
+    private var battery: Int? = null
+    private var status: Int? = null
+
+    // A service may still be starting during boot. Retry failed subscriptions only.
+    private var retry = 0
+    private val reconnect = Runnable {
+      if (registration === this) {
+        start()
+        publish()
+      }
+    }
+
+    fun start() {
+      handler.removeCallbacks(reconnect)
+      if (!batteryRegistered) try {
+        val sticky = context.registerReceiver(this, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        batteryRegistered = true
+        battery = sticky?.temperature()
+      } catch (e: RuntimeException) {
+        Log.w(TAG, "Battery temperature updates unavailable", e)
+      }
+      if (!statusRegistered) try {
+        power = context.getSystemService(PowerManager::class.java)
+        power?.let {
+          it.addThermalStatusListener(context.mainExecutor, this)
+          statusRegistered = true
+          status = it.currentThermalStatus
+        }
+      } catch (e: RuntimeException) {
+        Log.w(TAG, "Android thermal status unavailable", e)
+      }
+      if ((!statusRegistered || !batteryRegistered) && retry < 4) {
+        handler.postDelayed(reconnect, 1000L shl retry++)
+      }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+      battery = intent.temperature()
+      publish()
+    }
+
+    private fun Intent.temperature() = getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+      .takeUnless { it == Int.MIN_VALUE }
+
+    override fun onThermalStatusChanged(newStatus: Int) {
+      status = newStatus
+      publish()
+    }
+
+    fun publish(limit: Int? = null) {
+      if (registration !== this) return
+      val previous = guard.state.value
+      val next = evaluateThermalState(previous, limit ?: previous?.limitC ?: return, battery, status)
+      guard.update(next)
+      if ((previous?.pause != null) == (next.pause != null)) return
+      val reason = when (next.pause) {
+        ThermalPause.ANDROID -> R.string.thermal_android_paused
+        ThermalPause.BATTERY -> R.string.thermal_limit_reached
+        ThermalPause.UNAVAILABLE -> R.string.thermal_missing
+        null -> R.string.thermal_recovered
+      }
+      logChange(
+        next.pause != null, reason,
+        "reason=${next.pause ?: "ready"} battery_c=${battery?.div(10.0)} limit_c=${next.limitC} android_status=$status",
+      )
+    }
+
+    fun unregister() {
+      handler.removeCallbacks(reconnect)
+      if (batteryRegistered) try {
+        context.unregisterReceiver(this)
+      } catch (e: RuntimeException) {
+        Log.w(TAG, "Could not remove battery receiver", e)
+      }
+      if (statusRegistered) try {
+        power?.removeThermalStatusListener(this)
+      } catch (e: RuntimeException) {
+        Log.w(TAG, "Could not remove thermal listener", e)
+      }
+    }
   }
 }

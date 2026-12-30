@@ -90,7 +90,7 @@ internal class ServerModelLoader(
       if (loadGeneration.get() != thisGeneration) return
 
       val loadStart = SystemClock.elapsedRealtime()
-      initializeOrWarmUp(model)
+      initializeOrWarmUp(model, thisGeneration)
 
       // If another model load was initiated while we were warming up, discard this result
       if (loadGeneration.get() != thisGeneration) {
@@ -136,20 +136,25 @@ internal class ServerModelLoader(
   }
 
   /** Initializes the model engine, with or without warmup depending on user settings. */
-  private fun initializeOrWarmUp(model: Model) {
-    if (ServerPrefs.isWarmupEnabled(context)) {
-      getInferenceRunner()?.warmUpModel(model)
-    } else {
+  private fun initializeOrWarmUp(model: Model, thisGeneration: Long) {
+    val warmup = ServerPrefs.isWarmupEnabled(context)
+    if (warmup && checkNotNull(getInferenceRunner()).warmUpModel(model)) return
+    // After a stop or a newer load, another engine would only use memory until it is discarded.
+    if (loadGeneration.get() != thisGeneration) return
+
+    // Thermal protection may have interrupted warmup before or after engine creation.
+    if (!warmup || model.instance == null) {
       val initErr = modelLifecycle.initializeEngine(model)
       if (initErr.isNotEmpty()) {
         throw RuntimeException(context.getString(R.string.error_model_init_failed, initErr))
       }
-      RequestLogStore.addEvent(
-        "Warmup skipped — Model loaded without test inference (disabled in Settings)",
-        modelName = model.name,
-        category = EventCategory.MODEL,
-      )
     }
+    RequestLogStore.addEvent(
+      if (warmup) "Warmup skipped — Thermal protection prevented warmup from finishing"
+      else "Warmup skipped — Model loaded without test inference (disabled in Settings)",
+      modelName = model.name,
+      category = EventCategory.MODEL,
+    )
   }
 
   /** Logs model config dump when verbose debug is enabled. */
