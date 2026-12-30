@@ -264,7 +264,7 @@
   <string name="embedding_more_vector_sizes">Vector sizes</string>
   <string name="embedding_more_vector_sizes_help">The model file shows only its full size. Add smaller sizes only if the model page lists them, for example 256, 512, 1024.</string>
   <string name="embedding_more_vector_sizes_error">Enter whole numbers from %1$d to %2$d, with a comma between them.</string>
-  <string name="import_context_below_suggestion">The model file suggests %1$,d max tokens. OlliteRT starts with %2$,d to save memory. You can enter a larger value.</string>
+  <string name="import_context_below_suggestion">The model file suggests %1$,d max tokens. OlliteRT starts with %2$,d to save RAM. You can enter a larger value.</string>
   <string name="import_compatible_accelerators_description">Select the accelerators supported by this model</string>
   <string name="import_npu_only_description">This model runs only on the %1$s</string>
   <string name="button_import">Import</string>
@@ -341,7 +341,7 @@
   <string name="toast_clipboard_too_large">Log data too large for clipboard (%1$d entries) — use Export instead.</string>
   <string name="toast_export_failed">The logs could not be exported. Try again.</string>
   <string name="toast_export_no_storage">The logs could not be exported. Free some storage space and try again.</string>
-  <string name="toast_export_no_memory">The logs could not be exported because the phone has too little free memory. Stop the server and try again.</string>
+  <string name="toast_export_no_memory">The logs could not be exported because the phone has too little free memory (RAM). Stop the server and try again.</string>
 
   <!-- Settings screen labels -->
 
@@ -888,7 +888,7 @@
   <string name="logs_headline_update_available">Update Available</string>
   <string name="logs_headline_up_to_date">Up to Date</string>
   <string name="logs_headline_update_check_disabled">Update Check Disabled</string>
-  <string name="logs_headline_memory_pressure">Memory Pressure</string>
+  <string name="logs_headline_memory_pressure">Low RAM</string>
   <string name="logs_headline_audio_transcription">Audio Transcription</string>
   <string name="logs_headline_debug">Debug</string>
 
@@ -957,7 +957,7 @@
 
   <!-- LogBadges: ErrorKind labels (streaming errors where status code stays 200) -->
   <string name="logs_error_kind_timeout">Timeout</string>
-  <string name="logs_error_kind_oom">Out of Memory</string>
+  <string name="logs_error_kind_oom">Out of RAM</string>
   <string name="logs_error_kind_model_not_found">Model Not Found</string>
   <string name="logs_error_kind_model_files_missing">Model Files Missing</string>
   <string name="logs_error_kind_model_not_ready">Model Not Ready</string>
@@ -1241,7 +1241,7 @@
   <string name="benchmark_error_engine_init">The model engine could not be initialized. This usually means the selected accelerator (GPU/%1$s) is not supported on this device.\n\nTry switching to CPU in the benchmark settings.</string>
   <string name="benchmark_busy">A benchmark is already running. Wait for it to finish and try again.</string>
   <string name="benchmark_error_cache">Cannot create temporary benchmark files. Check free storage and try again.</string>
-  <string name="benchmark_error_oom">The device ran out of memory while loading the model. Try closing other apps or using a smaller model.</string>
+  <string name="benchmark_error_oom">The phone ran out of memory (RAM) while loading the model. Try closing other apps or using a smaller model.</string>
 
   <!-- BenchmarkViewModel: aggregation labels -->
   <!-- ModelImportDialog: edit dialog -->
@@ -1429,7 +1429,7 @@
   <string name="suggestion_port_bind_failure">The port is already in use by another app. Close the app occupying the port or change the port number in Settings.</string>
   <string name="suggestion_model_instance_null">The model is not loaded. Wait for loading to complete or restart the server.</string>
   <string name="suggestion_image_decode_failed">The base64 image data could not be decoded. Verify the data URI is correctly formatted (data:image/…;base64,…) and the base64 payload is not truncated.</string>
-  <string name="suggestion_oom">The device ran out of memory. Try closing other apps, using a smaller model, or reducing Max Tokens in Inference Settings.</string>
+  <string name="suggestion_oom">The phone ran out of memory (RAM). Try closing other apps, using a smaller model, or reducing Max Tokens in Inference Settings.</string>
 
   <!-- CopyUrlReceiver: clipboard label -->
   <string name="clipboard_label_endpoint">OlliteRT Endpoint</string>
@@ -1459,7 +1459,7 @@
   <string name="hf_files_title">Model files</string>
   <string name="hf_file_checking">Checking compatibility</string>
   <string name="hf_file_unknown">Compatibility unknown</string>
-  <string name="hf_file_too_large">Too large for this device\'s memory</string>
+  <string name="hf_file_too_large">Needs more RAM than this phone has</string>
   <string name="hf_file_other_hardware">Made for different hardware</string>
   <string name="variant_gpu_cpu">GPU / CPU</string>
   <string name="variant_needs_chip">Needs %1$s</string>
@@ -1482,7 +1482,7 @@
   <string name="variant_info_gpu_what">This variant runs on your device\'s graphics processor (GPU).</string>
   <string name="variant_info_cpu_what">This variant runs on your device\'s main processor (CPU).</string>
   <string name="variant_info_standard_phones">It works on most devices. Choose it if you are not sure.</string>
-  <string name="variant_info_context_up_to">The context size can be up to %1$,d tokens. A larger context uses more memory.</string>
+  <string name="variant_info_context_up_to">The context size can be up to %1$,d tokens. A larger context uses more RAM.</string>
   <plurals name="variants_show_unsupported">
     <item quantity="one">Show unsupported variant (%1$d)</item>
     <item quantity="other">Show unsupported variants (%1$d)</item>
@@ -1493,7 +1493,7 @@
   </plurals>
   <string name="hf_compatibility_info_tooltip">About compatibility checks</string>
   <string name="hf_compatibility_info_title">Compatibility checks</string>
-  <string name="hf_compatibility_info_body">OlliteRT reads a small part of each file to find the chip it was made for. It also compares the file size with half of your device\'s total memory. If a file cannot be read, OlliteRT uses the file name instead.\n\nThese are estimates only. OlliteRT does not run the model to verify that it works. You can still import an unsupported file.\n\nCheck the model page for requirements.</string>
+  <string name="hf_compatibility_info_body">OlliteRT reads a small part of each file to find the chip it was made for. It also compares the file size with half of the RAM of your phone. If a file cannot be read, OlliteRT uses the file name instead.\n\nThese are estimates only. OlliteRT does not run the model to verify that it works. You can still import an unsupported file.\n\nCheck the model page for requirements.</string>
   <string name="hf_sheet_import">Import Model</string>
   <string name="hf_sheet_copy_link">Copy model link</string>
   <string name="hf_sheet_no_files">This repository has no supported model files.</string>
