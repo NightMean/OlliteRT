@@ -171,7 +171,7 @@ class AudioTranscriptionHandler(
     val requestId = nextRequestId()
     logEvent("request_start id=$requestId logId=$logId endpoint=/v1/audio/transcriptions audioBytes=${audioBytes.size} model=${requestedModel?.let(BridgeUtils::safeClientLabel)} resolved=${model.name}")
     val inferenceStart = SystemClock.elapsedRealtime()
-    val (rawOutput, llmError) = inferenceRunner.runLlm(
+    val result = inferenceRunner.runLlm(
       model = model,
       prompt = hintText,
       requestId = requestId,
@@ -189,9 +189,7 @@ class AudioTranscriptionHandler(
 
     val elapsedMs = SystemClock.elapsedRealtime() - startMs
 
-    if (rawOutput == null) {
-      return handleBlockingInferenceError(llmError, logId, context)
-    }
+    val rawOutput = result.text ?: return handleBlockingInferenceError(result, logId, context)
 
     // Some models write thinking tags into the answer itself.
     val text = stripThinkingTags(rawOutput).trim()

@@ -16,6 +16,8 @@
 
 package com.ollitert.llm.server.service.inference
 
+import com.ollitert.llm.server.service.thermal.ThermalGuard
+
 import android.os.SystemClock
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.Model
@@ -63,7 +65,7 @@ class InferenceRunnerWarmupTest {
         onResult("Hello there", false, null)
         onResult("", true, null)
       }
-      val runner = InferenceRunner(mockk(relaxed = true), executor, Any(), {}, { _, _, _ -> }, { null })
+      val runner = InferenceRunner(mockk(relaxed = true), executor, Any(), {}, { _, _, _ -> }, { null }, ThermalGuard())
       val model = Model(name = "m").apply { instance = Any() }
 
       runner.warmUpModel(model)

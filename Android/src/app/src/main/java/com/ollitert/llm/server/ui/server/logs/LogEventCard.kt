@@ -279,7 +279,7 @@ private fun EventFooterBadges(parsedEvent: ParsedEventType?) {
   when (parsedEvent) {
     is ParsedEventType.Ready -> {
       Text(
-        text = stringResource(R.string.logs_event_ready),
+        text = stringResource(R.string.logs_event_loaded),
         style = MaterialTheme.typography.labelSmall,
         color = OlliteRTGreen400,
         fontWeight = FontWeight.SemiBold,

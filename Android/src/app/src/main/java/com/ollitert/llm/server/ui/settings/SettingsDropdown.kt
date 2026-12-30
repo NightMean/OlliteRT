@@ -64,7 +64,7 @@ internal fun <T> SettingsDropdown(
   enabled: Boolean = true,
   onOpen: () -> Unit = {},
 ) {
-  var expanded by remember { mutableStateOf(false) }
+  var expanded by remember(enabled) { mutableStateOf(false) }
   val selectedLabel = options.firstOrNull { it.value == selectedValue }?.label
     ?: options.firstOrNull()?.label.orEmpty()
   val arrowRotation by animateFloatAsState(

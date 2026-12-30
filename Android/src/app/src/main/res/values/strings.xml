@@ -266,6 +266,12 @@
   <string name="notif_action_stop_server">Stop Server</string>
   <string name="notif_action_copy_url">Copy URL</string>
   <string name="notif_server_running_title">OlliteRT Server Running</string>
+  <string name="notif_server_cooling_title">OlliteRT Server Cooling</string>
+  <string name="notif_server_paused_title">OlliteRT Server Paused</string>
+  <string name="notif_thermal_battery">Battery %1$.1f °C · Resume below %2$d °C</string>
+  <string name="notif_thermal_android">Android reports severe heat</string>
+  <string name="notif_thermal_waiting">Waiting for thermal readings</string>
+  <string name="notif_thermal_waiting_battery">Waiting for a battery reading below %1$d °C</string>
   <string name="notif_server_body_model">Model: %1$s</string>
   <plurals name="notif_server_body_requests">
     <item quantity="one">Requests: %1$d request</item>
@@ -350,6 +356,40 @@
   <string name="settings_confirm_clear_logs_desc">Show a confirmation dialog before clearing logs</string>
   <string name="settings_keep_partial_response">Keep Partial Response</string>
   <string name="settings_keep_partial_response_desc">Preserve incomplete response text in logs when a streaming request is cancelled by the client</string>
+  <string name="settings_thermal_protection">Thermal Protection</string>
+  <string name="settings_thermal_protection_desc">Stop generation and pause new requests at the battery limit or when Android reports severe heat. Resume automatically after cooling.</string>
+  <string name="settings_battery_temperature">Battery temperature</string>
+  <string name="settings_thermal_status">Android thermal status</string>
+  <string name="settings_battery_reading">%1$.1f °C</string>
+  <string name="settings_thermal_unavailable">Unavailable</string>
+  <string name="settings_thermal_normal">Normal</string>
+  <string name="settings_thermal_light">Light</string>
+  <string name="settings_thermal_moderate">Moderate</string>
+  <string name="settings_thermal_severe">Severe</string>
+  <string name="settings_thermal_critical">Critical</string>
+  <string name="settings_thermal_emergency">Emergency</string>
+  <string name="settings_thermal_shutdown">Shutdown</string>
+  <string name="settings_thermal_no_readings">No usable thermal readings. Wait for a reading before turning on protection.</string>
+  <string name="settings_thermal_waiting">No usable thermal readings. Inference stays paused until a reading returns.</string>
+  <string name="settings_thermal_android_only">Only Android thermal status is available.</string>
+  <string name="settings_thermal_battery_only">Only the battery limit is available.</string>
+  <string name="settings_thermal_zero">Android can report 0 °C when a reading fails. This value cannot confirm cooling.</string>
+  <string name="settings_thermal_unusual">Android reported an unusual battery temperature. Check the device.</string>
+  <string name="settings_thermal_unchanged">Android has reported the same temperature for at least 30 minutes. The reading may be stuck.</string>
+  <string name="settings_battery_limit">Battery Temperature Limit</string>
+  <string name="settings_battery_limit_desc">Pause inference when the battery reaches this temperature</string>
+  <string name="settings_battery_resume">Resume below %1$d °C</string>
+  <string name="temperature_celsius">%1$d °C</string>
+  <string name="thermal_android_paused">Inference paused · Android reports severe heat. Resumes after cooling.</string>
+  <string name="thermal_battery_paused">Inference paused · Battery %1$.1f °C\nResumes below %2$d °C</string>
+  <string name="thermal_limit_reached">The battery reached the temperature limit.</string>
+  <string name="thermal_recovered">Thermal protection allows new requests again.</string>
+  <string name="thermal_disabled">Thermal protection was turned off.</string>
+  <string name="thermal_missing">Inference paused · Waiting for temperature data</string>
+  <string name="thermal_android_only">Thermal protection · Android status only</string>
+  <string name="thermal_battery">Battery %1$.1f °C</string>
+  <string name="logs_thermal_paused">Inference Paused</string>
+  <string name="logs_thermal_resumed">Inference Resumed</string>
   <string name="settings_reject_when_busy">Reject Requests When Busy</string>
   <string name="settings_reject_when_busy_desc">Return an error immediately when a request is already being processed, instead of queueing</string>
 
@@ -817,7 +857,7 @@
   <string name="logs_audio_transcription_output">Transcription</string>
 
   <!-- LogEventCard: Footer badge -->
-  <string name="logs_event_ready">Ready</string>
+  <string name="logs_event_loaded">Loaded</string>
   <string name="logs_event_forced_transcription">Forced</string>
 
   <!-- LogBadges: HTTP status labels -->
@@ -871,6 +911,16 @@
   <string name="status_pill_stopped">STOPPED</string>
   <string name="status_pill_starting">STARTING</string>
   <string name="status_pill_running">RUNNING</string>
+  <string name="status_pill_cooling">COOLING</string>
+  <string name="status_pill_paused">PAUSED</string>
+  <string name="thermal_show_details">Show thermal protection details</string>
+  <string name="thermal_limit_label">Battery limit</string>
+  <string name="thermal_resume_label">Resume below</string>
+  <string name="thermal_pause_battery">The server is online. It will accept new requests when the battery cools down.</string>
+  <string name="thermal_pause_android">The server is online. It will accept new requests when Android no longer reports severe heat.</string>
+  <string name="thermal_pause_both">The server is online. It will accept new requests when the battery cools down and Android no longer reports severe heat.</string>
+  <string name="thermal_pause_missing_battery">The server is online. It needs a new battery reading to confirm that the battery has cooled down.</string>
+  <string name="thermal_pause_missing">The server is online. Generation is paused until Android reports a battery temperature or thermal status.</string>
   <string name="status_pill_error">ERROR</string>
   <string name="status_pill_processing">PROCESSING</string>
   <string name="status_pill_retrying_cpu">RETRYING ON CPU</string>

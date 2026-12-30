@@ -32,6 +32,7 @@ enum class EventCategory { GENERAL, MODEL, SETTINGS, SERVER, PROMPT, UPDATE }
 enum class ErrorKind(val category: ErrorCategory) {
   CONTEXT_OVERFLOW(ErrorCategory.INFERENCE),
   TIMEOUT(ErrorCategory.INFERENCE),
+  THERMAL(ErrorCategory.SYSTEM),
   MODEL_NOT_FOUND(ErrorCategory.MODEL_LOAD),
   MODEL_FILES_MISSING(ErrorCategory.MODEL_LOAD),
   PORT_BIND_FAILURE(ErrorCategory.NETWORK),

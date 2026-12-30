@@ -144,6 +144,8 @@ internal fun HomeAssistantCard(vm: SettingsViewModel, context: Context) {
         appendLine("        value_template: \"{{ value_json.accelerator | default('unknown') }}\"")
         appendLine("      - name: \"OlliteRT Idle\"")
         appendLine("        value_template: \"{{ value_json.is_idle_unloaded | default(false) }}\"")
+        appendLine("      - name: \"OlliteRT Thermal Protection\"")
+        appendLine("        value_template: \"{{ 'off' if value_json.thermal is not defined else ('ready' if value_json.thermal.accepting else 'paused') }}\"")
         appendLine("      - name: \"OlliteRT Requests\"")
         appendLine("        value_template: \"{{ value_json.metrics.requests_total | default(0) }}\"")
         appendLine("      - name: \"OlliteRT Errors\"")

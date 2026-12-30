@@ -17,12 +17,16 @@
 
 package com.ollitert.llm.server.service.inference
 
+import com.ollitert.llm.server.service.http.httpThermalPause
+import com.ollitert.llm.server.service.thermal.refusalMessage
+
 import com.ollitert.llm.server.common.ServerMetrics
 import android.content.Context
 import android.os.SystemClock
 import com.ollitert.llm.server.diagnostics.Log
 import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.data.model.CancelSource
+import com.ollitert.llm.server.data.model.ErrorKind
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
@@ -47,7 +51,9 @@ private const val TAG = "OlliteRT.InferenceStream"
 private const val WATCHDOG_INTERVAL_MS = 1_000L
 // Bounded buffer between native callback thread and SSE writer coroutine to prevent
 // unbounded memory growth when a remote client stops draining the socket.
-private const val STREAM_EVENT_CHANNEL_CAPACITY = 4096
+internal const val STREAM_EVENT_CHANNEL_CAPACITY = 4096
+internal const val STREAM_OVERFLOW_ERROR =
+  "The client read the answer too slowly, so the server stopped before the answer was complete. Send the request again."
 
 internal class InferenceStreamingCoordinator(
   private val context: Context,
@@ -89,6 +95,8 @@ internal class InferenceStreamingCoordinator(
     presencePenalty: Double?,
     maxOutputToken: Int?,
   ): HttpResponse {
+    val thermal = runtimeHealth.thermalGuard.state.value
+    if (thermal?.pause != null) return httpThermalPause(thermal.refusalMessage())
     val streamStartMs = SystemClock.elapsedRealtime()
     ServerMetrics.addTokensIn(estimateTokensLong(countedPrompt))
     ServerMetrics.recordModality(hasImages = images.isNotEmpty(), hasAudio = audioClips.isNotEmpty())
@@ -205,6 +213,26 @@ internal class InferenceStreamingCoordinator(
           }
         }
 
+        // The last event when the buffer has no space for it. Without it, an answer that was cut
+        // off ends like a complete one.
+        val eventAfterBuffer = AtomicReference<StreamEvent?>(null)
+
+        fun send(event: StreamEvent) {
+          val sendResult = channel.trySend(event)
+          if (!sendResult.isFailure || sendResult.isClosed) return
+          Log.w(TAG, "Stream event buffer overflow for $requestId; ending stalled stream")
+          val isLastEvent = event is StreamEvent.Error || (event is StreamEvent.Token && event.done)
+          val last = if (isLastEvent) event else StreamEvent.Error(STREAM_OVERFLOW_ERROR, ErrorKind.UNKNOWN)
+          eventAfterBuffer.compareAndSet(null, last)
+          channel.close()
+          inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
+        }
+
+        fun sendError(event: StreamEvent.Error) {
+          // A cancel closes the channel and has its own ending. Its error can arrive before the close.
+          if (!cancellationBridge.cancellationWasAccepted()) send(event)
+        }
+
         // The gateway limits the time of each generation, and a request can wait behind others
         // for longer than that. Only a runtime that hangs ends the stream from here.
         helperScope.launch {
@@ -214,7 +242,7 @@ internal class InferenceStreamingCoordinator(
             // A runtime that only ends slowly recovers, and the queue continues.
             quarantinedMs = if (runtimeHealth.isQuarantined()) quarantinedMs + WATCHDOG_INTERVAL_MS else 0L
             if (quarantinedMs <= STREAM_OUTER_TIMEOUT_SAFETY_BUFFER_SECONDS * 1000) continue
-            channel.trySend(StreamEvent.Error(INFERENCE_RUNTIME_QUARANTINED_ERROR))
+            sendError(StreamEvent.Error(INFERENCE_RUNTIME_QUARANTINED_ERROR))
             inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
             break
           }
@@ -238,25 +266,9 @@ internal class InferenceStreamingCoordinator(
           runInference = session::runInference,
           cancelInference = { ServerLlmModelHelper.stopResponse(model) },
           recoverConversation = session::recoverConversation,
-          onToken = { partial, done, thought ->
-            val sendResult = channel.trySend(StreamEvent.Token(partial, done, thought))
-            if (sendResult.isFailure && !sendResult.isClosed) {
-              Log.w(TAG, "Stream event buffer overflow for $requestId; cancelling stalled stream")
-              channel.close()
-              inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
-            }
-          },
-          onError = { error ->
-            // A cancel closes the channel and has its own ending. Its error can arrive before the close.
-            if (!cancellationBridge.cancellationWasAccepted()) {
-              val sendResult = channel.trySend(StreamEvent.Error(error))
-              if (sendResult.isFailure && !sendResult.isClosed) {
-                Log.w(TAG, "Stream error dropped due to full buffer for $requestId; closing stalled stream")
-                channel.close()
-                inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
-              }
-            }
-          },
+          onToken = { partial, done, thought -> send(StreamEvent.Token(partial, done, thought)) },
+          onError = { sendError(StreamEvent.Error(it)) },
+          onThermalPause = { sendError(StreamEvent.Error(it.refusalMessage(), ErrorKind.THERMAL)) },
           onInferenceFinished = {
             state.markMetricsCompleted()
           },
@@ -272,6 +284,23 @@ internal class InferenceStreamingCoordinator(
           },
           runtimeHealth = runtimeHealth,
         )
+
+        suspend fun handle(event: StreamEvent) {
+          try {
+            when (event) {
+              is StreamEvent.Token ->
+                state.handleToken(event, format, writer, countedPrompt, maxOutputToken, prefs, streamPreview, channel, capturedNativeToolCalls)
+              is StreamEvent.Error -> state.handleError(event.error, writer, channel, format, event.kind)
+            }
+          } catch (t: Throwable) {
+            // Also an OutOfMemoryError, because the text of a long answer needs much memory.
+            if (t is OutOfMemoryError) System.gc()
+            // Nobody reads the rest of the answer, and the next request waits for the runtime.
+            inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
+            state.handleError(if (t is OutOfMemoryError) "out of memory" else "stream_write_failed", writer, channel, format)
+            emitDebugStackTrace(t, format.sourceTag, model.name)
+          }
+        }
 
         for (event in channel) {
           // The channel still delivers what it had when it was closed.
@@ -289,21 +318,10 @@ internal class InferenceStreamingCoordinator(
             break
           }
 
-          try {
-            when (event) {
-              is StreamEvent.Token ->
-                state.handleToken(event, format, writer, countedPrompt, maxOutputToken, prefs, streamPreview, channel, capturedNativeToolCalls)
-              is StreamEvent.Error -> state.handleError(event.error, writer, channel, format)
-            }
-          } catch (t: Throwable) {
-            // Also an OutOfMemoryError, because the text of a long answer needs much memory.
-            if (t is OutOfMemoryError) System.gc()
-            // Nobody reads the rest of the answer, and the next request waits for the runtime.
-            inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
-            state.handleError(if (t is OutOfMemoryError) "out of memory" else "stream_write_failed", writer, channel, format)
-            emitDebugStackTrace(t, format.sourceTag, model.name)
-          }
+          handle(event)
         }
+        val isEndedByOthers = writer.isCancelled || cancellationBridge.cancellationWasAccepted()
+        if (!state.inferenceCompleted && !isEndedByOthers) eventAfterBuffer.get()?.let { handle(it) }
         if (!state.inferenceCompleted) {
           state.markCompleted()
           state.logCancellation()

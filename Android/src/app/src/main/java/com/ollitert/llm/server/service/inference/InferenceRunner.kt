@@ -17,9 +17,10 @@
 
 package com.ollitert.llm.server.service.inference
 
+import com.ollitert.llm.server.service.thermal.ThermalGuard
+
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.maxContextTokens
-import com.ollitert.llm.server.diagnostics.knownPartsOf
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -76,6 +77,7 @@ internal data class LlmRunResult(
   val generatedChunks: Int = 0,
   val ttfbMs: Long = 0L,
   val totalMs: Long = 0L,
+  val errorKind: ErrorKind? = null,
 ) {
   /** Adds the thinking in front of [answer] in the format that OpenAI-style clients get. */
   fun withThinking(answer: String): String =
@@ -104,11 +106,14 @@ class InferenceRunner(
   private val logEvent: (String) -> Unit,
   private val emitDebugStackTrace: (Throwable, source: String, modelName: String?) -> Unit,
   private val buildSystemInstruction: (modelName: String) -> Contents?,
+  thermalGuard: ThermalGuard,
 ) {
 
-  private val runtimeHealth = InferenceRuntimeHealth()
+  private val runtimeHealth = InferenceRuntimeHealth(thermalGuard)
 
   fun hasActiveWork(): Boolean = runtimeHealth.hasActiveWork()
+
+  fun isQuarantined(): Boolean = runtimeHealth.isQuarantined()
 
   private val streamingCoordinator = InferenceStreamingCoordinator(
     context = context,
@@ -177,10 +182,9 @@ class InferenceRunner(
     presencePenalty: Double? = null,
     // No default: a caller that forgets the limit must not compile.
     maxOutputToken: Int?,
-    // False for the warmup, which is not a request of a client.
-    recordRequestMetrics: Boolean = true,
+    isWarmup: Boolean = false,
   ): LlmRunResult {
-    if (recordRequestMetrics) {
+    if (!isWarmup) {
       // Track input tokens (rough estimate: ~4 chars per token)
       ServerMetrics.addTokensIn(estimateTokensLong(countedPrompt ?: prompt))
       ServerMetrics.recordModality(hasImages = images.isNotEmpty(), hasAudio = audioClips.isNotEmpty())
@@ -248,6 +252,7 @@ class InferenceRunner(
       elapsedMs = { SystemClock.elapsedRealtime() },
       onCaughtThrowable = { t -> emitDebugStackTrace(t, "execute", model.name) },
       onExecutionReady = cancellationBridge::attach,
+      isWarmup = isWarmup,
       runtimeHealth = runtimeHealth,
     )
     if (logId != null) RequestLogStore.unregisterCancellation(logId)
@@ -271,8 +276,8 @@ class InferenceRunner(
 
     return if (result.error != null) {
       // Error counting is done by the caller after classifying the error via enrichLlmError()
-      logEvent("request_error id=$requestId endpoint=$endpoint error=${knownPartsOf(result.error)} totalMs=${result.totalMs} ttfbMs=${result.ttfbMs} outputChars=${result.output?.length ?: 0}")
-      LlmRunResult(text = null, error = result.error)
+      logEvent("request_error id=$requestId endpoint=$endpoint error=${InferenceMetricsCollector.loggableError(result.error, result.errorKind)} totalMs=${result.totalMs} ttfbMs=${result.ttfbMs} outputChars=${result.output?.length ?: 0}")
+      LlmRunResult(text = null, error = result.error, errorKind = result.errorKind)
     } else {
       val outputLen = result.output?.length ?: 0
       val thinkingLen = result.thinking?.length ?: 0
@@ -282,7 +287,7 @@ class InferenceRunner(
         estimateTokensLongByLength(thinkingLen) +
         estimateTokensLong(convertedNativeCalls.joinToString("") { it.function.arguments })
       val maxCtx = model.maxContextTokens?.toLong() ?: 0L
-      if (recordRequestMetrics) {
+      if (!isWarmup) {
         ServerMetrics.addTokens(outputTokens)
         ServerMetrics.recordLatency(result.totalMs)
         ServerMetrics.recordTtfb(result.ttfbMs)
@@ -582,9 +587,9 @@ class InferenceRunner(
    */
   // Safe to use runBlocking: only called from OlliteRT-ModelLoad thread, never main thread.
   @WorkerThread
-  fun warmUpModel(model: Model) {
-    InferenceWarmupHelper.warmUpModel(context, model) { m, p, reqId, ep, timeout, eagerVision ->
-      runLlm(m, p, reqId, ep, timeoutSeconds = timeout, eagerVisionInit = eagerVision, maxOutputToken = null, recordRequestMetrics = false)
+  fun warmUpModel(model: Model): Boolean {
+    return InferenceWarmupHelper.warmUpModel(context, model) { m, p, reqId, ep, timeout, eagerVision ->
+      runLlm(m, p, reqId, ep, timeoutSeconds = timeout, eagerVisionInit = eagerVision, maxOutputToken = null, isWarmup = true)
     }
   }
 
@@ -647,8 +652,8 @@ class InferenceRunner(
      *
      * Also returns the [ErrorKind] so callers can use it for metrics and API responses.
      */
-    fun enrichLlmError(error: String, context: Context): Pair<String, ErrorKind> =
-      InferenceMetricsCollector.enrichLlmError(error, context)
+    fun enrichLlmError(error: String, context: Context, kind: ErrorKind? = null): Pair<String, ErrorKind> =
+      InferenceMetricsCollector.enrichLlmError(error, context, kind)
 
     /**
      * Extract actual token counts from LiteRT error messages.

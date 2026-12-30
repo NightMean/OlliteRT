@@ -16,6 +16,8 @@
 
 package com.ollitert.llm.server.ui.server
 
+import com.ollitert.llm.server.service.thermal.ThermalGuard
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -43,10 +45,12 @@ import com.ollitert.llm.server.service.stop
 @HiltViewModel
 class ServerViewModel @Inject constructor(
   @param:ApplicationContext private val context: Context,
+  thermalGuard: ThermalGuard,
   private val serverStateRepository: ServerStateRepository = DefaultServerStateRepository(),
   private val preferencesRepository: PreferencesRepository = DefaultPreferencesRepository(context),
 ) : ViewModel() {
 
+  internal val thermalState = thermalGuard.state
   val lifecycleState = serverStateRepository.lifecycleState
   val status = serverStateRepository.status
   val isInferring = serverStateRepository.isInferring

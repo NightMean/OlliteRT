@@ -17,6 +17,8 @@
 package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.data.prefs.isHaIntegrationEnabled
+import com.ollitert.llm.server.service.thermal.ThermalGuard
+import com.ollitert.llm.server.service.thermal.refusalMessage
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.ServerNetworkMonitor
 import com.ollitert.llm.server.service.http.*
@@ -60,6 +62,7 @@ private const val REOPEN_STOP_TIMEOUT_MS = 500L
 private const val ANSWER_FLUSH_MS = 100L
 
 class KtorServer(
+  internal val thermalGuard: ThermalGuard,
   private val port: Int,
   private val bindHost: String,
   initialClientIpAccessPolicy: ClientIpAccessPolicy,
@@ -229,6 +232,14 @@ class KtorServer(
     )
   }
 
+  internal suspend fun refuseIfPaused(call: ApplicationCall, anthropic: Boolean = false): Boolean {
+    val snapshot = thermalGuard.state.value
+    if (snapshot?.pause == null) return false
+    val error = httpThermalPause(snapshot.refusalMessage())
+    withGetLogging(call) { if (anthropic) toAnthropicError(json, error) else error }
+    return true
+  }
+
   internal suspend fun withRequestLogging(
     call: ApplicationCall,
     admitModelRequest: Boolean = false,
@@ -243,6 +254,7 @@ class KtorServer(
       prefs: RequestPrefsSnapshot,
     ) -> HttpResponse,
   ) {
+    if (admitModelRequest && refuseIfPaused(call, anthropicRequest)) return
     val permit = if (inferenceRequest) {
       requestBodyAdmission.tryAcquire()
     } else {
@@ -291,7 +303,10 @@ class KtorServer(
   internal suspend fun handleServerInfo(call: ApplicationCall) {
     withGetLogging(call) {
       val body = PayloadBuilders.serverInfo(
-        defaultModel, keepAliveUnloadedModelName, modelLifecycle.modelCatalogMerger,
+        activeModel = defaultModel,
+        inferenceAvailable = modelLifecycle.canAnswerRequests() && thermalGuard.state.value?.pause == null,
+        idleUnloadedModelName = keepAliveUnloadedModelName,
+        modelCatalogMerger = modelLifecycle.modelCatalogMerger,
       )
       httpOkJson(body)
     }
@@ -316,7 +331,7 @@ class KtorServer(
     val includeMetrics =
       call.request.queryParameters["metrics"]?.equals("true", ignoreCase = true) == true
     val response = httpOkJson(
-      PayloadBuilders.health(defaultModel, keepAliveUnloadedModelName, includeMetrics),
+      PayloadBuilders.health(defaultModel, keepAliveUnloadedModelName, includeMetrics, thermalGuard.state.value),
     )
     val prefs = ServerPrefs.captureRequestSnapshot(serviceContext)
     if (prefs.hideHealthLogs) {

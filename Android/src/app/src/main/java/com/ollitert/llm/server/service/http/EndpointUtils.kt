@@ -84,11 +84,12 @@ internal fun unsupportedMediaError(model: Model, messages: List<ChatMessage>, en
 }
 
 internal fun handleBlockingInferenceError(
-  llmError: String?,
+  result: LlmRunResult,
   logId: String?,
   context: Context,
 ): HttpResponse {
-  val (errorMsg, kind) = InferenceRunner.enrichLlmError(llmError ?: "llm error", context)
+  val llmError = result.error
+  val (errorMsg, kind) = InferenceRunner.enrichLlmError(llmError ?: "llm error", context, result.errorKind)
   ServerMetrics.incrementErrorCount(kind.category)
   val suggestion = ErrorSuggestions.suggest(kind, context)
   if (logId != null) {
@@ -105,6 +106,7 @@ internal fun handleBlockingInferenceError(
       )
     }
   }
+  if (kind == ErrorKind.THERMAL) return httpThermalPause(errorMsg)
   // The request itself is the problem here. With a 500, clients send the same request again.
   val isClientError = kind == ErrorKind.CONTEXT_OVERFLOW
   val response = httpJsonError(if (isClientError) 400 else 500, errorMsg, suggestion, kind)

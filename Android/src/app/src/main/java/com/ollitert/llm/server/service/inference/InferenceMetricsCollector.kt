@@ -27,6 +27,7 @@ import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.isVerboseDebugEnabled
 import com.ollitert.llm.server.diagnostics.ERROR_ORIGIN
+import com.ollitert.llm.server.diagnostics.knownPartsOf
 
 /**
  * Handles LLM error classification, token extraction, and verbose inference metrics logging.
@@ -51,12 +52,16 @@ object InferenceMetricsCollector {
    *
    * Also returns the [ErrorKind] so callers can use it for metrics and API responses.
    */
-  fun enrichLlmError(error: String, context: Context): Pair<String, ErrorKind> {
-    val kind = classifyLlmError(error)
+  fun enrichLlmError(error: String, context: Context, knownKind: ErrorKind? = null): Pair<String, ErrorKind> {
+    val kind = knownKind ?: classifyLlmError(error)
     val suggestion = ErrorSuggestions.suggest(kind, context)
     val enriched = if (suggestion != null) "$error — $suggestion" else error
     return enriched to kind
   }
+
+  /** The app writes these texts itself, so they cannot quote a request. */
+  fun loggableError(error: String, knownKind: ErrorKind?): String =
+    if (knownKind == ErrorKind.THERMAL || error == STREAM_OVERFLOW_ERROR) error else knownPartsOf(error)
 
   internal fun classifyLlmError(error: String): ErrorKind {
     val origin = ERROR_ORIGIN.find(error) ?: return ErrorKind.UNKNOWN_LITERT

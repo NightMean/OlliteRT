@@ -16,6 +16,8 @@
 
 package com.ollitert.llm.server.service
 
+import com.ollitert.llm.server.service.thermal.ThermalGuard
+
 import android.content.Context
 import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.data.prefs.ClientIpAccessPolicy
@@ -41,6 +43,7 @@ data class ServerPipeline(
 object ServerServicePipelineFactory {
 
   fun createPipeline(
+    thermalGuard: ThermalGuard,
     context: Context,
     port: Int,
     bindHost: String,
@@ -55,6 +58,7 @@ object ServerServicePipelineFactory {
   ): ServerPipeline {
     val executor = Executors.newSingleThreadExecutor()
     val runner = InferenceRunner(
+      thermalGuard = thermalGuard,
       context = context,
       executor = executor,
       inferenceLock = inferenceLock,
@@ -83,6 +87,7 @@ object ServerServicePipelineFactory {
       nextRequestId = nextRequestId,
     )
     val server = KtorServer(
+      thermalGuard = thermalGuard,
       port = port,
       bindHost = bindHost,
       initialClientIpAccessPolicy = clientIpAccessPolicy,

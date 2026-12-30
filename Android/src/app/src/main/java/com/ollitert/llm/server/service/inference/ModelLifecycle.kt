@@ -178,6 +178,9 @@ class ModelLifecycle(
    * engine must not be closed during that time.
    */
   @Volatile internal var hasNativeWork: () -> Boolean = { false }
+
+  /** True while the runtime refuses all requests because an earlier one did not stop. */
+  @Volatile internal var isRuntimeBlocked: () -> Boolean = { false }
   @Volatile private var idleCleanupFinished: CountDownLatch? = null
   private data class EmergencyUnloadState(
     val model: Model,
@@ -293,6 +296,16 @@ class ModelLifecycle(
         }
       }
     }
+  }
+
+  /**
+   * False while [tryAcquireRequestAdmission], [selectModel] or the runtime refuses every request.
+   * A model that is busy or unloaded after its idle time can still answer.
+   */
+  internal fun canAnswerRequests(): Boolean = synchronized(keepAliveLock) {
+    if (isDestroyed || emergencyUnloadState != null || isRuntimeBlocked()) return false
+    defaultModel != null ||
+      (keepAliveUnloadedModelName != null && SystemClock.elapsedRealtime() >= nextIdleReloadAtMs)
   }
 
   internal fun activeRequestAdmissionCount(): Int =

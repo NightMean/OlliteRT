@@ -52,6 +52,7 @@ object ErrorSuggestions {
       else -> R.string.suggestion_context_overflow
     }
     ErrorKind.TIMEOUT -> R.string.suggestion_timeout
+    ErrorKind.THERMAL -> null
     ErrorKind.MODEL_NOT_FOUND -> R.string.suggestion_model_not_found
     ErrorKind.MODEL_FILES_MISSING -> R.string.suggestion_model_files_missing
     ErrorKind.PORT_BIND_FAILURE -> R.string.suggestion_port_bind_failure

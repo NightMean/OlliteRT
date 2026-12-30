@@ -136,7 +136,7 @@ internal class CompletionsHandler(
         presencePenalty = presencePenalty,
         maxOutputToken = maxOutputTokens,
       )
-      if (result.text == null) return handleBlockingInferenceError(result.error, logId, context)
+      if (result.text == null) return handleBlockingInferenceError(result, logId, context)
 
       val (answer, stopSequenceTriggered) = InferenceRunner.applyStopSequences(result.text, stopSeqs)
       val text = result.withThinking(answer)

@@ -220,7 +220,7 @@ internal class ResponsesHandler(
         prepareConversation = prepareConversation,
         maxOutputToken = maxOutputTokens,
       )
-      val answer = result.text ?: return handleBlockingInferenceError(result.error, logId, context)
+      val answer = result.text ?: return handleBlockingInferenceError(result, logId, context)
       val text = result.withThinking(answer)
 
       // Check if the model output contains tool call(s)

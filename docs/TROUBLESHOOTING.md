@@ -18,7 +18,7 @@ See the [Client Setup Guide](CLIENT_SETUP.md) for step-by-step connection instru
 
 1. **Check the IP address** — The Status screen shows the server's IP and port. Make sure your client is using exactly that URL (e.g. `http://192.168.1.100:8000/v1`)
 2. **Same network** — Your client and phone must be on the same Wi-Fi network
-3. **Server is running** — Check the Status screen shows "Running" (not "Loading" or "Stopped")
+3. **Server status** — **RUNNING** and **PROCESSING** mean the server is online. **COOLING** and **PAUSED** mean it is online but [thermal protection](#503-thermal-protection-paused-inference) is blocking generation.
 4. **Listener scope** — In Settings → Server Configuration, **This device only (loopback)** intentionally rejects connections from other devices. Select **Local network** or a reachable custom address
 5. **Client IP access** — Verify the Status screen does not show an allow/block policy that excludes the client
 6. **Port not blocked** — Some routers block inter-device communication (AP isolation). Check your router settings
@@ -40,6 +40,14 @@ The active Client IP access policy rejected the client's direct network address.
 ### "503 Model is reloading after idle timeout, please retry"
 
 The model was unloaded by [keep-alive](FAQ.md#what-is-keep-alive--idle-unload) and is currently reloading because another request triggered the reload. Retry after a few seconds — the model will be ready once the reload completes.
+
+### "503 Thermal protection paused inference"
+
+The foreground notification shows **OlliteRT Server Cooling** when the phone is hot or **OlliteRT Server Paused** when a required reading is missing. Expand it to check the reason and the battery temperature needed for recovery, if applicable.
+
+Tap **COOLING** or **PAUSED** in the top bar to see what the server is waiting for. **COOLING** means the battery reached its limit or Android reports severe heat. **PAUSED** means the server needs a usable reading. The server stays online and accepts new requests automatically once the conditions clear. Send interrupted requests again. See [Thermal protection](api/API.md#thermal-protection) for the limits and the `thermal.reason` field in `/health`.
+
+Tap **Settings** in the pop-up to see the current readings in **General → Thermal Protection**. Clear the search to see all settings. The temperature is for the battery. Android reports throttling separately. Some phones always report a normal thermal status. If the battery temperature looks wrong, compare it before and after generation. Settings warns when Android repeatedly reports the same temperature for at least 30 minutes of monitoring. A steady reading can be genuine, so this warning alone does not stop generation.
 
 ### "503 No model is currently loaded"
 

@@ -31,6 +31,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import com.ollitert.llm.server.data.model.ErrorKind
+import com.ollitert.llm.server.service.thermal.ThermalSnapshot
+import com.ollitert.llm.server.service.thermal.refusalMessage
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.ScheduledFuture
@@ -48,6 +51,7 @@ data class InferenceResult(
   val generatedChunks: Int = 0,
   /** Partial text/thinking accumulated before cancellation, when available. */
   val partialOutput: String? = null,
+  val errorKind: ErrorKind? = null,
 )
 
 typealias InferenceFn = (
@@ -88,9 +92,10 @@ object InferenceGateway {
       Thread(task, "OlliteRT-CancelSettlement").apply { isDaemon = true }
     }.apply { removeOnCancelPolicy = true }
 
-  internal enum class CancellationReason {
-    CALLER,
-    EXTERNAL,
+  internal sealed interface CancellationReason {
+    data object CALLER : CancellationReason
+    data object EXTERNAL : CancellationReason
+    data class Thermal(val snapshot: ThermalSnapshot) : CancellationReason
   }
 
   internal interface InferenceControl {
@@ -126,6 +131,7 @@ object InferenceGateway {
    */
   private class RequestExecution(
     private val cancelNative: () -> Unit,
+    private val onCancelledInQueue: () -> Unit,
     private val onNativeCancellationStarting: (RequestExecution) -> Unit,
   ) : InferenceControl {
     private val terminalSignal = CountDownLatch(1)
@@ -139,6 +145,7 @@ object InferenceGateway {
       val accepted = complete(ExecutionOutcome.Cancelled(reason))
       // Nothing to settle for a request that still waits in the queue.
       if (accepted && phase.compareAndSet(ExecutionPhase.QUEUED, ExecutionPhase.FINISHED)) {
+        onCancelledInQueue()
         settledSignal.countDown()
       }
       return accepted
@@ -203,13 +210,12 @@ object InferenceGateway {
       }
     }
 
-    /**
-     * A cancelled request is answered at once, as in a stream: its cleanup can take seconds, and
-     * a server that stops closes the connection before. Other results wait for their cleanup.
-     */
-    fun awaitAnswer() {
+    fun awaitAnswer(isWarmup: Boolean) {
       terminalSignal.await()
-      if (outcome.get() !is ExecutionOutcome.Cancelled) settledSignal.await()
+      // Clients need the cancellation immediately. Warmup owns an unpublished engine:
+      // only settlement can release it to the loader, even if the watchdog quarantines
+      // the runtime. A replacement load already has a bounded wait for this load job.
+      if (isWarmup || outcome.get() !is ExecutionOutcome.Cancelled) settledSignal.await()
     }
 
     /** Timed variant — returns false when settlement did not finish within [timeoutMs]. */
@@ -250,6 +256,7 @@ object InferenceGateway {
     recoverConversation: (afterError: Boolean) -> Unit = { resetConversation() },
     onToken: (partial: String, done: Boolean, thought: String?) -> Unit,
     onError: (error: String) -> Unit,
+    onThermalPause: (ThermalSnapshot) -> Unit = { onError(it.refusalMessage()) },
     onInferenceFinished: () -> Unit = {},
     onCaughtThrowable: ((Throwable) -> Unit)? = null,
     onExecutionReady: ((InferenceControl) -> Unit)? = null,
@@ -264,20 +271,33 @@ object InferenceGateway {
     }
     val execution = RequestExecution(
       cancelNative = cancelInference,
+      onCancelledInQueue = { runtimeHealth.markSettled(runtimeOwner) },
       onNativeCancellationStarting = { pendingExecution ->
         monitorSettlement(
           pendingExecution, runtimeHealth, runtimeOwner, postCancelSettlementTimeoutMs, "cancellation",
         )
       },
     )
+    val refusal = runtimeHealth.thermalGuard.admit(runtimeOwner) { snapshot ->
+      // The writer must also hear about queued work, even if an earlier native call hangs.
+      if (execution.cancel(CancellationReason.Thermal(snapshot))) {
+        try {
+          onThermalPause(snapshot)
+        } catch (t: Throwable) {
+          reportGatewayFailure(onCaughtThrowable, "Thermal cancellation callback failed", t)
+        }
+      }
+    }
+    if (refusal != null) {
+      runtimeHealth.markSettled(runtimeOwner)
+      onThermalPause(refusal)
+      return
+    }
     onExecutionReady?.invoke(execution)
     try {
       executor.execute {
         synchronized(inferenceLock) {
-          if (!execution.beginPreparation()) {
-            runtimeHealth.markSettled(runtimeOwner)
-            return@synchronized
-          }
+          if (!execution.beginPreparation()) return@synchronized
           val startMonitor = monitorSettlement(execution, runtimeHealth, runtimeOwner, startLimitMs, "start")
           val terminal = try {
             resetConversation()
@@ -309,12 +329,11 @@ object InferenceGateway {
               ExecutionOutcome.Success -> Unit
               ExecutionOutcome.Stopped -> Unit
               ExecutionOutcome.Timeout -> onError("timeout")
-              is ExecutionOutcome.Cancelled -> onError(
-                when (terminal.reason) {
-                  CancellationReason.CALLER -> "client_disconnected"
-                  CancellationReason.EXTERNAL -> "cancelled"
-                }
-              )
+              is ExecutionOutcome.Cancelled -> when (terminal.reason) {
+                CancellationReason.CALLER -> onError("client_disconnected")
+                CancellationReason.EXTERNAL -> onError("cancelled")
+                is CancellationReason.Thermal -> Unit // Already delivered by the listener.
+              }
               is ExecutionOutcome.Error -> onError(terminal.message)
             }
           } catch (t: Throwable) {
@@ -334,9 +353,9 @@ object InferenceGateway {
       }
     } catch (t: Throwable) {
       reportGatewayFailure(onCaughtThrowable, "Streaming executor rejected inference", t)
-      execution.complete(ExecutionOutcome.Error("executor_rejected"))
+      val rejected = execution.complete(ExecutionOutcome.Error("executor_rejected"))
       try {
-        onError("executor_rejected")
+        if (rejected) onError("executor_rejected")
       } catch (callbackFailure: Throwable) {
         reportGatewayFailure(onCaughtThrowable, "Streaming rejection callback failed", callbackFailure)
       } finally {
@@ -372,6 +391,7 @@ object InferenceGateway {
     runtimeHealth: InferenceRuntimeHealth = InferenceRuntimeHealth(),
     postCancelSettlementTimeoutMs: Long = POST_CANCEL_SETTLEMENT_TIMEOUT_MS,
     startLimitMs: Long = INFERENCE_START_LIMIT_MS,
+    isWarmup: Boolean = false,
   ): InferenceResult {
     val bufferLock = Any()
     val sb = StringBuilder()
@@ -391,21 +411,33 @@ object InferenceGateway {
     }
     val execution = RequestExecution(
       cancelNative = cancelInference,
+      onCancelledInQueue = { runtimeHealth.markSettled(runtimeOwner) },
       onNativeCancellationStarting = { pendingExecution ->
         monitorSettlement(
           pendingExecution, runtimeHealth, runtimeOwner, postCancelSettlementTimeoutMs, "cancellation",
         )
       },
     )
+    val refusal = runtimeHealth.thermalGuard.admit(runtimeOwner) { snapshot ->
+      execution.cancel(CancellationReason.Thermal(snapshot))
+    }
+    if (refusal != null) {
+      runtimeHealth.markSettled(runtimeOwner)
+      return InferenceResult(
+        output = null,
+        thinking = null,
+        error = refusal.refusalMessage(),
+        errorKind = ErrorKind.THERMAL,
+        totalMs = elapsedMs() - startMs,
+        ttfbMs = -1,
+      )
+    }
     onExecutionReady?.invoke(execution)
 
     try {
       executor.execute {
         synchronized(inferenceLock) {
-          if (!execution.beginPreparation()) {
-            runtimeHealth.markSettled(runtimeOwner)
-            return@synchronized
-          }
+          if (!execution.beginPreparation()) return@synchronized
           val startMonitor = monitorSettlement(execution, runtimeHealth, runtimeOwner, startLimitMs, "start")
           try {
             resetConversation()
@@ -469,7 +501,7 @@ object InferenceGateway {
 
     try {
       withContext(Dispatchers.IO) {
-        runInterruptible { execution.awaitAnswer() }
+        runInterruptible { execution.awaitAnswer(isWarmup) }
       }
     } catch (_: InterruptedException) {
       execution.cancel(CancellationReason.CALLER)
@@ -501,6 +533,7 @@ object InferenceGateway {
       is ExecutionOutcome.Cancelled -> when (outcome.reason) {
         CancellationReason.CALLER -> "client_disconnected"
         CancellationReason.EXTERNAL -> "cancelled"
+        is CancellationReason.Thermal -> outcome.reason.snapshot.refusalMessage()
       }
       is ExecutionOutcome.Error -> outcome.message
     }
@@ -524,6 +557,8 @@ object InferenceGateway {
       output = if (finalError != null) null else capturedOutput,
       thinking = if (finalError != null) null else capturedThinking,
       error = finalError,
+      errorKind = if (outcome is ExecutionOutcome.Cancelled && outcome.reason is CancellationReason.Thermal)
+        ErrorKind.THERMAL else null,
       totalMs = totalMs,
       ttfbMs = capturedFirstTokenMs ?: -1,
       generatedChunks = capturedChunks,

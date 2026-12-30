@@ -36,6 +36,7 @@ OlliteRT's `GET /health?metrics=true` endpoint returns a JSON payload with serve
 | Thinking | `thinking_enabled` | Whether chain-of-thought mode is active |
 | Speculative Decoding | `speculative_decoding_enabled` | Whether MTP is active |
 | Accelerator | `accelerator` | `GPU`, `CPU`, `NPU`, `TPU`, or `unknown` |
+| Thermal Protection | `thermal.accepting` | `true` when heat allows inference, `false` when paused. The `thermal` object is absent when protection is off. |
 | Idle Unloaded | `is_idle_unloaded` | `true` if model was unloaded by keep-alive |
 | Requests | `metrics.requests_total` | Total requests processed |
 | Errors | `metrics.errors_total` | Total request errors |
@@ -81,6 +82,8 @@ rest:
         value_template: "{{ value_json.accelerator | default('unknown') }}"
       - name: "OlliteRT Idle"
         value_template: "{{ value_json.is_idle_unloaded | default(false) }}"
+      - name: "OlliteRT Thermal Protection"
+        value_template: "{{ 'off' if value_json.thermal is not defined else ('ready' if value_json.thermal.accepting else 'paused') }}"
       - name: "OlliteRT Requests"
         value_template: "{{ value_json.metrics.requests_total | default(0) }}"
       - name: "OlliteRT Errors"

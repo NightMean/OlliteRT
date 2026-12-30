@@ -562,6 +562,7 @@ Returns server health status. Also available at `/v1/health`.
 | `model` | string | Currently loaded (or idle-unloaded) model name. Omitted if no model. |
 | `uptime_seconds` | integer | Seconds since server entered RUNNING state. Omitted if not running. |
 | `update_available` | boolean | `true` if a newer OlliteRT version exists |
+| `thermal` | object | Present when [Thermal Protection](#thermal-protection) is enabled. Check `thermal.accepting` before sending work. |
 
 ### Extended Response — `GET /health?metrics=true`
 
@@ -653,6 +654,7 @@ Returns server identity, version, status, update availability, and the full list
   "build": 42,
   "git_hash": "abc1234",
   "status": "running",
+  "inference_available": true,
   "model": "Gemma-4-E2B-it",
   "uptime_seconds": 3600,
   "update_available": false,
@@ -671,6 +673,7 @@ Returns server identity, version, status, update availability, and the full list
 | `build` | integer | Version code |
 | `git_hash` | string | Build git commit hash |
 | `status` | string | `running`, `idle` (keep-alive unloaded), `loading`, `stopped`, `error` |
+| `inference_available` | boolean | `false` while the server refuses every new generation: no model is loaded, the model is recovering from an error, or [Thermal Protection](#thermal-protection) paused inference. Being busy or `idle` does not by itself make it `false`. |
 | `model` | string | Currently loaded model name (omitted if none) |
 | `uptime_seconds` | integer | Seconds since RUNNING state (omitted if not running) |
 | `update_available` | boolean | `true` if a newer OlliteRT version exists |
@@ -725,7 +728,7 @@ The `type` is `invalid_request_error`, `authentication_error` (`401`), `permissi
 | `413` | Payload Too Large — request body exceeds size/part limit or chunked transfer-encoding used on a JSON POST |
 | `415` | Unsupported Media Type — missing or non-`application/json` `Content-Type` header on a JSON POST endpoint (including `/v1/server/*`) |
 | `500` | Internal server error |
-| `503` | Model not loaded, server not ready, or too many in-flight requests |
+| `503` | Model not loaded, server not ready, too many in-flight requests, or [thermal protection](#thermal-protection) active |
 
 A `500` after a timeout, a stop in the app, or a server stop, reload or model switch has the header `x-should-retry: false`, so that client libraries do not start the same generation again.
 
@@ -733,6 +736,36 @@ See [Troubleshooting → Connection Issues](../TROUBLESHOOTING.md#connection-iss
 
 ## Prometheus Metrics — `GET /metrics`
 
-Returns server metrics in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Includes 30 metrics (10 counters and 20 gauges) covering throughput, latency, token counts, memory, and more.
+Returns server metrics in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Includes up to 35 metrics (10 counters and 25 gauges) covering throughput, latency, token counts, memory, thermal state, and more.
 
 For the full list of metrics and Grafana setup, see the [Prometheus Integration Guide](../integrations/PROMETHEUS.md).
+
+## Thermal protection
+
+Open **Settings → General → Thermal Protection** to check the battery temperature and Android thermal status. These readings update while Settings is open, even when the server is stopped. Protection is off by default. Turn it on and save to apply it to a running server.
+
+- Choose a battery limit from 35 to 45 °C. The default is 42 °C. After reaching the limit, the battery must cool to **below** the limit minus 3 °C. With the default limit, 39 °C still counts as paused.
+- Android can also pause inference at severe thermal throttling or higher. Inference becomes available again when Android reports a lower level and the battery condition has cleared.
+- With only one usable reading, protection uses that reading. The battery limit is disabled if the battery reading is unavailable. You need at least one usable reading to turn on protection. If both disappear while it is on, inference pauses until a reading returns.
+- Android can report zero when a battery read fails. The server ignores 0 °C, values below −50 °C and readings from an absent battery. None of these can clear a battery heat pause. A reading above 100 °C still triggers the limit.
+
+The server stays online. A new generation or an interrupted blocking request returns `503` with `Retry-After` in seconds. A stream that already started ends with an error event. The message explains what caused the pause and when to retry. For example, “Thermal protection paused inference. Battery at 36.1 °C (limit 35 °C). Retry when the battery is below 32 °C.”
+
+Check `thermal.accepting` before sending a new request. The [server info](#server-info--get--get-v1-or-get-apiversion) and the [Prometheus metrics](#prometheus-metrics--get-metrics) also show the pause. The retry interval does not predict how long cooling will take. Interrupted answers do not continue automatically. Token counting, health checks and server controls remain available.
+
+Both `/health` and `/v1/health` include the following object while protection is on. These endpoints require no bearer token. A server with `status: "ok"` can still have `thermal.accepting` set to `false`.
+
+```json
+{
+  "thermal": {
+    "accepting": false,
+    "reason": "battery",
+    "battery_limit_c": 42,
+    "resume_below_c": 39,
+    "battery_c": 42.1,
+    "android_status": 0
+  }
+}
+```
+
+`reason` appears only while paused and is `battery`, `android`, or `unavailable`. Missing readings are omitted. `android_status` uses the [Android thermal status codes](https://developer.android.com/reference/android/os/PowerManager#THERMAL_STATUS_SEVERE).

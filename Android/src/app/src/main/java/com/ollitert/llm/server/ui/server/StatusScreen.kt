@@ -64,6 +64,7 @@ fun StatusScreen(
   modifier: Modifier = Modifier,
 ) {
   val status by serverViewModel.status.collectAsStateWithLifecycle()
+  val thermal by serverViewModel.thermalState.collectAsStateWithLifecycle()
   val modelName by serverViewModel.activeModelName.collectAsStateWithLifecycle()
   val modelSizeBytes by serverViewModel.activeModelSize.collectAsStateWithLifecycle()
   val port by serverViewModel.port.collectAsStateWithLifecycle()
@@ -185,6 +186,7 @@ fun StatusScreen(
 
       // Active model card
       ActiveModelCard(
+        thermal = thermal,
         status = status,
         modelName = modelName,
         modelSizeBytes = modelSizeBytes,

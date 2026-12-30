@@ -23,6 +23,7 @@ import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.service.inference.InferenceRunner
+import com.ollitert.llm.server.service.inference.ModelLifecycle
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -88,19 +89,7 @@ class ServerCleanupCoordinatorTest {
     ServerCleanupCoordinator.configureAwaitTimeoutMs { 20L }
     val runner = mockk<InferenceRunner>(relaxed = true)
     val generation = AtomicLong(1)
-    val loader = ServerModelLoader(
-      context = mockk(relaxed = true) { every { getString(R.string.error_previous_model_still_unloading) } returns "still unloading" },
-      modelLifecycle = mockk(relaxed = true) { every { keepAliveLock } returns Any() },
-      notificationManager = mockk(relaxed = true),
-      getInferenceRunner = { runner },
-      loadGeneration = generation,
-      pendingReloadAfterLoad = AtomicReference(),
-      onModelPublished = {},
-      onRunningShown = {},
-      onOomRecover = {},
-      emitDebugStackTrace = { _, _, _ -> },
-    )
-    val notification = LoadNotificationState("127.0.0.1", true, mockk(), mockk(), mockk(), mockk(), "")
+    val loader = createLoader(runner, generation)
     val model = Model(name = "new-model")
     val oldCleanup = CountDownLatch(1)
     mockkObject(ServerPrefs)
@@ -108,7 +97,7 @@ class ServerCleanupCoordinatorTest {
       every { ServerPrefs.isWarmupEnabled(any()) } returns true
 
       ServerMetrics.onServerStarting(8000, model.name)
-      loader.loadModelOnThread(model, generation.get(), notification, oldCleanup)
+      loader.loadModelOnThread(model, generation.get(), loadNotification(), oldCleanup)
 
       verify(exactly = 0) { runner.warmUpModel(any()) }
       assertEquals(ServerStatus.ERROR, ServerMetrics.status.value)
@@ -116,7 +105,7 @@ class ServerCleanupCoordinatorTest {
 
       oldCleanup.countDown()
       ServerMetrics.onServerStarting(8000, model.name)
-      loader.loadModelOnThread(model, generation.incrementAndGet(), notification, oldCleanup)
+      loader.loadModelOnThread(model, generation.incrementAndGet(), loadNotification(), oldCleanup)
 
       verify(exactly = 1) { runner.warmUpModel(model) }
       assertEquals(ServerStatus.RUNNING, ServerMetrics.status.value)
@@ -126,4 +115,54 @@ class ServerCleanupCoordinatorTest {
       RequestLogStore.resetForTesting()
     }
   }
+
+  @Test
+  fun heatDuringWarmupStillLoadsTheModelButNotAfterAStop() {
+    val runner = mockk<InferenceRunner>()
+    val lifecycle = mockk<ModelLifecycle>(relaxed = true) { every { keepAliveLock } returns Any() }
+    val generation = AtomicLong(1)
+    val loader = createLoader(runner, generation, lifecycle)
+    val model = Model(name = "new-model")
+    mockkObject(ServerPrefs)
+    try {
+      every { ServerPrefs.isWarmupEnabled(any()) } returns true
+      every { runner.warmUpModel(model) } answers {
+        generation.incrementAndGet()
+        false
+      }
+
+      loader.loadModelOnThread(model, generation.get(), loadNotification(), previousCleanup = null)
+
+      verify(exactly = 0) { lifecycle.initializeEngine(any()) }
+
+      every { runner.warmUpModel(model) } returns false
+      loader.loadModelOnThread(model, generation.get(), loadNotification(), previousCleanup = null)
+
+      verify(exactly = 1) { lifecycle.initializeEngine(model) }
+      assertEquals(ServerStatus.RUNNING, ServerMetrics.status.value)
+    } finally {
+      unmockkObject(ServerPrefs)
+      ServerMetrics.resetForTesting()
+      RequestLogStore.resetForTesting()
+    }
+  }
+
+  private fun createLoader(
+    runner: InferenceRunner,
+    generation: AtomicLong,
+    lifecycle: ModelLifecycle = mockk(relaxed = true) { every { keepAliveLock } returns Any() },
+  ) = ServerModelLoader(
+    context = mockk(relaxed = true) { every { getString(R.string.error_previous_model_still_unloading) } returns "still unloading" },
+    modelLifecycle = lifecycle,
+    notificationManager = mockk(relaxed = true),
+    getInferenceRunner = { runner },
+    loadGeneration = generation,
+    pendingReloadAfterLoad = AtomicReference(),
+    onModelPublished = {},
+    onRunningShown = {},
+    onOomRecover = {},
+    emitDebugStackTrace = { _, _, _ -> },
+  )
+
+  private fun loadNotification() = LoadNotificationState("127.0.0.1", true, mockk(), mockk(), mockk(), mockk(), "")
 }

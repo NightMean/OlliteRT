@@ -18,8 +18,8 @@
 package com.ollitert.llm.server.service
 
 import com.ollitert.llm.server.common.ServerMetrics
-import com.ollitert.llm.server.service.http.*
-import com.ollitert.llm.server.service.inference.*
+import com.ollitert.llm.server.service.thermal.ThermalPause
+import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -39,7 +39,7 @@ import com.ollitert.llm.server.data.prefs.isNotifShowRequestCount
  *
  * The server notification supports three states:
  * - **Loading:** indeterminate progress bar, no action buttons
- * - **Running:** model name, request count, API URL, Stop/Copy actions
+ * - **Running:** thermal availability, model name, request count, API URL, Stop/Copy actions
  * - **Error:** error message, Stop action only
  */
 object NotificationHelper {
@@ -76,6 +76,7 @@ object NotificationHelper {
     copyIntent: PendingIntent? = null,
     resetPositionIntent: PendingIntent? = null,
     showProgress: Boolean = false,
+    onlyAlertOnce: Boolean = false,
   ): Notification {
     val builder = NotificationCompat.Builder(context, CHANNEL_ID)
       .setContentTitle(title)
@@ -83,6 +84,7 @@ object NotificationHelper {
       .setStyle(NotificationCompat.BigTextStyle().bigText(text))
       .setSmallIcon(R.mipmap.ic_launcher_monochrome)
       .setContentIntent(contentIntent)
+      .setOnlyAlertOnce(onlyAlertOnce)
       .setOngoing(true)
     if (stopIntent != null) {
       builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, context.getString(R.string.notif_action_stop_server), stopIntent)
@@ -113,8 +115,9 @@ object NotificationHelper {
     copyIntent: PendingIntent? = null,
     resetPositionIntent: PendingIntent? = null,
     showProgress: Boolean = false,
+    onlyAlertOnce: Boolean = false,
   ) {
-    val notification = build(context, title, text, contentIntent, stopIntent, copyIntent, resetPositionIntent, showProgress)
+    val notification = build(context, title, text, contentIntent, stopIntent, copyIntent, resetPositionIntent, showProgress, onlyAlertOnce)
     val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
     if (mgr == null) {
       Log.e(TAG, "NotificationManager unavailable — cannot update notification")
@@ -135,7 +138,7 @@ object NotificationHelper {
    * @param cachedUpdateVersion The version string from the background update checker,
    *   or null if no update is available. Appended as a subtle extra line.
    */
-  fun refreshRunning(
+  internal fun refreshRunning(
     context: Context,
     modelName: String,
     endpointUrl: String,
@@ -144,21 +147,29 @@ object NotificationHelper {
     copyIntent: PendingIntent?,
     resetPositionIntent: PendingIntent?,
     cachedUpdateVersion: String?,
+    thermal: ThermalSnapshot?,
   ) {
     val text = buildRunningNotificationText(
       context = context,
       modelName = modelName,
       endpointUrl = endpointUrl,
       cachedUpdateVersion = cachedUpdateVersion,
+      thermal = thermal,
     )
+    val title = when {
+      thermal?.waitingForReading == true -> R.string.notif_server_paused_title
+      thermal?.pause != null -> R.string.notif_server_cooling_title
+      else -> R.string.notif_server_running_title
+    }
     update(
       context = context,
-      title = context.getString(R.string.notif_server_running_title),
+      title = context.getString(title),
       text = text,
       contentIntent = contentIntent,
       stopIntent = stopIntent,
       copyIntent = copyIntent,
       resetPositionIntent = resetPositionIntent,
+      onlyAlertOnce = true,
     )
   }
 
@@ -167,7 +178,21 @@ object NotificationHelper {
     modelName: String,
     endpointUrl: String,
     cachedUpdateVersion: String?,
+    thermal: ThermalSnapshot? = null,
   ): String = buildString {
+    // Android usually shows only the first line when the notification is collapsed.
+    if (thermal?.pause == ThermalPause.ANDROID) {
+      appendLine(context.getString(R.string.notif_thermal_android))
+    }
+    if (thermal?.batteryHot == true) {
+      val battery = thermal.batteryTenthsC
+      appendLine(
+        if (battery == null) context.getString(R.string.notif_thermal_waiting_battery, thermal.resumeBelowC)
+        else context.getString(R.string.notif_thermal_battery, battery / 10.0, thermal.resumeBelowC),
+      )
+    } else if (thermal?.pause == ThermalPause.UNAVAILABLE) {
+      appendLine(context.getString(R.string.notif_thermal_waiting))
+    }
     if (ServerPrefs.isNotifShowRequestCount(context)) {
       val count = ServerMetrics.requestCount.value
       append(context.resources.getQuantityString(R.plurals.notif_server_body_requests, count.toInt(), count))

@@ -122,6 +122,8 @@ See the [Security Guide](SECURITY.md) for more details.
 
 Running an LLM puts your GPU under load, comparable to playing a demanding game — roughly 5-10W (depending on phone model) while the model is generating responses, near-zero when idle with keep-alive unload enabled.
 
+For unattended use, you can turn on [Thermal Protection](api/API.md#thermal-protection) in **Settings → General**. Tap **COOLING** or **PAUSED** in the top bar to see when the server can accept new requests.
+
 > [!CAUTION]
 > For continuous use: keep the phone plugged in, remove the case for better heat dissipation, and place it on a cool, hard surface. Check the phone periodically for heat or battery swelling — especially older devices. Don't run OlliteRT on a phone that already has battery issues.
 
@@ -182,7 +184,7 @@ Yes. In Settings → Auto-Launch & Behavior:
 
 ### Why does OlliteRT show a persistent notification?
 
-OlliteRT uses a foreground service notification to keep the HTTP server running in the background — without it, Android could kill the server after some time. The notification also provides quick actions to **Stop Server** and **Copy URL** (the server endpoint for your clients).
+OlliteRT uses a foreground service notification to keep the HTTP server running in the background. It shows when [Thermal Protection](api/API.md#thermal-protection) pauses generation and why. You can still use **Stop Server** and **Copy URL** while generation is paused.
 
 ---
 

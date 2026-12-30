@@ -70,7 +70,7 @@ internal fun Routing.managementRoutes(server: KtorServer) {
           deviceAvailRamBytes = memory.deviceAvailRamBytes,
           deviceTotalRamBytes = memory.deviceTotalRamBytes,
         )
-        val body = PrometheusRenderer.render()
+        val body = PrometheusRenderer.render(thermal = thermalGuard.state.value)
         HttpResponse.PlainText(200, PrometheusRenderer.CONTENT_TYPE, body)
       }
     }

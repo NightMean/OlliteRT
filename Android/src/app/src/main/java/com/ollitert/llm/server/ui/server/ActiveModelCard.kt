@@ -16,6 +16,9 @@
 
 package com.ollitert.llm.server.ui.server
 
+import com.ollitert.llm.server.service.thermal.ThermalSnapshot
+import com.ollitert.llm.server.service.thermal.ThermalPause
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +63,7 @@ import java.util.Locale
 
 @Composable
 internal fun ActiveModelCard(
+  thermal: ThermalSnapshot?,
   status: ServerStatus,
   modelName: String?,
   modelSizeBytes: Long,
@@ -184,6 +188,21 @@ internal fun ActiveModelCard(
             text = stringResource(R.string.status_start_model_hint),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+          )
+        }
+        if (thermal != null && status == ServerStatus.RUNNING) {
+          val battery = thermal.batteryTenthsC
+          Text(
+            text = when (thermal.pause) {
+              ThermalPause.ANDROID -> stringResource(R.string.thermal_android_paused)
+              ThermalPause.BATTERY -> if (battery == null) stringResource(R.string.thermal_missing)
+                else stringResource(R.string.thermal_battery_paused, battery / 10.0, thermal.resumeBelowC)
+              ThermalPause.UNAVAILABLE -> stringResource(R.string.thermal_missing)
+              null -> if (battery == null) stringResource(R.string.thermal_android_only)
+                else stringResource(R.string.thermal_battery, battery / 10.0)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (thermal.pause == null) MaterialTheme.colorScheme.onSurfaceVariant else OlliteRTWarningYellow,
           )
         }
       }

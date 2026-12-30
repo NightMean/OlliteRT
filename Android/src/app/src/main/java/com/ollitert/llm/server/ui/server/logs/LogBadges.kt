@@ -106,6 +106,7 @@ internal fun StatusBadge(statusCode: Int, contextOverflow: Boolean = false, erro
 private fun errorKindLabel(errorKind: ErrorKind, statusCode: Int): String = when (errorKind) {
   ErrorKind.CONTEXT_OVERFLOW -> stringResource(R.string.logs_status_context_exceeded)
   ErrorKind.TIMEOUT -> stringResource(R.string.logs_error_kind_timeout)
+  ErrorKind.THERMAL -> stringResource(R.string.settings_thermal_protection)
   ErrorKind.OOM -> stringResource(R.string.logs_error_kind_oom)
   ErrorKind.MODEL_NOT_FOUND -> stringResource(R.string.logs_error_kind_model_not_found)
   ErrorKind.MODEL_FILES_MISSING -> stringResource(R.string.logs_error_kind_model_files_missing)

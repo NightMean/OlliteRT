@@ -16,6 +16,8 @@
 
 package com.ollitert.llm.server.data.repository
 
+import com.ollitert.llm.server.data.prefs.THERMAL_LIMIT
+
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.data.prefs.CLEANUP_AWAIT_TIMEOUT_SECONDS
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyConfig
@@ -43,6 +45,8 @@ class FakePreferencesRepository : PreferencesRepository {
   private var _logAutoDeleteMinutes: Long = 10080L
   private var _keepAliveEnabled: Boolean = false
   private var _keepAliveMinutes: Int = 5
+  private var thermalEnabled = false
+  private var batteryLimit = THERMAL_LIMIT.default
   private var _rejectWhenBusy: Boolean = false
   private var _verboseDebugEnabled: Boolean = false
   private var _haIntegrationEnabled: Boolean = false
@@ -118,6 +122,10 @@ class FakePreferencesRepository : PreferencesRepository {
   override fun setKeepAliveEnabled(enabled: Boolean) { this._keepAliveEnabled = enabled }
   override fun getKeepAliveMinutes(): Int = _keepAliveMinutes
   override fun setKeepAliveMinutes(minutes: Int) { this._keepAliveMinutes = minutes }
+  override fun isThermalProtectionEnabled() = thermalEnabled
+  override fun setThermalProtectionEnabled(enabled: Boolean) { thermalEnabled = enabled }
+  override fun getThermalLimit() = batteryLimit
+  override fun setThermalLimit(limitC: Int) { batteryLimit = limitC }
   override fun isRejectWhenBusy(): Boolean = _rejectWhenBusy
   override fun setRejectWhenBusy(enabled: Boolean) { this._rejectWhenBusy = enabled }
   override fun isVerboseDebugEnabled(): Boolean = _verboseDebugEnabled
@@ -241,6 +249,8 @@ class FakePreferencesRepository : PreferencesRepository {
     _keepAliveEnabled = false
     _keepAliveMinutes = 5
     _rejectWhenBusy = false
+    thermalEnabled = false
+    batteryLimit = THERMAL_LIMIT.default
     _verboseDebugEnabled = false
     _haIntegrationEnabled = false
     _updateCheckEnabled = true

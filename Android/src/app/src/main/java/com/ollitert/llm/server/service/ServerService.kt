@@ -16,6 +16,10 @@
 
 package com.ollitert.llm.server.service
 
+import com.ollitert.llm.server.service.thermal.AndroidThermalSensors
+import com.ollitert.llm.server.service.thermal.ServerThermalProtection
+import com.ollitert.llm.server.service.thermal.ThermalGuard
+
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.allowlist.ModelFactory
@@ -62,6 +66,7 @@ import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -98,6 +103,9 @@ class ServerService : Service() {
   @Inject internal lateinit var discoveredModelsRepository: DiscoveredModelsRepository
   @Inject lateinit var preferencesRepository: PreferencesRepository
   @Inject lateinit var serverStateRepository: ServerStateRepository
+  @Inject lateinit var thermalGuard: ThermalGuard
+  @Inject lateinit var thermalSensors: AndroidThermalSensors
+  private val thermalProtection by lazy { ServerThermalProtection(applicationContext, thermalGuard, thermalSensors) }
 
   @Volatile internal var server: KtorServer? = null
   private var inferenceRunner: InferenceRunner? = null
@@ -113,7 +121,7 @@ class ServerService : Service() {
   private var loadJob: Job? = null
 
   // Notification manager — encapsulates notification creation, updates, and intent building.
-  private val notificationManager by lazy { ServerNotificationManager(this) }
+  private val notificationManager by lazy { ServerNotificationManager(this, thermalGuard) }
 
   // Model lifecycle: keep-alive, model selection, image decoding — see ModelLifecycle.kt
   private lateinit var modelLifecycle: ModelLifecycle
@@ -207,6 +215,9 @@ class ServerService : Service() {
       }
       NotificationHelper.createChannel(this)
       notificationManager.checkCorruptedDataStores()
+      thermalProtection.configure()
+      // Capture the initial reading before the model load can publish its notification.
+      serviceScope.launch(start = CoroutineStart.UNDISPATCHED) { notificationManager.observeThermalChanges() }
     } catch (e: Exception) {
       Log.e(TAG, "Service initialization failed — stopping immediately", e)
       stopSelf()
@@ -335,7 +346,7 @@ class ServerService : Service() {
     }
     bootAddressChecks = 0
 
-    val notifState = notificationManager.buildNotificationIntents(networkConfig.advertisedHost, networkConfig.isLoopbackOnly, port)
+    val notifState = notificationManager.beginLoad(networkConfig.advertisedHost, networkConfig.isLoopbackOnly, port)
 
     notificationManager.showLoading(requestedModelName)
 
@@ -586,6 +597,7 @@ class ServerService : Service() {
     inferenceExecutor?.shutdownNow()
 
     val pipeline = ServerServicePipelineFactory.createPipeline(
+      thermalGuard = thermalGuard,
       context = this,
       port = port,
       bindHost = bindHost,
@@ -601,6 +613,7 @@ class ServerService : Service() {
     inferenceExecutor = pipeline.executor
     inferenceRunner = pipeline.runner
     modelLifecycle.hasNativeWork = pipeline.runner::hasActiveWork
+    modelLifecycle.isRuntimeBlocked = pipeline.runner::isQuarantined
     server = pipeline.server
 
     return try {
@@ -692,6 +705,7 @@ class ServerService : Service() {
     // show its notification after the stop.
     pendingReloadAfterLoad.set(null)
     notificationManager.clear()
+    thermalProtection.stop()
     addressMonitor?.stop()
     // The lock waits for an update that already runs, so no notification appears after the stop.
     synchronized(addressLock) { runningNetworkConfig = null }
@@ -837,6 +851,10 @@ class ServerService : Service() {
     @Volatile
     internal var activeInstance: ServerService? = null
 
+
+    fun refreshThermalProtection() {
+      activeInstance?.thermalProtection?.configure()
+    }
 
     fun updateConfigValues(configValues: Map<String, Any>) {
       // Runs on the main thread, so it must not wait for the inference lock. A running

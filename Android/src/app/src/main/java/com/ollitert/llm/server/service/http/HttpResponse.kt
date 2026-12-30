@@ -32,6 +32,7 @@ sealed class HttpResponse {
     val extraHeaders: Map<String, String> = emptyMap(),
     /** The error for the diagnostic log, which must not contain text of the client or of a library. */
     val loggableError: String? = null,
+    val errorKind: ErrorKind? = null,
   ) : HttpResponse()
 
   data class Binary(
@@ -76,6 +77,8 @@ fun httpUnauthorized(error: String) = HttpResponse.Json(
 fun httpMethodNotAllowed() = httpJsonError(405, "method_not_allowed")
 fun httpPayloadTooLarge(error: String) = httpJsonError(413, error)
 fun httpInternalError(error: String, suggestion: String? = null, kind: ErrorKind? = null) = httpJsonError(500, error, suggestion, kind)
+internal fun httpThermalPause(message: String) = httpServiceUnavailable(message).copy(errorKind = ErrorKind.THERMAL)
+
 fun httpServiceUnavailable(error: String) = HttpResponse.Json(
   503, ResponseRenderer.renderJsonError(error, statusCode = 503),
   extraHeaders = mapOf("Retry-After" to "5"),

@@ -10,13 +10,15 @@
 
 package com.ollitert.llm.server.service.inference
 
+import com.ollitert.llm.server.service.thermal.ThermalGuard
+
 import java.util.Collections
 import java.util.IdentityHashMap
 
 internal const val INFERENCE_RUNTIME_QUARANTINED_ERROR = "runtime_quarantined"
 
 /** Owns whether one inference pipeline can safely admit native work. */
-internal class InferenceRuntimeHealth {
+internal class InferenceRuntimeHealth(val thermalGuard: ThermalGuard = ThermalGuard()) {
   private val stateLock = Any()
   private val activeOwners: MutableSet<Any> =
     Collections.newSetFromMap(IdentityHashMap())
@@ -39,6 +41,7 @@ internal class InferenceRuntimeHealth {
 
   /** Late settlement can heal only the quarantine created by the same owner. */
   fun markSettled(owner: Any) {
+    thermalGuard.release(owner)
     synchronized(stateLock) {
       activeOwners.remove(owner)
       if (quarantinedOwner === owner) quarantinedOwner = null
