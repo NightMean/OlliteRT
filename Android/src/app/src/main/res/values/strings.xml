@@ -857,7 +857,7 @@
   <string name="logs_audio_transcription_output">Transcription</string>
 
   <!-- LogEventCard: Footer badge -->
-  <string name="logs_event_ready">Ready</string>
+  <string name="logs_event_loaded">Loaded</string>
   <string name="logs_event_forced_transcription">Forced</string>
 
   <!-- LogBadges: HTTP status labels -->
