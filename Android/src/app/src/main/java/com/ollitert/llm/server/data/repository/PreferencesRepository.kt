@@ -179,6 +179,8 @@ interface PreferencesRepository {
   fun setDefaultModelName(name: String?): Boolean
   fun getSecondModelName(): String?
   fun setSecondModelName(name: String?): Boolean
+  fun isLowRamAllowed(modelName: String): Boolean
+  fun allowLowRam(modelName: String)
   fun clearDiscoveredModelReferences(name: String)
   fun isAutoStartOnBoot(): Boolean
   fun setAutoStartOnBoot(enabled: Boolean)
@@ -328,6 +330,8 @@ class DefaultPreferencesRepository @Inject constructor(
   override fun setDefaultModelName(name: String?) = ServerPrefs.setDefaultModelName(context, name)
   override fun getSecondModelName(): String? = ServerPrefs.getSecondModelName(context)
   override fun setSecondModelName(name: String?) = ServerPrefs.setSecondModelName(context, name)
+  override fun isLowRamAllowed(modelName: String) = ServerPrefs.isLowRamAllowed(context, modelName)
+  override fun allowLowRam(modelName: String) = ServerPrefs.allowLowRam(context, modelName)
   override fun clearDiscoveredModelReferences(name: String) = ServerPrefs.clearDiscoveredModelReferences(context, name)
   override fun isAutoStartOnBoot(): Boolean = ServerPrefs.isAutoStartOnBoot(context)
   override fun setAutoStartOnBoot(enabled: Boolean) = ServerPrefs.setAutoStartOnBoot(context, enabled)

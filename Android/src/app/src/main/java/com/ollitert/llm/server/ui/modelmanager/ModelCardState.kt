@@ -44,6 +44,22 @@ data class RunningModels(
   fun isInUse(model: Model) = (isServerActive && isMain(model)) || model.name == second.activeName
 }
 
+/** The names of the models that run after a start of a model: one that stays next to it, and one that it replaces. */
+internal data class Neighbors(val kept: String, val freed: String? = null)
+
+/** Null if the model will run alone. Then only the size of the model counts. */
+internal fun neighborsAfterStart(model: Model, running: RunningModels, add: Boolean): Neighbors? {
+  val main = running.mainName.takeIf { running.status == ServerStatus.RUNNING }
+  val second = running.second.activeName
+  return when (modelCardState(model, running)) {
+    is ModelCardState.SwitchOrAdd -> main?.takeIf { add }?.let { Neighbors(kept = it) }
+    is ModelCardState.ReplaceSecond -> main?.let { Neighbors(kept = it, freed = second) }
+    // The second model keeps running after the main model has failed. An embedding model starts alone.
+    ModelCardState.Start -> second?.takeUnless { model.isEmbedding }?.let { Neighbors(kept = it, freed = main) }
+    else -> null
+  }
+}
+
 /** What the user can do with a downloaded model. Names are the names of other models that this changes. */
 internal sealed interface ModelCardState {
   /** Starts the server, or replaces the main model by a model of the same kind. */

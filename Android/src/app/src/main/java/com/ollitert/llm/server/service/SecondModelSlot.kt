@@ -29,7 +29,10 @@ import com.ollitert.llm.server.diagnostics.Log
  * Holds the embedding model that runs next to the main model. It lives as long as the service, so
  * a change of the main model does not unload it.
  */
-internal class SecondModelSlot(private val context: Context) {
+internal class SecondModelSlot(
+  private val context: Context,
+  private val hasEnoughRam: (modelName: String) -> Boolean,
+) {
   private var isClosed = false
 
   /** Replaces a model that is already in the slot. A failure must not stop the main model. */
@@ -43,10 +46,24 @@ internal class SecondModelSlot(private val context: Context) {
 
   /** Two models must not load at the same time, because this can use all the memory of the phone. */
   @Synchronized
-  fun loadAfterMainModel(modelName: String) {
+  fun loadAfterMainModel(modelName: String, isAutoStart: Boolean = false) {
     if (isClosed) return
     unload()
-    ServerMetrics.setSecondModel(SecondModelState.Waiting(modelName))
+    ServerMetrics.setSecondModel(SecondModelState.Waiting(modelName, isAutoStart))
+  }
+
+  /**
+   * Nobody can answer a question at an auto start. If Android closes the app because of too little
+   * RAM, the server stays off, so the chat model then runs alone.
+   */
+  fun loadWaitingModel() {
+    val waiting = ServerMetrics.secondModel.value as? SecondModelState.Waiting ?: return
+    // Reads files, so not under the lock that the main thread uses too.
+    val canLoad = !waiting.isAutoStart || hasEnoughRam(waiting.modelName)
+    synchronized(this) {
+      if (ServerMetrics.secondModel.value != waiting) return
+      if (canLoad) load(waiting.modelName) else failForLowRam(waiting.modelName)
+    }
   }
 
   @Synchronized
@@ -59,6 +76,19 @@ internal class SecondModelSlot(private val context: Context) {
   fun close() {
     unload()
     isClosed = true
+  }
+
+  private fun failForLowRam(modelName: String) {
+    Log.noteWithState(TAG, "Second model skipped at auto start: not enough free RAM")
+    ServerMetrics.setSecondModel(
+      SecondModelState.Failed(modelName, context.getString(R.string.error_second_model_low_ram), isLowRam = true),
+    )
+    RequestLogStore.addEvent(
+      context.getString(R.string.event_second_model_low_ram, modelName),
+      level = LogLevel.WARNING,
+      modelName = modelName,
+      category = EventCategory.MODEL,
+    )
   }
 
   private fun fail(modelName: String, message: String) {

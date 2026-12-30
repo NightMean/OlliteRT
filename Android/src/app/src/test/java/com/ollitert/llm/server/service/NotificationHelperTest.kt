@@ -55,6 +55,7 @@ class NotificationHelperTest {
       "Models: ${secondArg<Array<out Any>>().joinToString(" + ")}"
     }
     every { context.getString(R.string.notif_server_body_embedding_failed) } returns "Embedding failed"
+    every { context.getString(R.string.notif_server_body_embedding_low_ram) } returns "Low RAM"
     every { context.getString(R.string.notif_server_body_url, any<String>()) } answers {
       "URL: ${secondArg<Array<out Any>>().single()}"
     }
@@ -123,6 +124,7 @@ class NotificationHelperTest {
     assertEquals("Model: Gemma-3\nURL: http://127.0.0.1:8000/v1", text(SecondModelState.None, collapsed = true))
     showCount = true
     assertEquals("0 requests · Models: Gemma-3 + Embedder", text(running, collapsed = true))
-    assertEquals("Embedding failed", text(SecondModelState.Failed("Embedder", "Not enough memory"), collapsed = true))
+    assertEquals("Embedding failed", text(SecondModelState.Failed("Embedder", "Unsupported"), collapsed = true))
+    assertEquals("Low RAM", text(SecondModelState.Failed("Embedder", "Low RAM", isLowRam = true), collapsed = true))
   }
 }

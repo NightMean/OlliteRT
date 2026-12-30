@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.allowlist.isHuggingFaceUrl
+import com.ollitert.llm.server.common.SharedRamRequest
 import com.ollitert.llm.server.common.isWifiConnected
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
@@ -92,6 +93,7 @@ import com.ollitert.llm.server.ui.common.checkNotificationPermissionAndStartDown
 import com.ollitert.llm.server.ui.common.isMemoryLow
 import com.ollitert.llm.server.ui.common.isMemoryWarningSuppressed
 import com.ollitert.llm.server.ui.common.rememberNpuSetup
+import com.ollitert.llm.server.ui.common.rememberSharedRamCheck
 import com.ollitert.llm.server.ui.common.suppressMemoryWarning
 import com.ollitert.llm.server.ui.modelmanager.DownloadGateCoordinator
 import com.ollitert.llm.server.ui.modelmanager.DownloadGateOutcome
@@ -99,6 +101,7 @@ import com.ollitert.llm.server.ui.modelmanager.ModelCardState
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.modelmanager.RunningModels
 import com.ollitert.llm.server.ui.modelmanager.modelCardState
+import com.ollitert.llm.server.ui.modelmanager.neighborsAfterStart
 import com.ollitert.llm.server.data.allowlist.ModelUrlResult
 import com.ollitert.llm.server.data.allowlist.configuredHfTokenOrNull
 import com.ollitert.llm.server.ui.common.KeepInList
@@ -275,13 +278,25 @@ fun DownloadAndTryButton(
   // Starting a model asks too, because an imported file or a changed licence comes without a download.
   val handleClickButton = { withNpuReady(needToDownloadFirst && model.usesNpu) { downloadOrStart() } }
 
+  val checkPhoneRamAndStart = {
+    if (isMemoryLow(context = context, model = model) && !isMemoryWarningSuppressed(context, model.name)) showMemoryWarning = true
+    else handleClickButton()
+  }
+
+  val withEnoughSharedRam = rememberSharedRamCheck()
   val checkMemoryAndClickDownloadButton = {
-    if (needToDownloadFirst && isStorageLow(model)) {
+    val request = if (needToDownloadFirst) null else neighborsAfterStart(model, running, startAdds)?.let { neighbors ->
+      modelManagerViewModel.getModelByName(neighbors.kept)?.let { kept ->
+        SharedRamRequest(added = model, kept = kept, freed = neighbors.freed?.let(modelManagerViewModel::getModelByName))
+      }
+    }
+    if (request != null) {
+      // One question about RAM is enough.
+      withEnoughSharedRam(request) { wasAsked -> if (wasAsked) handleClickButton() else checkPhoneRamAndStart() }
+    } else if (needToDownloadFirst && isStorageLow(model)) {
       showStorageWarning = true
-    } else if (isMemoryLow(context = context, model = model) && !isMemoryWarningSuppressed(context, model.name)) {
-      showMemoryWarning = true
     } else {
-      handleClickButton()
+      checkPhoneRamAndStart()
     }
   }
 
@@ -544,7 +559,7 @@ fun DownloadAndTryButton(
 
   if (showMemoryWarning) {
     MemoryWarningAlert(
-      modelName = model.name,
+      model = model,
       onProceeded = { dontAskAgain ->
         if (dontAskAgain) {
           suppressMemoryWarning(context, model.name)

@@ -382,6 +382,9 @@ class SettingsViewModel @Inject constructor(
     return save(serverStatus)
   }
 
+  /** Saved at once, because the answer is about the model. The user can select the same model again without a change to save. */
+  fun allowLowRam(modelName: String) = preferencesRepository.allowLowRam(modelName)
+
   /** Validates and persists all settings. Returns a result for the UI to act on. */
   fun save(serverStatus: ServerStatus): SaveResult {
     // ── Validation ──

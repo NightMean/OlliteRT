@@ -54,13 +54,16 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.common.SharedRamRequest
 import com.ollitert.llm.server.ui.benchmark.BenchmarkScreen
 import com.ollitert.llm.server.ui.common.GpuUnavailableDialog
 import com.ollitert.llm.server.ui.common.SupportSheet
 import com.ollitert.llm.server.runtime.GpuAvailability
 import com.ollitert.llm.server.runtime.npu.usesNpu
 import com.ollitert.llm.server.ui.common.rememberNpuSetup
+import com.ollitert.llm.server.ui.common.rememberSharedRamCheck
 import com.ollitert.llm.server.ui.gettingstarted.GettingStartedScreen
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerScreen
 import com.ollitert.llm.server.ui.modelmanager.HuggingFaceExploreScreen
@@ -296,6 +299,7 @@ fun OlliteRTNavHost(
     composable<OlliteRTRoute.Status> {
       val activeModelName by serverViewModel.activeModelName.collectAsStateWithLifecycle()
       val modelsUiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
+      val withEnoughSharedRam = rememberSharedRamCheck()
       StatusScreen(
         serverViewModel = serverViewModel,
         isMainEmbedding = modelsUiState.models.isEmbedding(activeModelName),
@@ -304,9 +308,18 @@ fun OlliteRTNavHost(
           serverViewModel.reloadServer()
         },
         onReloadSecondModel = { name ->
-          // The server can stop while the confirmation is open.
-          if (!serverViewModel.loadSecondModel(name)) {
-            Toast.makeText(context, R.string.toast_second_model_needs_server, Toast.LENGTH_LONG).show()
+          val load = {
+            // The server can stop while a question is open.
+            if (!serverViewModel.loadSecondModel(name)) {
+              Toast.makeText(context, R.string.toast_second_model_needs_server, Toast.LENGTH_LONG).show()
+            }
+          }
+          val model = modelManagerViewModel.getModelByName(name)
+          val main = activeModelName?.let(modelManagerViewModel::getModelByName)
+          if (model == null || main == null) load()
+          else {
+            val isRunning = serverViewModel.secondModel.value is SecondModelState.Running
+            withEnoughSharedRam(SharedRamRequest(added = model, kept = main, freed = model.takeIf { isRunning })) { load() }
           }
         },
       )

@@ -33,6 +33,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -42,11 +46,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.common.SharedRam
+import com.ollitert.llm.server.common.readPhoneRam
+import com.ollitert.llm.server.common.sharedRamOfPhone
 import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.ui.common.SharedRamWarningAlert
 import com.ollitert.llm.server.ui.common.highlightSearchMatches
 import com.ollitert.llm.server.ui.common.openLink
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
+
+private class AutoStartRamQuestion(val ram: SharedRam, val main: Model, val second: Model, val apply: () -> Unit)
 
 @Composable
 internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>) {
@@ -59,6 +69,18 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
   val secondModel = vm.secondModelEntry.current
   // A saved model can be missing here, for example after its source was turned off. Show it, so that the user can remove it.
   val secondModelNames = (embeddingModels.map { it.name } + listOfNotNull(secondModel)).distinct()
+  var ramQuestion by remember { mutableStateOf<AutoStartRamQuestion?>(null) }
+
+  // Nobody can answer a question at an auto start, so it comes here.
+  fun choose(mainName: String?, secondName: String?, apply: () -> Unit) {
+    val main = downloadedModels.find { it.name == mainName }?.takeUnless { it.isEmbedding }
+    val second = embeddingModels.find { it.name == secondName }
+    val phoneRam = readPhoneRam(context)
+    if (main == null || second == null || phoneRam == null) return apply()
+    val ram = sharedRamOfPhone(phoneRam, main, second)
+    if (ram.isEnough) apply() else ramQuestion = AutoStartRamQuestion(ram, main, second, apply)
+  }
+
   fun isAnyVisible(vararg settings: SettingDef) = settings.any { vm.settingVisible(it.key) }
 
   SettingsCard(
@@ -97,8 +119,10 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
             }
           },
           onSelected = { modelName ->
-            vm.defaultModelEntry.update(modelName)
-            if (modelName == null) vm.autoStartOnBootEntry.update(false)
+            choose(mainName = modelName, secondName = secondModel) {
+              vm.defaultModelEntry.update(modelName)
+              if (modelName == null) vm.autoStartOnBootEntry.update(false)
+            }
           },
           modifier = Modifier.fillMaxWidth(),
         )
@@ -140,7 +164,7 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
                 dividerAfter = true,
               ),
             ) + secondModelNames.map { SettingsDropdownOption(value = it, label = it) },
-            onSelected = { vm.secondModelEntry.update(it) },
+            onSelected = { choose(mainName = defaultModel, secondName = it) { vm.secondModelEntry.update(it) } },
             modifier = Modifier.fillMaxWidth(),
             enabled = isSecondModelEnabled,
           )
@@ -240,5 +264,20 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
         )
       }
     }
+  }
+
+  ramQuestion?.let { question ->
+    SharedRamWarningAlert(
+      ram = question.ram,
+      added = question.second,
+      kept = question.main,
+      canStopAsking = false,
+      onProceeded = {
+        vm.allowLowRam(question.second.name)
+        question.apply()
+        ramQuestion = null
+      },
+      onDismissed = { ramQuestion = null },
+    )
   }
 }

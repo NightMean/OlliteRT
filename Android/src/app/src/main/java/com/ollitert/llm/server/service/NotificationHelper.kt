@@ -213,7 +213,11 @@ object NotificationHelper {
         add(context.getString(R.string.notif_thermal_waiting))
       }
       if (secondModel is SecondModelState.Failed) {
-        add(context.getString(R.string.notif_server_body_embedding_failed))
+        add(
+          context.getString(
+            if (secondModel.isLowRam) R.string.notif_server_body_embedding_low_ram else R.string.notif_server_body_embedding_failed,
+          ),
+        )
         if (short) return@buildList
       }
       if (ServerPrefs.isNotifShowRequestCount(context)) {

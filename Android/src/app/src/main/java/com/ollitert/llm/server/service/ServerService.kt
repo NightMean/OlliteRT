@@ -20,9 +20,10 @@ import com.ollitert.llm.server.service.thermal.AndroidThermalSensors
 import com.ollitert.llm.server.service.thermal.ServerThermalProtection
 import com.ollitert.llm.server.service.thermal.ThermalGuard
 
-import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.common.estimateModelRam
+import com.ollitert.llm.server.common.readFreeRam
 import com.ollitert.llm.server.data.allowlist.ModelFactory
 import com.ollitert.llm.server.data.prefs.formatHostForUrl
 import com.ollitert.llm.server.service.http.*
@@ -145,7 +146,7 @@ class ServerService : Service() {
   // Model loader helper — encapsulates background model loading, warmup, and failure recovery.
   private lateinit var modelLoader: ServerModelLoader
 
-  internal val secondModelSlot by lazy { SecondModelSlot(this) }
+  internal val secondModelSlot by lazy { SecondModelSlot(this, ::hasRamForSecondModel) }
 
   private var addressMonitor: ServerAddressMonitor? = null
   /** More than 0 while a start after boot waits for its bind address. Main thread only. */
@@ -325,7 +326,7 @@ class ServerService : Service() {
       return START_NOT_STICKY
     }
 
-    intent.getStringExtra(EXTRA_SECOND_MODEL_NAME)?.let(secondModelSlot::loadAfterMainModel)
+    intent.getStringExtra(EXTRA_SECOND_MODEL_NAME)?.let { secondModelSlot.loadAfterMainModel(it) }
 
     bootAddressChecks = 0
     return beginStart(port, requestedModelName, intent.getStringExtra(EXTRA_START_SOURCE), reloadConfigOverrides)
@@ -460,7 +461,7 @@ class ServerService : Service() {
 
         // Read this only here, because the recovery of a rename above can change the saved name.
         if (isAutoStartSource(startSource)) {
-          preferencesRepository.getSecondModelName()?.let(secondModelSlot::loadAfterMainModel)
+          preferencesRepository.getSecondModelName()?.let { secondModelSlot.loadAfterMainModel(it, isAutoStart = true) }
         }
 
         loadModelOnThread(model, thisGeneration, notifState, previousCleanup)
@@ -515,10 +516,22 @@ class ServerService : Service() {
 
   /** Runs on the load thread, so that two models never load at the same time. */
   private fun updateSecondModel(mainModel: Model) {
-    val second = ServerMetrics.secondModel.value
     // An embedding model runs alone or next to a chat model.
-    if (mainModel.isEmbedding) secondModelSlot.unload()
-    else if (second is SecondModelState.Waiting) secondModelSlot.load(second.modelName)
+    if (mainModel.isEmbedding) secondModelSlot.unload() else secondModelSlot.loadWaitingModel()
+  }
+
+  /** The main model is loaded, so its RAM is not free any more. */
+  private fun hasRamForSecondModel(modelName: String): Boolean {
+    if (preferencesRepository.isLowRamAllowed(modelName)) return true
+    val free = readFreeRam(this)
+    val model = try {
+      modelLifecycle.pickModelByName(modelName)
+    } catch (e: ImportedModelRecoveryException) {
+      Log.w(TAG, "Could not read the size of the second model", e)
+      null
+    }
+    // Without these values, the load itself shows the problem.
+    return free == null || model == null || free >= estimateModelRam(model)
   }
 
   /** Runs on a network callback thread, and after each model load. */

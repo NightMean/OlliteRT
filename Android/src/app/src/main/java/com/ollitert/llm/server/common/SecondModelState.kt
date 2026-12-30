@@ -21,7 +21,7 @@ sealed interface SecondModelState {
   data object None : SecondModelState
 
   /** Loads as soon as the main model runs. */
-  data class Waiting(val modelName: String) : SecondModelState
+  data class Waiting(val modelName: String, val isAutoStart: Boolean = false) : SecondModelState
 
   data class Loading(
     val modelName: String,
@@ -40,7 +40,7 @@ sealed interface SecondModelState {
   ) : SecondModelState
 
   /** The main model keeps running. */
-  data class Failed(val modelName: String, val message: String) : SecondModelState
+  data class Failed(val modelName: String, val message: String, val isLowRam: Boolean = false) : SecondModelState
 }
 
 /** Embedding requests since the server started. The common counters include them too. */

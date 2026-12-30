@@ -64,6 +64,7 @@ internal const val MAX_KEEP_ALIVE_MINUTES = 7200
 private const val KEY_ALLOWLIST_CONTENT_VERSION = "allowlist_content_version"
 private const val KEY_IGNORED_MODEL_UPDATES = "ignored_model_updates"
 private const val KEY_FAVORITE_MODELS = "favorite_models"
+private const val KEY_LOW_RAM_MODELS = "low_ram_allowed_models"
 private const val KEY_COMPLETED_IMPORTED_RENAME = "completed_imported_rename"
 private const val KEY_IMPORTED_RENAME_SYNC = "imported_rename_sync"
 
@@ -274,6 +275,20 @@ object ServerPrefs {
       }
     }
 
+  /** The user accepted that this model can load next to another one, although the phone probably has too little RAM for both. */
+  fun isLowRamAllowed(context: Context, modelName: String): Boolean =
+    modelName in prefs(context).getStringSet(KEY_LOW_RAM_MODELS, emptySet()).orEmpty()
+
+  @Synchronized fun allowLowRam(context: Context, modelName: String) {
+    val names = prefs(context).getStringSet(KEY_LOW_RAM_MODELS, emptySet()).orEmpty()
+    prefs(context).edit { putStringSet(KEY_LOW_RAM_MODELS, names + modelName) }
+  }
+
+  @Synchronized fun askAgainAboutLowRam(context: Context, modelName: String) {
+    val names = prefs(context).getStringSet(KEY_LOW_RAM_MODELS, emptySet()).orEmpty()
+    if (modelName in names) prefs(context).edit { putStringSet(KEY_LOW_RAM_MODELS, names - modelName) }
+  }
+
   /** Persist model references together before the catalog entry is removed. */
   @Synchronized fun clearDiscoveredModelReferences(context: Context, modelName: String) {
     val preferences = prefs(context)
@@ -421,10 +436,12 @@ object ServerPrefs {
       return prefs.edit().putBoolean(KEY_IMPORTED_RENAME_SYNC, !prefs.getBoolean(KEY_IMPORTED_RENAME_SYNC, false)).commit()
     }
     val editor = prefs.edit()
-    val favorites = (prefs.getStringSet(KEY_FAVORITE_MODELS, emptySet()) ?: emptySet()).toMutableSet()
-    if (favorites.remove(oldId)) {
-      favorites.add(newId)
-      editor.putStringSet(KEY_FAVORITE_MODELS, favorites.toSet())
+    for (key in listOf(KEY_FAVORITE_MODELS, KEY_LOW_RAM_MODELS)) {
+      val names = (prefs.getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
+      if (names.remove(oldId)) {
+        names.add(newId)
+        editor.putStringSet(key, names.toSet())
+      }
     }
     for (prefix in listOf(KEY_PREFIX_SYSTEM_PROMPT, KEY_PREFIX_INFERENCE_CONFIG)) {
       val oldKey = prefix + oldFile

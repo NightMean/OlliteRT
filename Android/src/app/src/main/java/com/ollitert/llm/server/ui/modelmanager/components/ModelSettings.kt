@@ -153,6 +153,7 @@ internal fun ModelSettings(
   }
 
   val withNpuReady = rememberNpuSetup()
+  val withEnoughRam = rememberSettingsRamCheck(model, running, modelManagerViewModel::getModelByName)
   // The server can stop or change its model while the licence is open, so read its state again after that.
   val currentlyRunning by rememberUpdatedState(running)
 
@@ -308,7 +309,9 @@ internal fun ModelSettings(
     EmbeddingSettingsSheet(
       model = model,
       onDismiss = onDismiss,
-      onApply = { newConfigValues, isReset -> apply(newConfigValues, initialSystemPrompt, isReset) },
+      onApply = { newConfigValues, isReset ->
+        withEnoughRam(newConfigValues) { apply(newConfigValues, initialSystemPrompt, isReset) }
+      },
       onEditDefaults = onEditDefaults,
     )
   } else {

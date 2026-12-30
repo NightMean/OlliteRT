@@ -103,6 +103,9 @@ class FakePreferencesRepository : PreferencesRepository {
   override fun getDefaultModelName(): String? = _defaultModelName
   override fun setDefaultModelName(name: String?): Boolean =
     com.ollitert.llm.server.data.prefs.DefaultModelGuard.assign(name) { this._defaultModelName = name }
+  private val lowRamModels = mutableSetOf<String>()
+  override fun isLowRamAllowed(modelName: String) = modelName in lowRamModels
+  override fun allowLowRam(modelName: String) { lowRamModels += modelName }
   override fun getSecondModelName(): String? = _secondModelName
   override fun setSecondModelName(name: String?): Boolean =
     com.ollitert.llm.server.data.prefs.DefaultModelGuard.assign(name) { this._secondModelName = name }

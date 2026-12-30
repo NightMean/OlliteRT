@@ -103,6 +103,26 @@ class ModelCardStateTest {
     assertFalse(RunningModels(ServerStatus.ERROR, "chat", second = second).isInUse(chat))
   }
 
+  @Test
+  fun ramCheckKnowsWhichModelsRunTogetherAfterAStart() {
+    fun neighbors(model: Model, second: SecondModelState = SecondModelState.None, add: Boolean = false, main: String = "chat") =
+      neighborsAfterStart(model, RunningModels(ServerStatus.RUNNING, main, isMainEmbedding = main == "embedding", second = second), add)
+    val second = SecondModelState.Running("embedding")
+
+    assertEquals(Neighbors(kept = "chat"), neighbors(embedding, add = true))
+    assertEquals(Neighbors(kept = "embedding"), neighbors(chat, add = true, main = "embedding"))
+    assertEquals(Neighbors(kept = "chat", freed = "embedding"), neighbors(otherEmbedding, second))
+    assertEquals(Neighbors(kept = "embedding", freed = "chat"), neighbors(otherChat, second))
+    // The main model has failed, so it needs no RAM.
+    val failed = RunningModels(ServerStatus.ERROR, "chat", second = second)
+    assertEquals(Neighbors(kept = "embedding"), neighborsAfterStart(otherChat, failed, add = false))
+    assertEquals(null, neighborsAfterStart(otherEmbedding, failed, add = false))
+    // The model runs alone.
+    assertEquals(null, neighbors(embedding))
+    assertEquals(null, neighbors(otherChat))
+    assertEquals(null, neighborsAfterStart(chat, RunningModels(), add = false))
+  }
+
   private fun assertCards(
     running: RunningModels,
     chatState: ModelCardState,

@@ -46,9 +46,17 @@
   <string name="download">Download</string>
   <string name="expand_all">Expand all</string>
   <string name="learn_more">Learn more and see model license</string>
-  <string name="memory_warning_content">The model you\'ve selected may exceed your device\'s memory, which can cause the app to crash. For the best experience, we recommend trying a smaller model.</string>
+  <string name="memory_warning_content">%1$s needs a phone with more memory. If the phone runs out of memory, Android can close the app. We recommend a smaller model.</string>
+  <string name="memory_warning_content_max_tokens">%1$s needs a phone with more memory for the longest texts that you allow. If the phone runs out of memory, Android can close the app. We recommend a lower Max Tokens value.</string>
+  <string name="memory_warning_phone_ram">Memory of this phone</string>
+  <string name="memory_warning_recommended_ram">Recommended memory</string>
   <string name="memory_warning_proceed_anyway">Proceed anyway</string>
-  <string name="memory_warning_title">Memory Warning</string>
+  <string name="memory_warning_title">Not Enough Memory (RAM)</string>
+  <string name="ram_gb">%1$s GB</string>
+  <string name="shared_ram_warning_title">Not Enough Memory (RAM) for Both Models</string>
+  <string name="shared_ram_warning_text">%1$s may not fit next to %2$s. If the phone runs out of memory, Android can close the app and the server stops.</string>
+  <string name="shared_ram_warning_available">Memory available for models</string>
+  <string name="shared_ram_warning_needed">Both models need (estimated)</string>
   <string name="max_tokens_warning_message">Setting max tokens above 10000 may cause app to be unstable.</string>
   <string name="model_list_imported_models_title">Imported models</string>
   <string name="model_section_with_count">%1$s, %2$d</string>
@@ -293,6 +301,7 @@
   <string name="notif_server_body_model">Model: %1$s</string>
   <string name="notif_server_body_embedding">Embedding: %1$s</string>
   <string name="notif_server_body_embedding_loading">Embedding: %1$s (loading…)</string>
+  <string name="notif_server_body_embedding_low_ram">Not enough free RAM for the embedding model</string>
   <string name="notif_server_body_embedding_failed">Embedding model could not load. Open the app for details</string>
   <string name="notif_server_body_two_models">Models: %1$s + %2$s</string>
   <plurals name="notif_server_body_requests">
@@ -1284,6 +1293,8 @@
   <string name="error_autostart_boot_prefix">"Auto-start on boot failed: "</string>
   <string name="error_autostart_launch_prefix">"Auto-start on launch failed: "</string>
   <string name="error_embedding_not_supported">This version of OlliteRT cannot run embedding models yet.</string>
+  <string name="error_second_model_low_ram">Not enough free RAM to load</string>
+  <string name="event_second_model_low_ram">Auto-start skipped %1$s because the phone does not have enough free memory (RAM). Reload it on the Status screen to load it anyway.</string>
   <string name="error_model_not_found">Model \'%1$s\' not found. Check that the model is still downloaded or update the default model in Settings.</string>
   <string name="error_model_file_missing">Model file not found on disk. The model may have been deleted — re-download or update the default model in Settings.</string>
   <string name="error_port_in_use">Port %1$d is already in use</string>
