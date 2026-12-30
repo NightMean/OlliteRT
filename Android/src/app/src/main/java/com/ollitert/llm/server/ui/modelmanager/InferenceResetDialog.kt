@@ -55,54 +55,52 @@ internal fun InferenceResetConfirmDialog(
     newValues: Map<String, Any>,
   ) -> Unit,
 ) {
+  ResetSettingsDialog(
+    onDismiss = onDismiss,
+    onConfirm = {
+      val defTemp = defaults.configTemperature() ?: DEFAULT_TEMPERATURE
+      val defMaxTokens = defaults.maxTokensInt() ?: DEFAULT_MAX_TOKEN
+      val defTopK = defaults.configTopK() ?: DEFAULT_TOPK
+      val defTopP = defaults.configTopP() ?: DEFAULT_TOPP
+      val defThinking = defaults.configThinkingEnabled() ?: false
+      val defSpecDec = defaults.configSpeculativeDecodingEnabled() ?: false
+      val defAccelerator = savedAccelerator(defaults, availableAccelerators)
+      val effectiveAcc = usableAccelerator(defaults, availableAccelerators, gpuAccessible)
+      val newValues = mutableMapOf<String, Any>()
+      newValues.putAll(configValues)
+      newValues[ConfigKeys.TEMPERATURE.id] = defTemp
+      newValues[ConfigKeys.MAX_TOKENS.id] = defMaxTokens
+      newValues[ConfigKeys.TOPK.id] = defTopK
+      newValues[ConfigKeys.TOPP.id] = defTopP
+      newValues[ConfigKeys.ENABLE_THINKING.id] = defThinking
+      newValues[ConfigKeys.ENABLE_SPECULATIVE_DECODING.id] = defSpecDec
+      newValues[ConfigKeys.ACCELERATOR.id] = defAccelerator.label
+
+      onResetConfirmed(
+        defTemp,
+        defMaxTokens,
+        defTopK,
+        defTopP,
+        defThinking,
+        defSpecDec,
+        effectiveAcc,
+        newValues,
+      )
+    },
+  )
+}
+
+@Composable
+internal fun ResetSettingsDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(stringResource(R.string.dialog_reset_inference_title)) },
     text = { Text(stringResource(R.string.dialog_reset_inference_body)) },
     confirmButton = {
-      Button(colors = destructiveButtonColors(), onClick = {
-        val defTemp = defaults.configTemperature() ?: DEFAULT_TEMPERATURE
-        val defMaxTokens = defaults.maxTokensInt() ?: DEFAULT_MAX_TOKEN
-        val defTopK = defaults.configTopK() ?: DEFAULT_TOPK
-        val defTopP = defaults.configTopP() ?: DEFAULT_TOPP
-        val defThinking = defaults.configThinkingEnabled() ?: false
-        val defSpecDec = defaults.configSpeculativeDecodingEnabled() ?: false
-        val defaultAcc = defaults[ConfigKeys.ACCELERATOR.id]?.toString() ?: ""
-        val defAccelerator = availableAccelerators.find { it.label.equals(defaultAcc, ignoreCase = true) }
-          ?: availableAccelerators.first()
-        val effectiveAcc = if (defAccelerator == Accelerator.GPU && !gpuAccessible) {
-          availableAccelerators.find { it == Accelerator.CPU } ?: defAccelerator
-        } else {
-          defAccelerator
-        }
-        val newValues = mutableMapOf<String, Any>()
-        newValues.putAll(configValues)
-        newValues[ConfigKeys.TEMPERATURE.id] = defTemp
-        newValues[ConfigKeys.MAX_TOKENS.id] = defMaxTokens
-        newValues[ConfigKeys.TOPK.id] = defTopK
-        newValues[ConfigKeys.TOPP.id] = defTopP
-        newValues[ConfigKeys.ENABLE_THINKING.id] = defThinking
-        newValues[ConfigKeys.ENABLE_SPECULATIVE_DECODING.id] = defSpecDec
-        newValues[ConfigKeys.ACCELERATOR.id] = defAccelerator.label
-
-        onResetConfirmed(
-          defTemp,
-          defMaxTokens,
-          defTopK,
-          defTopP,
-          defThinking,
-          defSpecDec,
-          effectiveAcc,
-          newValues,
-        )
-      }) {
-        Text(stringResource(R.string.button_reset))
-      }
+      Button(colors = destructiveButtonColors(), onClick = onConfirm) { Text(stringResource(R.string.button_reset)) }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
-        Text(stringResource(R.string.cancel))
-      }
+      TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
     },
   )
 }

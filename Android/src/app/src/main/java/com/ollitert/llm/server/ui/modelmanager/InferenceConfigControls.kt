@@ -25,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -44,6 +45,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,6 +78,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.ui.common.MenuOption
+import com.ollitert.llm.server.ui.common.OptionsMenu
 import com.ollitert.llm.server.ui.common.acceleratorDisplayLabel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import com.ollitert.llm.server.ui.theme.SpaceGroteskFontFamily
@@ -170,25 +174,12 @@ internal fun ParameterInputBox(
   val errorColor = MaterialTheme.colorScheme.error
 
   Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    @OptIn(ExperimentalLayoutApi::class)
-    FlowRow(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        color = if (showError) errorColor else OlliteRTPrimary.copy(alpha = contentAlpha),
-        letterSpacing = 1.sp,
-      )
-      Text(
-        text = hint,
-        style = MaterialTheme.typography.labelSmall,
-        color = if (showError) errorColor else MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
+    ParameterLabel(
+      label = label,
+      hint = hint,
+      color = if (showError) errorColor else OlliteRTPrimary.copy(alpha = contentAlpha),
+      hintColor = if (showError) errorColor else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -230,11 +221,8 @@ internal fun ParameterInputBox(
           }
         },
         singleLine = true,
-        textStyle = TextStyle(
+        textStyle = parameterTextStyle.copy(
           color = if (showError) errorColor else MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
-          fontSize = 14.sp,
-          fontWeight = FontWeight.SemiBold,
-          fontFamily = SpaceGroteskFontFamily,
         ),
         cursorBrush = SolidColor(if (showError) errorColor else OlliteRTPrimary),
         keyboardOptions = KeyboardOptions(
@@ -263,6 +251,87 @@ internal fun ParameterInputBox(
           else if (enabled) OlliteRTPrimary
           else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
         modifier = Modifier.size(18.dp),
+      )
+    }
+  }
+}
+
+private val parameterTextStyle =
+  TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = SpaceGroteskFontFamily)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ParameterLabel(label: String, hint: String?, color: Color, hintColor: Color) {
+  FlowRow(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall,
+      fontWeight = FontWeight.Bold,
+      color = color,
+      letterSpacing = 1.sp,
+    )
+    if (hint != null) Text(text = hint, style = MaterialTheme.typography.labelSmall, color = hintColor)
+  }
+}
+
+/**
+ * Looks like a [ParameterInputBox], but opens a list, because only some numbers are possible. With
+ * fewer than two [options], the model decides the value. A [value] of 0 is not known.
+ */
+@Composable
+internal fun ParameterDropdownBox(
+  label: String,
+  value: Int,
+  options: List<Int>,
+  onSelected: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val enabled = options.size > 1
+  val contentAlpha = if (enabled) 1f else DISABLED_ALPHA
+  val setByModel = stringResource(R.string.inference_settings_hint_set_by_model)
+  var expanded by remember { mutableStateOf(false) }
+  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    ParameterLabel(
+      label = label,
+      hint = if (enabled || value == 0) null else setByModel,
+      color = OlliteRTPrimary.copy(alpha = contentAlpha),
+      hintColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    BoxWithConstraints {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(12.dp))
+          .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = contentAlpha))
+          .clickable(enabled = enabled, role = Role.DropdownList) { expanded = true }
+          .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = if (value == 0) setByModel else value.toString(),
+          style = parameterTextStyle,
+          color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+          maxLines = 1,
+          modifier = Modifier.weight(1f),
+        )
+        Icon(
+          if (enabled) Icons.Outlined.ExpandMore else Icons.Outlined.Lock,
+          contentDescription = null,
+          tint = if (enabled) OlliteRTPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
+          modifier = Modifier.size(18.dp),
+        )
+      }
+      OptionsMenu(
+        expanded = expanded,
+        options = options.map { MenuOption(it, it.toString()) },
+        selectedValue = value,
+        onSelected = onSelected,
+        onDismiss = { expanded = false },
+        modifier = Modifier.width(maxWidth),
       )
     }
   }

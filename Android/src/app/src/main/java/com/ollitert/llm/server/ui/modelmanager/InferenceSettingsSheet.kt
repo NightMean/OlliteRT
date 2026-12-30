@@ -26,29 +26,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -67,7 +57,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Accelerator
@@ -100,12 +89,9 @@ import com.ollitert.llm.server.data.prefs.maxTokensInt
 import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import com.ollitert.llm.server.runtime.GpuAvailability
 import com.ollitert.llm.server.ui.common.GpuUnavailableDialog
-import com.ollitert.llm.server.ui.common.SHEET_MAX_WIDTH
-import com.ollitert.llm.server.ui.common.TooltipIconButton
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InferenceSettingsSheet(
   model: Model,
@@ -115,7 +101,6 @@ fun InferenceSettingsSheet(
   onApply: (configValues: Map<String, Any>, systemPrompt: String, isReset: Boolean) -> Unit,
   onEditDefaults: (() -> Unit)? = null,
 ) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val context = LocalContext.current
   val focusManager = LocalFocusManager.current
   var advancedExpanded by rememberSaveable { mutableStateOf(false) }
@@ -151,15 +136,7 @@ fun InferenceSettingsSheet(
   val availableAccelerators = model.accelerators.ifEmpty { listOf(Accelerator.GPU) }
   val gpuAccessible = GpuAvailability.isOpenClAccessible
   var selectedAccelerator by rememberSaveable {
-    val current = configValues[ConfigKeys.ACCELERATOR.id]?.toString() ?: ""
-    val matched = availableAccelerators.find { it.label.equals(current, ignoreCase = true) }
-    val resolved = matched ?: availableAccelerators.first()
-    val effective = if (resolved == Accelerator.GPU && !gpuAccessible) {
-      availableAccelerators.find { it == Accelerator.CPU } ?: resolved
-    } else {
-      resolved
-    }
-    mutableStateOf(effective)
+    mutableStateOf(usableAccelerator(configValues, availableAccelerators, gpuAccessible))
   }
   var showGpuInfoDialog by remember { mutableStateOf(false) }
   val samplingDisabledReason =
@@ -229,280 +206,215 @@ fun InferenceSettingsSheet(
     )
   }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    sheetMaxWidth = SHEET_MAX_WIDTH,
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-  ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 24.dp, vertical = 8.dp)
-        .padding(bottom = 16.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
+  SettingsSheet(onDismiss, onEditDefaults, onReset = { showResetDialog = true }) {
+    if (selectedAccelerator.isNpu) NpuSettingsNote(fixedContextTokens, usesSampling = false) else Spacer(modifier = Modifier.height(4.dp))
+
+    // Temperature & Max Tokens row. A label can wrap, so the fields align at the bottom.
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      verticalAlignment = Alignment.Bottom,
     ) {
-      // Header row
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = stringResource(R.string.inference_settings_title),
-          style = MaterialTheme.typography.headlineSmall,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          if (onEditDefaults != null) {
-            TooltipIconButton(
-              icon = Icons.Outlined.Edit,
-              tooltip = stringResource(R.string.inference_settings_tooltip_edit_defaults),
-              onClick = { onEditDefaults() },
-            )
-          }
-          TooltipIconButton(
-            icon = Icons.Outlined.RestartAlt,
-            tooltip = stringResource(R.string.inference_settings_tooltip_reset),
-            onClick = { showResetDialog = true },
-          )
-        }
-      }
+      ParameterInputBox(
+        label = stringResource(R.string.inference_settings_label_temperature),
+        value = String.format(Locale.US, "%.2f", temperature).trimEnd('0').trimEnd('.'),
+        onValueChange = { temperature = it.toFloat(); forcedRangeErrors.remove(InferenceField.TEMPERATURE) },
+        min = tempRange.first,
+        max = tempRange.second,
+        isFloat = true,
+        keyboardType = KeyboardType.Decimal,
+        modifier = Modifier.weight(1f),
+        forceError = InferenceField.TEMPERATURE in forcedRangeErrors,
+        onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.TEMPERATURE] = true else inputErrors.remove(InferenceField.TEMPERATURE) },
+        disabledReason = samplingDisabledReason,
+      )
+      ParameterInputBox(
+        label = stringResource(R.string.inference_settings_label_max_tokens),
+        value = maxTokens.toString(),
+        onValueChange = { maxTokens = it.toInt(); forcedRangeErrors.remove(InferenceField.MAX_TOKENS) },
+        min = maxTokensRange.first,
+        max = maxTokensRange.second,
+        isFloat = false,
+        keyboardType = KeyboardType.Number,
+        modifier = Modifier.weight(1f),
+        forceError = InferenceField.MAX_TOKENS in forcedRangeErrors,
+        onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.MAX_TOKENS] = true else inputErrors.remove(InferenceField.MAX_TOKENS) },
+        disabledReason = if (fixedContextTokens != null) stringResource(R.string.inference_settings_hint_set_by_model) else null,
+      )
+    }
 
-      if (selectedAccelerator.isNpu) NpuSettingsNote(fixedContextTokens, usesSampling = false) else Spacer(modifier = Modifier.height(4.dp))
+    // Top-K & Top-P row
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      verticalAlignment = Alignment.Bottom,
+    ) {
+      ParameterInputBox(
+        label = stringResource(R.string.inference_settings_label_top_k),
+        value = topK.toString(),
+        onValueChange = { topK = it.toInt(); forcedRangeErrors.remove(InferenceField.TOP_K) },
+        min = topKRange.first,
+        max = topKRange.second,
+        isFloat = false,
+        keyboardType = KeyboardType.Number,
+        modifier = Modifier.weight(1f),
+        forceError = InferenceField.TOP_K in forcedRangeErrors,
+        onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.TOP_K] = true else inputErrors.remove(InferenceField.TOP_K) },
+        disabledReason = samplingDisabledReason,
+      )
+      ParameterInputBox(
+        label = stringResource(R.string.inference_settings_label_top_p),
+        value = String.format(Locale.US, "%.2f", topP),
+        onValueChange = { topP = it.toFloat(); forcedRangeErrors.remove(InferenceField.TOP_P) },
+        min = topPRange.first,
+        max = topPRange.second,
+        isFloat = true,
+        keyboardType = KeyboardType.Decimal,
+        modifier = Modifier.weight(1f),
+        forceError = InferenceField.TOP_P in forcedRangeErrors,
+        onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.TOP_P] = true else inputErrors.remove(InferenceField.TOP_P) },
+        disabledReason = samplingDisabledReason,
+      )
+    }
 
-      // Temperature & Max Tokens row. A label can wrap, so the fields align at the bottom.
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Bottom,
-      ) {
-        ParameterInputBox(
-          label = stringResource(R.string.inference_settings_label_temperature),
-          value = String.format(Locale.US, "%.2f", temperature).trimEnd('0').trimEnd('.'),
-          onValueChange = { temperature = it.toFloat(); forcedRangeErrors.remove(InferenceField.TEMPERATURE) },
-          min = tempRange.first,
-          max = tempRange.second,
-          isFloat = true,
-          keyboardType = KeyboardType.Decimal,
-          modifier = Modifier.weight(1f),
-          forceError = InferenceField.TEMPERATURE in forcedRangeErrors,
-          onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.TEMPERATURE] = true else inputErrors.remove(InferenceField.TEMPERATURE) },
-          disabledReason = samplingDisabledReason,
-        )
-        ParameterInputBox(
-          label = stringResource(R.string.inference_settings_label_max_tokens),
-          value = maxTokens.toString(),
-          onValueChange = { maxTokens = it.toInt(); forcedRangeErrors.remove(InferenceField.MAX_TOKENS) },
-          min = maxTokensRange.first,
-          max = maxTokensRange.second,
-          isFloat = false,
-          keyboardType = KeyboardType.Number,
-          modifier = Modifier.weight(1f),
-          forceError = InferenceField.MAX_TOKENS in forcedRangeErrors,
-          onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.MAX_TOKENS] = true else inputErrors.remove(InferenceField.MAX_TOKENS) },
-          disabledReason = if (fixedContextTokens != null) stringResource(R.string.inference_settings_hint_set_by_model) else null,
-        )
-      }
+    Spacer(modifier = Modifier.height(4.dp))
 
-      // Top-K & Top-P row
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Bottom,
-      ) {
-        ParameterInputBox(
-          label = stringResource(R.string.inference_settings_label_top_k),
-          value = topK.toString(),
-          onValueChange = { topK = it.toInt(); forcedRangeErrors.remove(InferenceField.TOP_K) },
-          min = topKRange.first,
-          max = topKRange.second,
-          isFloat = false,
-          keyboardType = KeyboardType.Number,
-          modifier = Modifier.weight(1f),
-          forceError = InferenceField.TOP_K in forcedRangeErrors,
-          onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.TOP_K] = true else inputErrors.remove(InferenceField.TOP_K) },
-          disabledReason = samplingDisabledReason,
-        )
-        ParameterInputBox(
-          label = stringResource(R.string.inference_settings_label_top_p),
-          value = String.format(Locale.US, "%.2f", topP),
-          onValueChange = { topP = it.toFloat(); forcedRangeErrors.remove(InferenceField.TOP_P) },
-          min = topPRange.first,
-          max = topPRange.second,
-          isFloat = true,
-          keyboardType = KeyboardType.Decimal,
-          modifier = Modifier.weight(1f),
-          forceError = InferenceField.TOP_P in forcedRangeErrors,
-          onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.TOP_P] = true else inputErrors.remove(InferenceField.TOP_P) },
-          disabledReason = samplingDisabledReason,
-        )
-      }
+    // Capability toggles
+    ThinkingToggleCard(
+      model = model,
+      enableThinking = enableThinking,
+      onCheckedChange = {
+        enableThinking = it
+        // This hides or resets the budget field, so its error must not block Save.
+        inputErrors.remove(InferenceField.THINKING_BUDGET)
+        forcedRangeErrors.remove(InferenceField.THINKING_BUDGET)
+      },
+    )
 
+    // Budget row appears only while thinking is enabled for a thinking-capable model.
+    val maxThinkingBudget = minOf(maxTokensRange.second.toInt(), MAX_THINKING_BUDGET_TOKENS)
+      .coerceAtLeast(MIN_THINKING_BUDGET_TOKENS)
+    if (model.llmSupportThinking && enableThinking) {
+      ThinkingBudgetCard(
+        // The stored budget can be above the limit of this model.
+        budgetTokens = thinkingBudget.coerceAtMost(maxThinkingBudget),
+        maxTokens = maxThinkingBudget,
+        onValueChange = { thinkingBudget = it; forcedRangeErrors.remove(InferenceField.THINKING_BUDGET) },
+        forceError = InferenceField.THINKING_BUDGET in forcedRangeErrors,
+        onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.THINKING_BUDGET] = true else inputErrors.remove(InferenceField.THINKING_BUDGET) },
+      )
+    }
+
+    SpeculativeDecodingToggleCard(
+      model = model,
+      enableSpeculativeDecoding = enableSpeculativeDecoding,
+      onCheckedChange = { enableSpeculativeDecoding = it },
+    )
+
+    AcceleratorSelectionCard(
+      availableAccelerators = availableAccelerators,
+      selectedAccelerator = selectedAccelerator,
+      gpuAccessible = gpuAccessible,
+      onSelect = { selectedAccelerator = it },
+      onShowGpuInfo = { showGpuInfoDialog = true },
+    )
+
+    // Advanced section — custom system prompt
+    if (customPromptsEnabled) {
       Spacer(modifier = Modifier.height(4.dp))
 
-      // Capability toggles
-      ThinkingToggleCard(
-        model = model,
-        enableThinking = enableThinking,
-        onCheckedChange = {
-          enableThinking = it
-          // This hides or resets the budget field, so its error must not block Save.
-          inputErrors.remove(InferenceField.THINKING_BUDGET)
-          forcedRangeErrors.remove(InferenceField.THINKING_BUDGET)
-        },
-      )
-
-      // Budget row appears only while thinking is enabled for a thinking-capable model.
-      val maxThinkingBudget = minOf(maxTokensRange.second.toInt(), MAX_THINKING_BUDGET_TOKENS)
-        .coerceAtLeast(MIN_THINKING_BUDGET_TOKENS)
-      if (model.llmSupportThinking && enableThinking) {
-        ThinkingBudgetCard(
-          // The stored budget can be above the limit of this model.
-          budgetTokens = thinkingBudget.coerceAtMost(maxThinkingBudget),
-          maxTokens = maxThinkingBudget,
-          onValueChange = { thinkingBudget = it; forcedRangeErrors.remove(InferenceField.THINKING_BUDGET) },
-          forceError = InferenceField.THINKING_BUDGET in forcedRangeErrors,
-          onErrorStateChange = { hasError -> if (hasError) inputErrors[InferenceField.THINKING_BUDGET] = true else inputErrors.remove(InferenceField.THINKING_BUDGET) },
-        )
-      }
-
-      SpeculativeDecodingToggleCard(
-        model = model,
-        enableSpeculativeDecoding = enableSpeculativeDecoding,
-        onCheckedChange = { enableSpeculativeDecoding = it },
-      )
-
-      AcceleratorSelectionCard(
-        availableAccelerators = availableAccelerators,
-        selectedAccelerator = selectedAccelerator,
-        gpuAccessible = gpuAccessible,
-        onSelect = { selectedAccelerator = it },
-        onShowGpuInfo = { showGpuInfoDialog = true },
-      )
-
-      // Advanced section — custom system prompt
-      if (customPromptsEnabled) {
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable { advancedExpanded = !advancedExpanded }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Icon(
-            Icons.Outlined.Terminal,
-            contentDescription = null,
-            tint = OlliteRTPrimary,
-            modifier = Modifier.size(24.dp),
-          )
-          Spacer(modifier = Modifier.width(12.dp))
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = stringResource(R.string.inference_settings_custom_system_prompt),
-              style = MaterialTheme.typography.bodyLarge,
-              fontWeight = FontWeight.Medium,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-              text = stringResource(R.string.inference_settings_system_prompt_description),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-          Icon(
-            if (advancedExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-            contentDescription = if (advancedExpanded) stringResource(R.string.cd_collapse) else stringResource(R.string.cd_expand),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
-          )
-        }
-
-        AnimatedVisibility(
-          visible = advancedExpanded,
-          enter = expandVertically(),
-          exit = shrinkVertically(),
-        ) {
-          Column(modifier = Modifier.padding(top = 12.dp)) {
-            PromptTextArea(
-              label = stringResource(R.string.inference_settings_label_system_prompt),
-              hint = stringResource(R.string.inference_settings_system_prompt_description),
-              value = systemPrompt,
-              onValueChange = { systemPrompt = it },
-              placeholder = stringResource(R.string.inference_settings_system_prompt_placeholder),
-            )
-          }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(4.dp))
-
-      // An NPU model has neither another context size nor another accelerator to change to.
-      if (fixedContextTokens == null) {
-        Text(
-          text = stringResource(R.string.inference_settings_reload_warning),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.fillMaxWidth(),
-          textAlign = TextAlign.Center,
-        )
-      }
-
-      // Apply button
-      Button(
-        onClick = {
-          forcedRangeErrors.clear()
-          if (temperature < tempRange.first || temperature > tempRange.second) forcedRangeErrors.add(InferenceField.TEMPERATURE)
-          if (maxTokens < maxTokensRange.first.toInt() || maxTokens > maxTokensRange.second.toInt()) forcedRangeErrors.add(InferenceField.MAX_TOKENS)
-          if (topK < topKRange.first.toInt() || topK > topKRange.second.toInt()) forcedRangeErrors.add(InferenceField.TOP_K)
-          if (topP < topPRange.first || topP > topPRange.second) forcedRangeErrors.add(InferenceField.TOP_P)
-          if (model.llmSupportThinking && enableThinking && thinkingBudget < MIN_THINKING_BUDGET_TOKENS) forcedRangeErrors.add(InferenceField.THINKING_BUDGET)
-          val hasValidationError = inputErrors.values.any { it } || forcedRangeErrors.isNotEmpty()
-          if (hasValidationError) {
-            Toast.makeText(context, outOfRangeMessage, Toast.LENGTH_SHORT).show()
-            return@Button
-          }
-          focusManager.clearFocus()
-          val newValues = mutableMapOf<String, Any>()
-          newValues.putAll(configValues)
-          newValues[ConfigKeys.TEMPERATURE.id] = temperature
-          newValues[ConfigKeys.MAX_TOKENS.id] = maxTokens
-          newValues[ConfigKeys.TOPK.id] = topK
-          newValues[ConfigKeys.TOPP.id] = topP
-          newValues[ConfigKeys.ENABLE_THINKING.id] = enableThinking
-          if (model.llmSupportThinking && enableThinking) {
-            newValues[ConfigKeys.THINKING_BUDGET.id] = thinkingBudget.coerceAtMost(maxThinkingBudget)
-          } else {
-            newValues.remove(ConfigKeys.THINKING_BUDGET.id)
-          }
-          newValues[ConfigKeys.ENABLE_SPECULATIVE_DECODING.id] = enableSpeculativeDecoding
-          newValues[ConfigKeys.ACCELERATOR.id] = selectedAccelerator.label
-          onApply(newValues, systemPrompt, false)
-        },
+      Row(
         modifier = Modifier
           .fillMaxWidth()
-          .defaultMinSize(minHeight = 52.dp),
-        shape = RoundedCornerShape(50),
-        colors = ButtonDefaults.buttonColors(containerColor = OlliteRTPrimary),
+          .clip(RoundedCornerShape(16.dp))
+          .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+          .clickable { advancedExpanded = !advancedExpanded }
+          .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text(
-          text = stringResource(R.string.inference_settings_save_apply),
-          style = MaterialTheme.typography.labelLarge,
-          fontWeight = FontWeight.Bold,
-          textAlign = TextAlign.Center,
+        Icon(
+          Icons.Outlined.Terminal,
+          contentDescription = null,
+          tint = OlliteRTPrimary,
+          modifier = Modifier.size(24.dp),
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.inference_settings_custom_system_prompt),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = stringResource(R.string.inference_settings_system_prompt_description),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Icon(
+          if (advancedExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+          contentDescription = if (advancedExpanded) stringResource(R.string.cd_collapse) else stringResource(R.string.cd_expand),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(24.dp),
         )
       }
+
+      AnimatedVisibility(
+        visible = advancedExpanded,
+        enter = expandVertically(),
+        exit = shrinkVertically(),
+      ) {
+        Column(modifier = Modifier.padding(top = 12.dp)) {
+          PromptTextArea(
+            label = stringResource(R.string.inference_settings_label_system_prompt),
+            hint = stringResource(R.string.inference_settings_system_prompt_description),
+            value = systemPrompt,
+            onValueChange = { systemPrompt = it },
+            placeholder = stringResource(R.string.inference_settings_system_prompt_placeholder),
+          )
+        }
+      }
     }
+
+    Spacer(modifier = Modifier.height(4.dp))
+
+    // An NPU model has neither another context size nor another accelerator to change to.
+    if (fixedContextTokens == null) ReloadNote(stringResource(R.string.inference_settings_reload_warning))
+
+    SaveSettingsButton(
+      onClick = {
+        forcedRangeErrors.clear()
+        if (temperature < tempRange.first || temperature > tempRange.second) forcedRangeErrors.add(InferenceField.TEMPERATURE)
+        if (maxTokens < maxTokensRange.first.toInt() || maxTokens > maxTokensRange.second.toInt()) forcedRangeErrors.add(InferenceField.MAX_TOKENS)
+        if (topK < topKRange.first.toInt() || topK > topKRange.second.toInt()) forcedRangeErrors.add(InferenceField.TOP_K)
+        if (topP < topPRange.first || topP > topPRange.second) forcedRangeErrors.add(InferenceField.TOP_P)
+        if (model.llmSupportThinking && enableThinking && thinkingBudget < MIN_THINKING_BUDGET_TOKENS) forcedRangeErrors.add(InferenceField.THINKING_BUDGET)
+        val hasValidationError = inputErrors.values.any { it } || forcedRangeErrors.isNotEmpty()
+        if (hasValidationError) {
+          Toast.makeText(context, outOfRangeMessage, Toast.LENGTH_SHORT).show()
+          return@SaveSettingsButton
+        }
+        focusManager.clearFocus()
+        val newValues = mutableMapOf<String, Any>()
+        newValues.putAll(configValues)
+        newValues[ConfigKeys.TEMPERATURE.id] = temperature
+        newValues[ConfigKeys.MAX_TOKENS.id] = maxTokens
+        newValues[ConfigKeys.TOPK.id] = topK
+        newValues[ConfigKeys.TOPP.id] = topP
+        newValues[ConfigKeys.ENABLE_THINKING.id] = enableThinking
+        if (model.llmSupportThinking && enableThinking) {
+          newValues[ConfigKeys.THINKING_BUDGET.id] = thinkingBudget.coerceAtMost(maxThinkingBudget)
+        } else {
+          newValues.remove(ConfigKeys.THINKING_BUDGET.id)
+        }
+        newValues[ConfigKeys.ENABLE_SPECULATIVE_DECODING.id] = enableSpeculativeDecoding
+        newValues[ConfigKeys.ACCELERATOR.id] = selectedAccelerator.label
+        onApply(newValues, systemPrompt, false)
+      },
+    )
   }
 }
-
 
 /** Identifies a tunable inference parameter for per-field validation state. */
 private enum class InferenceField { TEMPERATURE, MAX_TOKENS, TOP_K, TOP_P, THINKING_BUDGET }

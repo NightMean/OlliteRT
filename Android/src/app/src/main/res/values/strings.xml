@@ -1071,6 +1071,12 @@
   <string name="inference_settings_tooltip_reset">Reset to defaults</string>
   <string name="inference_settings_label_temperature" translatable="false">TEMPERATURE</string>
   <string name="inference_settings_label_max_tokens" translatable="false">MAX TOKENS</string>
+  <string name="inference_settings_label_vector_size">VECTOR SIZE</string>
+  <string name="embedding_settings_explanation">An embedding model does not write text. It turns each input into a vector, a list of numbers. Apps compare vectors to find similar texts.</string>
+  <string name="embedding_vector_size_changed">Apps must index your documents again after you change the vector size.</string>
+  <string name="embedding_reload_both">Changes to Max Tokens or Accelerator will reload the model</string>
+  <string name="embedding_reload_max_tokens">Changes to Max Tokens will reload the model</string>
+  <string name="embedding_reload_accelerator">Changes to Accelerator will reload the model</string>
   <string name="inference_settings_label_top_k" translatable="false">TOP-K</string>
   <string name="inference_settings_label_top_p" translatable="false">TOP-P</string>
   <string name="inference_settings_allow_thinking">Allow Thinking</string>

@@ -34,6 +34,7 @@ import com.ollitert.llm.server.ui.modelmanager.EditModelDefaultsDialog
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.allowlist.DiscoveredModelEntry
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.allowlist.isDiscoveredSource
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.service.ServerService
@@ -42,6 +43,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
+import com.ollitert.llm.server.ui.modelmanager.EmbeddingSettingsSheet
 import com.ollitert.llm.server.ui.modelmanager.InferenceSettingsSheet
 import com.ollitert.llm.server.ui.modelmanager.checkLocalModelFile
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
@@ -159,146 +161,158 @@ internal fun ModelSettings(
   val settingsSavedText = stringResource(R.string.toast_settings_saved)
   val settingsResetText = stringResource(R.string.toast_model_settings_reset)
   val configDisplayLabels = model.configs.associate { it.key.id to stringResource(it.key.labelResId) }
-  InferenceSettingsSheet(
-    model = model,
-    customPromptsEnabled = modelManagerViewModel.isCustomPromptsEnabled(),
-    initialSystemPrompt = modelManagerViewModel.getSystemPrompt(model.prefsKey),
-    onDismiss = onDismiss,
-    onEditDefaults = if (model.imported || isDiscovered) {
-      { showEditDefaults = true }
-    } else null,
-    onApply = { newConfigValues, systemPrompt, isReset ->
-      // Treat the model as "active" if it's running, loading, or in error state —
-      // in all cases the server has this model loaded (or is loading it) and needs a reload.
-      fun isServerActive() = currentActiveModelName == model.name && currentServerStatus != ServerStatus.STOPPED
-      // Ask before anything changes. A reload that needs the licence would stop a working server.
-      withNpuReady(isServerActive() && usesNpu(newConfigValues)) {
-        val isServerActiveForModel = isServerActive()
-        // Persist system prompt for this model
-        val oldSystemPrompt = modelManagerViewModel.getSystemPrompt(model.prefsKey)
-        modelManagerViewModel.setSystemPrompt(model.prefsKey, systemPrompt)
-        val promptsChanged = systemPrompt != oldSystemPrompt
+  val initialSystemPrompt = modelManagerViewModel.getSystemPrompt(model.prefsKey)
+  val onEditDefaults = if (model.imported || isDiscovered) {
+    { showEditDefaults = true }
+  } else null
+  fun apply(newConfigValues: Map<String, Any>, systemPrompt: String, isReset: Boolean) {
+    // Treat the model as "active" if it's running, loading, or in error state —
+    // in all cases the server has this model loaded (or is loading it) and needs a reload.
+    fun isServerActive() = currentActiveModelName == model.name && currentServerStatus != ServerStatus.STOPPED
+    // Ask before anything changes. A reload that needs the licence would stop a working server.
+    withNpuReady(isServerActive() && usesNpu(newConfigValues)) {
+      val isServerActiveForModel = isServerActive()
+      // Persist system prompt for this model
+      val oldSystemPrompt = modelManagerViewModel.getSystemPrompt(model.prefsKey)
+      modelManagerViewModel.setSystemPrompt(model.prefsKey, systemPrompt)
+      val promptsChanged = systemPrompt != oldSystemPrompt
 
-        // Detect changed configs and whether reinitialization is needed.
-        // Normalize both sides to the config's target type before comparing,
-        // so that e.g. String "4096" vs Int 4096 are not flagged as phantom changes.
-        var needReinitialization = false
-        val changes = mutableListOf<String>()
-        for (config in model.configs) {
-          val key = config.key.id
-          val oldValue = model.configValues[key]?.let {
-            com.ollitert.llm.server.data.prefs.convertValueToTargetType(it, config.valueType)
-          }
-          val newValue = newConfigValues[key]?.let {
-            com.ollitert.llm.server.data.prefs.convertValueToTargetType(it, config.valueType)
-          }
-          if (oldValue != newValue) {
-            changes.add("${configDisplayLabels[config.key.id] ?: config.key.label}: $oldValue → $newValue")
-            if (config.needReinitialization) {
-              needReinitialization = true
-            }
+      // Detect changed configs and whether reinitialization is needed.
+      // Normalize both sides to the config's target type before comparing,
+      // so that e.g. String "4096" vs Int 4096 are not flagged as phantom changes.
+      var needReinitialization = false
+      val changes = mutableListOf<String>()
+      for (config in model.configs) {
+        val key = config.key.id
+        val oldValue = model.configValues[key]?.let {
+          com.ollitert.llm.server.data.prefs.convertValueToTargetType(it, config.valueType)
+        }
+        val newValue = newConfigValues[key]?.let {
+          com.ollitert.llm.server.data.prefs.convertValueToTargetType(it, config.valueType)
+        }
+        if (oldValue != newValue) {
+          changes.add("${configDisplayLabels[config.key.id] ?: config.key.label}: $oldValue → $newValue")
+          if (config.needReinitialization) {
+            needReinitialization = true
           }
         }
-        // The thinking budget is not one of the model's configs, so the loop above does not see it.
-        val oldThinkingBudget = model.configValues.thinkingBudgetTokens()
-        val newThinkingBudget = newConfigValues.thinkingBudgetTokens()
-        val thinkingBudgetChanged = oldThinkingBudget != newThinkingBudget
-        if (thinkingBudgetChanged) {
-          changes.add("${ConfigKeys.THINKING_BUDGET.label}: ${oldThinkingBudget ?: "unset"} → ${newThinkingBudget ?: "unset"}")
-        }
-        // System prompt changes are picked up automatically via buildSystemInstruction()
-        // which reads from prefs on every resetConversation() call. No model reload needed.
-        if (promptsChanged) {
-          changes.add("system_prompt: changed")
-        }
+      }
+      // The thinking budget is not one of the model's configs, so the loop above does not see it.
+      val oldThinkingBudget = model.configValues.thinkingBudgetTokens()
+      val newThinkingBudget = newConfigValues.thinkingBudgetTokens()
+      val thinkingBudgetChanged = oldThinkingBudget != newThinkingBudget
+      if (thinkingBudgetChanged) {
+        changes.add("${ConfigKeys.THINKING_BUDGET.label}: ${oldThinkingBudget ?: "unset"} → ${newThinkingBudget ?: "unset"}")
+      }
+      // System prompt changes are picked up automatically via buildSystemInstruction()
+      // which reads from prefs on every resetConversation() call. No model reload needed.
+      if (promptsChanged) {
+        changes.add("system_prompt: changed")
+      }
 
-        val prevConfigValues = model.configValues
-        model.configValues = newConfigValues.toMap()
-        // Persist inference config so it survives app restarts
-        modelManagerViewModel.setInferenceConfig(model.prefsKey, newConfigValues)
-        modelManagerViewModel.updateConfigValuesUpdateTrigger()
+      val prevConfigValues = model.configValues
+      model.configValues = newConfigValues.toMap()
+      // Persist inference config so it survives app restarts
+      modelManagerViewModel.setInferenceConfig(model.prefsKey, newConfigValues)
+      modelManagerViewModel.updateConfigValuesUpdateTrigger()
 
-        // Log config changes and trigger model reload if needed.
-        if (changes.isNotEmpty() && isServerActiveForModel) {
-          val changesSummary = changes.joinToString(", ")
-          val isLoading = currentServerStatus == ServerStatus.LOADING
-          // Build structured JSON body for the log card.
-          // Schema: {"type":"inference_settings","changes":[{"param":"TopK","old":"14","new":"15"},...],
-          //          "prompt_diffs":{"system_prompt":{"old":"...","new":"..."},...},
-          //          "status":"reloading model"}
-          val eventBody = buildJsonObject {
-            put("type", "inference_settings")
-            put("changes", buildJsonArray {
-              for (config in model.configs) {
-                val key = config.key.id
-                val oldValue = prevConfigValues[key]?.let {
-                  com.ollitert.llm.server.data.prefs.convertValueToTargetType(it, config.valueType)
-                }
-                val newValue = newConfigValues[key]?.let {
-                  com.ollitert.llm.server.data.prefs.convertValueToTargetType(it, config.valueType)
-                }
-                if (oldValue != newValue) {
-                  add(buildJsonObject {
-                    put("param", config.key.label)
-                    put("old", oldValue?.toString() ?: "")
-                    put("new", newValue?.toString() ?: "")
-                  })
-                }
+      // Log config changes and trigger model reload if needed.
+      if (changes.isNotEmpty() && isServerActiveForModel) {
+        val changesSummary = changes.joinToString(", ")
+        val isLoading = currentServerStatus == ServerStatus.LOADING
+        // Build structured JSON body for the log card.
+        // Schema: {"type":"inference_settings","changes":[{"param":"TopK","old":"14","new":"15"},...],
+        //          "prompt_diffs":{"system_prompt":{"old":"...","new":"..."},...},
+        //          "status":"reloading model"}
+        val eventBody = buildJsonObject {
+          put("type", "inference_settings")
+          put("changes", buildJsonArray {
+            for (config in model.configs) {
+              val key = config.key.id
+              val oldValue = prevConfigValues[key]?.let {
+                com.ollitert.llm.server.data.prefs.convertValueToTargetType(it, config.valueType)
               }
-              if (thinkingBudgetChanged) {
+              val newValue = newConfigValues[key]?.let {
+                com.ollitert.llm.server.data.prefs.convertValueToTargetType(it, config.valueType)
+              }
+              if (oldValue != newValue) {
                 add(buildJsonObject {
-                  put("param", ConfigKeys.THINKING_BUDGET.label)
-                  put("old", oldThinkingBudget?.toString() ?: "unset")
-                  put("new", newThinkingBudget?.toString() ?: "unset")
-                })
-              }
-            })
-            val promptDiffs = buildJsonObject {
-              if (systemPrompt != oldSystemPrompt) {
-                put("system_prompt", buildJsonObject {
-                  put("old", oldSystemPrompt)
-                  put("new", systemPrompt)
+                  put("param", config.key.label)
+                  put("old", oldValue?.toString() ?: "")
+                  put("new", newValue?.toString() ?: "")
                 })
               }
             }
-            if (promptDiffs.isNotEmpty()) put("prompt_diffs", promptDiffs)
-            val status = when {
-              needReinitialization && isLoading -> "reload queued after loading"
-              needReinitialization -> "reloading model"
-              else -> null
+            if (thinkingBudgetChanged) {
+              add(buildJsonObject {
+                put("param", ConfigKeys.THINKING_BUDGET.label)
+                put("old", oldThinkingBudget?.toString() ?: "unset")
+                put("new", newThinkingBudget?.toString() ?: "unset")
+              })
             }
-            if (status != null) put("status", status)
+          })
+          val promptDiffs = buildJsonObject {
+            if (systemPrompt != oldSystemPrompt) {
+              put("system_prompt", buildJsonObject {
+                put("old", oldSystemPrompt)
+                put("new", systemPrompt)
+              })
+            }
           }
-          RequestLogStore.addEvent(
-            "Inference settings changed: $changesSummary" +
-              if (needReinitialization && isLoading) " — reload queued after loading"
-              else if (needReinitialization) " — reloading model"
-              else "",
-            modelName = model.name,
-            category = EventCategory.MODEL,
-            body = eventBody.toString(),
-          )
-          if (needReinitialization) {
-            val port = modelManagerViewModel.getPort()
-            if (isLoading) {
-              ServerService.queueReloadAfterLoad(port, model.name, newConfigValues)
-              Toast.makeText(context, settingsSavedReloadPendingText, Toast.LENGTH_SHORT).show()
-            } else {
-              ServerService.reload(context, port, model.name, configValues = newConfigValues)
-              Toast.makeText(context, settingsSavedReloadingText, Toast.LENGTH_SHORT).show()
-            }
+          if (promptDiffs.isNotEmpty()) put("prompt_diffs", promptDiffs)
+          val status = when {
+            needReinitialization && isLoading -> "reload queued after loading"
+            needReinitialization -> "reloading model"
+            else -> null
+          }
+          if (status != null) put("status", status)
+        }
+        RequestLogStore.addEvent(
+          "Inference settings changed: $changesSummary" +
+            if (needReinitialization && isLoading) " — reload queued after loading"
+            else if (needReinitialization) " — reloading model"
+            else "",
+          modelName = model.name,
+          category = EventCategory.MODEL,
+          body = eventBody.toString(),
+        )
+        if (needReinitialization) {
+          val port = modelManagerViewModel.getPort()
+          if (isLoading) {
+            ServerService.queueReloadAfterLoad(port, model.name, newConfigValues)
+            Toast.makeText(context, settingsSavedReloadPendingText, Toast.LENGTH_SHORT).show()
           } else {
-            // Push config changes to the running service model without reloading
-            ServerService.updateConfigValues(newConfigValues)
-            Toast.makeText(context, settingsSavedText, Toast.LENGTH_SHORT).show()
+            ServerService.reload(context, port, model.name, configValues = newConfigValues)
+            Toast.makeText(context, settingsSavedReloadingText, Toast.LENGTH_SHORT).show()
           }
         } else {
-          val msg = if (isReset) settingsResetText else settingsSavedText
-          Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+          // Push config changes to the running service model without reloading
+          ServerService.updateConfigValues(newConfigValues)
+          Toast.makeText(context, settingsSavedText, Toast.LENGTH_SHORT).show()
         }
-
-        onDismiss()
+      } else {
+        val msg = if (isReset) settingsResetText else settingsSavedText
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
       }
-    },
-  )
+
+      onDismiss()
+    }
+  }
+  if (model.isEmbedding) {
+    EmbeddingSettingsSheet(
+      model = model,
+      onDismiss = onDismiss,
+      onApply = { newConfigValues, isReset -> apply(newConfigValues, initialSystemPrompt, isReset) },
+      onEditDefaults = onEditDefaults,
+    )
+  } else {
+    InferenceSettingsSheet(
+      model = model,
+      customPromptsEnabled = modelManagerViewModel.isCustomPromptsEnabled(),
+      initialSystemPrompt = initialSystemPrompt,
+      onDismiss = onDismiss,
+      onEditDefaults = onEditDefaults,
+      onApply = ::apply,
+    )
+  }
 }
