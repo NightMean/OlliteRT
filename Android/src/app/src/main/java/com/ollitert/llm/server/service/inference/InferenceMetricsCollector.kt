@@ -59,9 +59,9 @@ object InferenceMetricsCollector {
     return enriched to kind
   }
 
-  /** The app writes the thermal text itself, so it cannot quote a request. */
+  /** The app writes these texts itself, so they cannot quote a request. */
   fun loggableError(error: String, knownKind: ErrorKind?): String =
-    if (knownKind == ErrorKind.THERMAL) error else knownPartsOf(error)
+    if (knownKind == ErrorKind.THERMAL || error == STREAM_OVERFLOW_ERROR) error else knownPartsOf(error)
 
   internal fun classifyLlmError(error: String): ErrorKind {
     val origin = ERROR_ORIGIN.find(error) ?: return ErrorKind.UNKNOWN_LITERT
