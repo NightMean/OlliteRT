@@ -32,8 +32,8 @@ import com.ollitert.llm.server.ui.common.buildTrackableUrlAnnotatedString
 import com.ollitert.llm.server.ui.theme.OlliteRTWarningText
 import com.ollitert.llm.server.ui.theme.customColors
 
-/** The open LiteRT-LM issue about sampling on the NPU. */
-private const val NPU_SAMPLING_ISSUE_URL = "https://github.com/google-ai-edge/LiteRT-LM/issues/5240"
+/** The open LiteRT-LM change for sampling on the NPU. */
+private const val NPU_SAMPLING_URL = "https://github.com/google-ai-edge/LiteRT-LM/pull/4563"
 
 /** Explains the settings that are disabled for a model on the NPU. */
 @Composable
@@ -51,7 +51,7 @@ internal fun NpuSettingsNote(fixedContextTokens: Int?, usesSampling: Boolean) {
 }
 
 /**
- * Says that the NPU does not use the sampling settings, with a link to the issue.
+ * Says that the NPU does not use the sampling settings, with a link to the proposed fix.
  *
  * LiteRT-LM uses greedy sampling on the NPU unless `enable_npu_non_greedy_sampling` is set, and its
  * Android library has no way to set it.
@@ -60,7 +60,7 @@ internal fun NpuSettingsNote(fixedContextTokens: Int?, usesSampling: Boolean) {
 internal fun npuSamplingLimitation(linkColor: Color = MaterialTheme.customColors.linkColor): AnnotatedString =
   AnnotatedString.fromHtml(stringResource(R.string.npu_sampling_limitation)) +
     AnnotatedString(" ") +
-    buildTrackableUrlAnnotatedString(NPU_SAMPLING_ISSUE_URL, stringResource(R.string.npu_sampling_issue_link), linkColor)
+    buildTrackableUrlAnnotatedString(NPU_SAMPLING_URL, stringResource(R.string.npu_sampling_link), linkColor)
 
 /** True when the values of an import form select only the NPU. */
 internal fun selectsOnlyNpu(values: Map<String, Any>): Boolean {

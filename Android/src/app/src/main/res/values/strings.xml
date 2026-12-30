@@ -1176,7 +1176,7 @@
   <!-- &lt;b> marks bold text. It is escaped because a plain tag is lost when a string has arguments. -->
   <string name="npu_note_context">&lt;b>Max Tokens is %1$,d&lt;/b>. It is set by the model file and cannot be changed.</string>
   <string name="npu_sampling_limitation">&lt;b>Temperature&lt;/b>, &lt;b>Top-K&lt;/b>, and &lt;b>Top-P are not used&lt;/b>. This is a current limitation of LiteRT on Android and might be fixed in the future.</string>
-  <string name="npu_sampling_issue_link">See the GitHub issue</string>
+  <string name="npu_sampling_link">See the proposed fix on GitHub</string>
   <string name="inference_settings_reload_warning">Changes to Max Tokens, Accelerator, or Speculative Decoding will reload the model</string>
   <string name="inference_settings_save_apply">Save &amp; Apply Configuration</string>
   <string name="error_number_too_small">Enter %1$s or more</string>

@@ -285,7 +285,7 @@ The client sends tools in OpenAI format (`tools` array with JSON Schema paramete
 
 1. **Tool specs → ToolProviders** — each OpenAI `ToolSpec` is converted to a LiteRT `ToolProvider` object (name + parameter schema as `JsonObjectSchema`)
 2. **Instructions and history → native conversation** — for `/v1/chat/completions`, nonblank per-model prompt text (when enabled) is followed by client `system` and `developer` messages in request order in one native `systemInstruction`, separated by blank lines. Other prior messages are converted to native messages, and the last conversation message becomes the inference input. An instruction-only request also uses its last message as input for compatibility.
-3. **Tool result workaround** — `tool` messages (with results), the last ones and those in the history, are formatted into a synthetic user message describing the function return values, because the SDK doesn't support multi-turn tool result injection directly. Both use the same text, so a conversation that is built again reads like the live one
+3. **Tool result workaround** — `tool` messages (with results), the last ones and those in the history, are formatted into a synthetic user message describing the function return values, because the native tool results of the SDK are not reliable yet. Both use the same text, so a conversation that is built again reads like the live one
 4. **Native tool calls → API response** — when the model produces tool calls via the SDK callback (`onMessage` with `toolCalls`), `SchemaInjectionBridge` converts them back to OpenAI `ToolCall` objects (with generated call IDs, serialized arguments)
 
 The SDK handles tool schema formatting internally — tool definitions don't appear in the text prompt.

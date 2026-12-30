@@ -20,7 +20,8 @@ import kotlin.math.ceil
 
 /**
  * Finish reasons, and the check whether a response ended at its token limit.
- * LiteRT-LM does not tell why generation stopped, so the token count decides.
+ * LiteRT-LM reports the same reason for a complete answer and for one that reached the requested
+ * token limit, so the token count decides.
  */
 object FinishReason {
 

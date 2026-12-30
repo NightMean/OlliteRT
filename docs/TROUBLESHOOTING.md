@@ -125,7 +125,7 @@ See [Importing Your Own Models](MODELS.md#importing-your-own-models) for the ful
 - **"Start this model from the Models screen to accept Qualcomm's license"** — the server cannot ask you for the license when it starts a model by itself. Open the Models screen and start the model there once
 - **The model does not load** — OlliteRT does not switch to the GPU or CPU by itself. Use the GPU / CPU variant instead
 - **The answers are wrong or repeat themselves** — NPU variants can be less accurate. Use the GPU / CPU variant of the same model
-- **Temperature, Top-K, or Top-P cannot be changed** — LiteRT does not support them on the NPU yet. See [LiteRT-LM issue 5240](https://github.com/google-ai-edge/LiteRT-LM/issues/5240)
+- **Temperature, Top-K, or Top-P cannot be changed** — LiteRT does not support them on the NPU yet. See the [proposed fix in LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/pull/4563)
 
 ### Long conversations fail / context window exceeded
 

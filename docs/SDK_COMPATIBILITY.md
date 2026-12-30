@@ -17,7 +17,7 @@ Some devices have an NPU (Neural Processing Unit), which is designed for AI task
 
 - An NPU variant works only on the chip that it was made for. OlliteRT detects your chip and shows the matching variants, both for the models in its official list and when you browse Hugging Face.
 - The context size is set by the model file and cannot be changed (it can be lower than in the GPU / CPU variant).
-- **Temperature**, **Top-K**, and **Top-P** are disabled, and a `seed` in API requests has no effect. This is a current limitation of LiteRT on Android and might be fixed in the future. See [LiteRT-LM issue 5240](https://github.com/google-ai-edge/LiteRT-LM/issues/5240).
+- **Temperature**, **Top-K**, and **Top-P** are disabled, and a `seed` in API requests has no effect. This is a current limitation of LiteRT on Android and might be fixed in the future. See the [proposed fix in LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/pull/4563).
 - If an NPU variant does not load, OlliteRT does not switch to the GPU or CPU. Download the GPU / CPU variant instead.
 
 > [!NOTE]
