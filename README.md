@@ -82,6 +82,7 @@
 | **Gemma 3 1B** | 0.5 GB | 6 GB | 1K | Text |
 | **Qwen 2.5 1.5B** | 1.5 GB | 6 GB | 4K | Text |
 | **DeepSeek-R1 1.5B** | 1.7 GB | 6 GB | 4K | Text |
+| **EmbeddingGemma 2** | 0.5 GB | 6 GB | 2K | Embedding |
 
 ⭐ Recommended — E2B for most devices, E4B for high-end
 

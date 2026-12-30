@@ -28,6 +28,7 @@
 | **Gemma 3 1B** | 0.5 GB | 1K | Text | 6 GB | Smallest model, fastest responses, text-only |
 | **Qwen 2.5 1.5B** | 1.5 GB | 4K | Text | 6 GB | Good text quality for its size, longer context than Gemma 3 1B |
 | **DeepSeek-R1 1.5B** | 1.7 GB | 4K | Text | 6 GB | Reasoning-focused, includes chain-of-thought |
+| **EmbeddingGemma 2** | 0.5 GB | 2K | Embedding | 6 GB | Document search and RAG, alone or next to a chat model |
 
 The models in this table are downloaded from Hugging Face ([litert-community](https://huggingface.co/litert-community) and [google](https://huggingface.co/google) for Gemma 3n). OlliteRT runs `.litertlm` files on the device with Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) runtime.
 

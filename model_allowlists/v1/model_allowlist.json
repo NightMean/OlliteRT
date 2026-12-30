@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "contentVersion": 3,
+  "contentVersion": 4,
   "sourceName": "Official",
   "sourceDescription": "The official OlliteRT model source.",
   "sourceIconUrl": "",
@@ -310,6 +310,23 @@
         "temperature": 1.0,
         "maxTokens": 4096,
         "accelerators": "gpu,cpu"
+      }
+    },
+    {
+      "name": "EmbeddingGemma-2",
+      "modelId": "litert-community/embeddinggemma-2-740m-litert-lm",
+      "modelFile": "embeddinggemma-2-740m.litertlm",
+      "description": "A variant of EmbeddingGemma 2 ready for deployment on Android. It turns text into vectors for document search and RAG, alone or next to a chat model. OlliteRT does not use its image and audio parts.",
+      "sizeInBytes": 484622336,
+      "minDeviceMemoryInGb": 6,
+      "commitHash": "86b903a293f96d042bb92e1b7af333d94114458f",
+      "minAppVersion": "0.9.8",
+      "embedding": {
+        "maxTokens": [128, 256, 512, 1024, 2048],
+        "vectorSizes": [128, 256, 512, 768]
+      },
+      "defaultConfig": {
+        "accelerators": "cpu,gpu"
       }
     }
   ]
