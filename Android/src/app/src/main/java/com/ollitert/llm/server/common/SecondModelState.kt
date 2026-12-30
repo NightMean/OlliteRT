@@ -37,11 +37,19 @@ sealed interface SecondModelState {
     val loadTimeMs: Long = 0,
     /** Keep Alive freed its memory. The next request loads it again. */
     val isIdleUnloaded: Boolean = false,
+    val settings: EmbeddingSettings = EmbeddingSettings(),
   ) : SecondModelState
 
   /** The main model keeps running. */
   data class Failed(val modelName: String, val message: String, val isLowRam: Boolean = false) : SecondModelState
 }
+
+/** The sizes that a loaded embedding model uses. Null means that the size is not known. */
+data class EmbeddingSettings(
+  val vectorSize: Int? = null,
+  /** The longest input in tokens. */
+  val maxTokens: Int? = null,
+)
 
 /** Embedding requests since the server started. The common counters include them too. */
 data class EmbeddingMetrics(

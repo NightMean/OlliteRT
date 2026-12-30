@@ -28,10 +28,13 @@ import android.view.Gravity
 import android.view.WindowManager
 import com.ollitert.llm.server.MainActivity
 import com.ollitert.llm.server.OlliteRTLifecycleProvider
+import com.ollitert.llm.server.common.EmbeddingMetrics
+import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.common.FloatingInferenceSettings
 import com.ollitert.llm.server.common.FloatingMonitorBounds
 import com.ollitert.llm.server.common.FloatingMonitorPlacement
 import com.ollitert.llm.server.common.ModelLoadPhase
+import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.service.thermal.ThermalGuard
@@ -63,6 +66,10 @@ internal data class FloatingMonitorSnapshot(
   val errorCount: Long = 0L,
   val startedAtElapsedMs: Long = 0L,
   val inferenceSettings: FloatingInferenceSettings = FloatingInferenceSettings(),
+  /** Null if the main model is a chat model. */
+  val mainEmbedding: EmbeddingSettings? = null,
+  val secondModel: SecondModelState = SecondModelState.None,
+  val embeddingMetrics: EmbeddingMetrics = EmbeddingMetrics(),
 )
 
 @Singleton
@@ -94,6 +101,9 @@ class FloatingMonitorController @Inject constructor(
     observe(ServerMetrics.errorCount) { snapshot = snapshot.copy(errorCount = it) }
     observe(ServerMetrics.startedAtElapsedMs) { snapshot = snapshot.copy(startedAtElapsedMs = it) }
     observe(ServerMetrics.inferenceSettings) { snapshot = snapshot.copy(inferenceSettings = it) }
+    observe(ServerMetrics.mainEmbeddingSettings) { snapshot = snapshot.copy(mainEmbedding = it) }
+    observe(ServerMetrics.secondModel) { snapshot = snapshot.copy(secondModel = it) }
+    observe(ServerMetrics.embeddingMetrics) { snapshot = snapshot.copy(embeddingMetrics = it) }
     observe(lifecycleProvider.appInForeground) { reconcile() }
     reconcile()
   }

@@ -28,6 +28,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,14 +74,15 @@ internal class FloatingMonitorView(
 ) : FrameLayout(context), LifecycleOwner {
   private val density = resources.displayMetrics.density
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-  private val modelIcon = ContextCompat.getDrawable(context, R.drawable.ic_model)?.mutate()?.apply { setTint(ACCENT_COLOR) }
+  private val chatIcon = modelIcon(R.drawable.ic_model)
+  private val embeddingIcon = modelIcon(R.drawable.ic_embedding)
   private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
   private val overlayViewTreeOwner = OverlayViewTreeOwner()
   private var snapshot = FloatingMonitorSnapshot()
   private var headerSnapshot by mutableStateOf(snapshot)
   private var nowElapsedMs = 0L
   private var expanded = false
-  private var modelSection = layoutModelSection(listOf(chatModel()), expanded)
+  private var modelSection = layoutModelSection(monitorModels(snapshot), expanded)
   private var downRawX = 0f
   private var downRawY = 0f
   private var startWindowX = 0
@@ -119,21 +121,18 @@ internal class FloatingMonitorView(
     invalidate()
   }
 
-  /** The number of model details changes with the model, and so does the height. */
+  /** The number of models and their details can change, and so can the height. */
   private fun updateModelSection() {
     val previousHeightPx = desiredHeightPx
-    modelSection = layoutModelSection(listOf(chatModel()), expanded)
+    modelSection = layoutModelSection(monitorModels(snapshot), expanded)
     if (desiredHeightPx != previousHeightPx) {
       requestLayout()
       onSizeChanged()
     }
   }
 
-  private fun chatModel() = MonitorModel(
-    name = snapshot.modelName ?: "No model",
-    role = "CHAT",
-    details = monitorDetails(snapshot.inferenceSettings),
-  )
+  private fun modelIcon(@DrawableRes id: Int) =
+    ContextCompat.getDrawable(context, id)?.mutate()?.apply { setTint(ACCENT_COLOR) }
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
     super.onMeasure(
@@ -177,8 +176,9 @@ internal class FloatingMonitorView(
     val top = dp(48)
     val cellWidth = (width - left * 2 - gap * 2) / 3f
     val cellHeight = dp(52).toFloat()
+    val speed = monitorSpeed(snapshot)
     metric(canvas, left.toFloat(), top.toFloat(), cellWidth, cellHeight, snapshot.requestCount.toString(), "REQUESTS")
-    metric(canvas, left + cellWidth + gap, top.toFloat(), cellWidth, cellHeight, formatMonitorSpeed(snapshot.decodeSpeed), "DECODE SPEED")
+    metric(canvas, left + cellWidth + gap, top.toFloat(), cellWidth, cellHeight, speed.first.value, speed.first.label)
     metric(
       canvas,
       left + (cellWidth + gap) * 2,
@@ -196,8 +196,8 @@ internal class FloatingMonitorView(
       top + dp(58).toFloat(),
       width - left * 2 - errorWidth - gap,
       cellHeight,
-      if (snapshot.ttfbMs > 0) "${snapshot.ttfbMs}ms" else "—",
-      "LAST TTFB",
+      speed.second.value,
+      speed.second.label,
     )
   }
 
@@ -263,6 +263,10 @@ internal class FloatingMonitorView(
 
   private fun drawModelName(canvas: Canvas, placed: ModelSectionLayout.PlacedModel, right: Float) {
     val baseline = px(placed.nameBaseline)
+    val modelIcon = when (placed.model.role) {
+      MonitorRole.CHAT -> chatIcon
+      MonitorRole.EMBEDDING -> embeddingIcon
+    }
     modelIcon?.let { icon ->
       val iconTop = (baseline - px(9.6f)).toInt()
       icon.setBounds(dp(21), iconTop, dp(21) + dp(12), iconTop + dp(12))
@@ -270,9 +274,9 @@ internal class FloatingMonitorView(
     }
     paint.typeface = android.graphics.Typeface.DEFAULT
     paint.textSize = dp(7).toFloat()
-    val roleX = right - paint.measureText(placed.model.role)
-    paint.color = LABEL_COLOR
-    drawText(canvas, placed.model.role, roleX, baseline - px(0.8f), 7, false)
+    val roleX = right - paint.measureText(placed.model.label)
+    paint.color = if (placed.model.state == MonitorModelState.FAILED) ERROR_COLOR else LABEL_COLOR
+    drawText(canvas, placed.model.label, roleX, baseline - px(0.8f), 7, false)
 
     val nameX = dp(38).toFloat()
     val name = fitText(placed.model.name, roleX - dp(8) - nameX, maxSizeDp = 10)
@@ -363,6 +367,7 @@ private val OUTLINE_COLOR = Color.rgb(68, 71, 70)
 private val VALUE_COLOR = Color.rgb(229, 226, 227)
 private val LABEL_COLOR = Color.rgb(194, 198, 216)
 private val ACCENT_COLOR = Color.rgb(175, 198, 255)
+private val ERROR_COLOR = Color.rgb(238, 103, 92)
 
 /** All sizes are dp. A card inside the model box is lighter and smaller than a card on the monitor. */
 private enum class CardStyle(

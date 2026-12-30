@@ -51,6 +51,7 @@ import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.allowlist.isEmbeddingFile
+import com.ollitert.llm.server.data.model.embeddingSettings
 import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.allowlist.MODEL_ALLOWLIST_FILENAME
 import com.ollitert.llm.server.data.model.Model
@@ -457,6 +458,7 @@ class ServerService : Service() {
         }
 
         ServerMetrics.setActiveModelSize(model.totalBytes)
+        ServerMetrics.setMainEmbeddingSettings(model.embeddingSettings)
         RequestLogStore.addEvent("Loading model: ${model.name}", modelName = model.name, category = EventCategory.MODEL)
 
         // Read this only here, because the recovery of a rename above can change the saved name.
@@ -916,6 +918,7 @@ class ServerService : Service() {
       ServerMetrics.setThinkingEnabled(model.isThinkingEnabled)
       ServerMetrics.setSpeculativeDecodingEnabled(model.isSpeculativeDecodingEnabled)
       ServerMetrics.setInferenceSettings(model.configValues)
+      ServerMetrics.setMainEmbeddingSettings(model.embeddingSettings)
     }
   }
 }

@@ -17,6 +17,7 @@
 
 package com.ollitert.llm.server.data.model
 import com.ollitert.llm.server.common.AppStateException
+import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.data.prefs.Config
 import com.ollitert.llm.server.data.prefs.ConfigKey
 import com.ollitert.llm.server.data.prefs.ValueType
@@ -24,6 +25,7 @@ import com.ollitert.llm.server.data.prefs.configSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.prefs.configThinkingEnabled
 import com.ollitert.llm.server.data.prefs.convertValueToTargetType
 import com.ollitert.llm.server.data.prefs.maxTokensInt
+import com.ollitert.llm.server.data.prefs.vectorSizeInt
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
@@ -382,6 +384,13 @@ data class Model(
 }
 
 val Model.isEmbedding: Boolean get() = ModelCapability.EMBEDDING in capabilities
+
+/** The sizes that the model uses now, or null for a chat model. */
+val Model.embeddingSettings: EmbeddingSettings?
+  get() = if (!isEmbedding) null else EmbeddingSettings(
+    vectorSize = configValues.vectorSizeInt()?.takeIf { it > 0 },
+    maxTokens = configValues.maxTokensInt()?.takeIf { it > 0 },
+  )
 
 /** The benchmark measures generated tokens, which an embedding model does not have. */
 val Model.canBenchmark: Boolean get() = runtimeType == RuntimeType.LITERT_LM && !isEmbedding

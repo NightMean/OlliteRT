@@ -41,6 +41,18 @@ internal fun formatCompactUptime(startedAtMs: Long, nowMs: Long): String {
 internal fun formatMonitorSpeed(tokensPerSecond: Double): String =
   if (tokensPerSecond <= 0.0) "—" else "${(tokensPerSecond * 10.0).roundToLong() / 10.0} t/s"
 
+internal fun formatMonitorDuration(ms: Long): String = if (ms > 0) "${ms}ms" else "—"
+
+/** An embedding model writes no text, so decode speed and time to the first token have no value. */
+internal fun monitorSpeed(snapshot: FloatingMonitorSnapshot): Pair<MonitorDetail, MonitorDetail> =
+  if (snapshot.mainEmbedding != null) Pair(
+    MonitorDetail("LAST REQUEST", formatMonitorDuration(snapshot.embeddingMetrics.lastMs)),
+    MonitorDetail("AVG REQUEST", formatMonitorDuration(snapshot.embeddingMetrics.avgMs)),
+  ) else Pair(
+    MonitorDetail("DECODE SPEED", formatMonitorSpeed(snapshot.decodeSpeed)),
+    MonitorDetail("LAST TTFB", formatMonitorDuration(snapshot.ttfbMs)),
+  )
+
 internal data class MonitorMetricText(
   val value: String,
   val sizeDp: Int,

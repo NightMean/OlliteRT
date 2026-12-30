@@ -16,15 +16,27 @@
 
 package com.ollitert.llm.server.floatingmonitor
 
+import com.ollitert.llm.server.common.EmbeddingMetrics
+import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.common.FloatingInferenceSettings
+import com.ollitert.llm.server.common.SecondModelState
 import java.util.Locale
 
-/** A loaded model in the bottom part of the monitor, with the cards that show when it is open. */
+/** A model in the bottom part of the monitor, with the cards that show when it is open. */
 internal data class MonitorModel(
   val name: String,
-  val role: String,
+  val role: MonitorRole,
   val details: List<MonitorDetail>,
-)
+  val state: MonitorModelState = MonitorModelState.READY,
+) {
+  /** The icon shows the role too, so the state can use its place. A longer text would make the name smaller. */
+  val label: String get() = if (state == MonitorModelState.READY) role.name else state.name
+}
+
+internal enum class MonitorRole { CHAT, EMBEDDING }
+
+/** The status of the server shows the state of the main model, so only a second model needs this. */
+internal enum class MonitorModelState { READY, LOADING, FAILED }
 
 internal data class MonitorDetail(
   val label: String,
@@ -109,6 +121,33 @@ private fun placeCards(details: List<MonitorDetail>, top: Float): List<ModelSect
     ).also { column += detail.columnSpan }
   }
 }
+
+internal fun monitorModels(snapshot: FloatingMonitorSnapshot): List<MonitorModel> {
+  val name = snapshot.modelName ?: "No model"
+  val main = snapshot.mainEmbedding?.let { MonitorModel(name, MonitorRole.EMBEDDING, embeddingDetails(it)) }
+    ?: MonitorModel(name, MonitorRole.CHAT, monitorDetails(snapshot.inferenceSettings))
+  return listOfNotNull(main, secondMonitorModel(snapshot.secondModel, snapshot.embeddingMetrics))
+}
+
+private fun secondMonitorModel(second: SecondModelState, metrics: EmbeddingMetrics): MonitorModel? {
+  fun model(name: String, state: MonitorModelState, details: List<MonitorDetail> = emptyList()) =
+    MonitorModel(name, MonitorRole.EMBEDDING, details, state)
+  return when (second) {
+    SecondModelState.None -> null
+    is SecondModelState.Waiting -> model(second.modelName, MonitorModelState.LOADING)
+    is SecondModelState.Loading -> model(second.modelName, MonitorModelState.LOADING)
+    is SecondModelState.Failed -> model(second.modelName, MonitorModelState.FAILED)
+    is SecondModelState.Running ->
+      model(second.modelName, MonitorModelState.READY, embeddingDetails(second.settings, lastRequestOf = metrics))
+  }
+}
+
+/** @param lastRequestOf Null if the monitor shows the last request in its own metrics. */
+private fun embeddingDetails(settings: EmbeddingSettings, lastRequestOf: EmbeddingMetrics? = null) = listOfNotNull(
+  MonitorDetail("VECTOR SIZE", settings.vectorSize?.toString() ?: "—"),
+  MonitorDetail("MAX INPUT", settings.maxTokens?.toString() ?: "—", columnSpan = if (lastRequestOf == null) 2 else 1),
+  lastRequestOf?.let { MonitorDetail("LAST REQUEST", formatMonitorDuration(it.lastMs)) },
+)
 
 internal fun monitorDetails(settings: FloatingInferenceSettings): List<MonitorDetail> =
   listOfNotNull(

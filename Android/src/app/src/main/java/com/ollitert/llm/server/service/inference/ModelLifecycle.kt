@@ -18,6 +18,7 @@
 package com.ollitert.llm.server.service.inference
 
 import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.data.model.embeddingSettings
 import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.model.isThinkingEnabled
 import com.ollitert.llm.server.diagnostics.knownPartsOf
@@ -560,6 +561,7 @@ class ModelLifecycle(
     ServerMetrics.setThinkingEnabled(model.isThinkingEnabled)
     ServerMetrics.setSpeculativeDecodingEnabled(model.isSpeculativeDecodingEnabled)
     ServerMetrics.setInferenceSettings(model.configValues)
+    ServerMetrics.setMainEmbeddingSettings(model.embeddingSettings)
   }
 
   /**

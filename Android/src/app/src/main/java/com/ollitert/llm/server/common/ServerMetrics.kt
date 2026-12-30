@@ -239,6 +239,10 @@ object ServerMetrics {
   private val _inferenceSettings = sessionFlow(FloatingInferenceSettings())
   val inferenceSettings: StateFlow<FloatingInferenceSettings> = _inferenceSettings.asStateFlow()
 
+  /** The sizes of the main model if it is an embedding model, or null for a chat model. */
+  private val _mainEmbeddingSettings = sessionFlow<EmbeddingSettings?>(null)
+  val mainEmbeddingSettings: StateFlow<EmbeddingSettings?> = _mainEmbeddingSettings.asStateFlow()
+
   /** Human-readable error message when status is ERROR, or null. */
   private val _lastError = MutableStateFlow<String?>(null)
   val lastError: StateFlow<String?> = _lastError.asStateFlow()
@@ -474,6 +478,10 @@ object ServerMetrics {
       // Report only an explicitly configured budget; absent means unbounded thinking.
       thinkingBudget = configValues.thinkingBudgetTokens(),
     )
+  }
+
+  fun setMainEmbeddingSettings(settings: EmbeddingSettings?) {
+    _mainEmbeddingSettings.value = settings
   }
 
   fun recordModelLoadTime(ms: Long) {
