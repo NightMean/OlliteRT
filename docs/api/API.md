@@ -321,7 +321,7 @@ The final `data: [DONE]` line has no `event:` prefix — it signals the end of t
 Anthropic-compatible Messages API. Lets Claude Code and the official Anthropic SDKs (Python, TypeScript) target the phone directly with no proxy. The handler translates the Anthropic request into the internal chat-completion pipeline and re-shapes the response into Anthropic's `content`-block format.
 
 > [!WARNING]
-> **Experimental.** Wire-level support for the Messages API is implemented and stable, but on-device models in the Gemma-4-E2B / 3n class do not have the context budget or instruction-following headroom to drive Claude Code (large system prompt, dense tool surface) reliably. Expect long prefill, frequent tool-call mistakes, and the LiteRT-LM #2418 parse failures noted below. Use the OpenAI-compatible endpoints for production workflows; treat this surface as a smoke test for the Anthropic API.
+> **Experimental.** Wire-level support for the Messages API is implemented and stable, but on-device models in the Gemma-4-E2B / 3n class do not have the context budget or instruction-following headroom to drive Claude Code (large system prompt, dense tool surface) reliably. Expect long prefill and frequent tool-call mistakes. Use the OpenAI-compatible endpoints for production workflows; treat this surface as a smoke test for the Anthropic API.
 
 ### Request Body
 
@@ -393,11 +393,6 @@ data: {"type":"message_stop"}
 ```
 
 OlliteRT also emits `event: ping` events every 10 s while the model is still in prefill so SDK clients don't time out on long on-device prefill (Gemma-4-E2B routinely takes 30–60 s to first token). Errors mid-stream surface as `event: error` with `{"type":"error","error":{"type","message"}}`.
-
-### Known Issues
-
-> [!WARNING]
-> **Gemma 4 native tool calling is unreliable.** When a tool argument is a string containing quoted content (Bash command, Edit `old_string`, WebFetch URL, JSON-in-a-string), Gemma-4 emits its trained `<|"|>` quote delimiter for the inner quotes. LiteRT-LM's ANTLR function-call parser can fail on this token and raise `INVALID_ARGUMENT`, which surfaces as a 500 to the client. Affects every Anthropic tool-using client (notably Claude Code, which always sends Bash / Edit / Read tool definitions). Tracking upstream: <https://github.com/google-ai-edge/LiteRT-LM/issues/2418>. Workaround: turn off **Settings → Model Behaviour → Tool Schema Injection (Experimental)** so tool calls go through the text-mode parser instead.
 
 ### Example (curl, non-streaming)
 

@@ -584,7 +584,7 @@
   <string name="settings_trim_prompt_desc">⚠️ Last resort — will likely produce degraded output. Hard-cuts the prompt to fit the context window, discarding the beginning (including system prompts and tool definitions). Only enable if requests are consistently rejected for exceeding context limits</string>
   <string name="settings_ignore_client_params">Ignore Client Sampler Parameters</string>
   <string name="settings_ignore_client_params_desc">Discard temperature, top_p, top_k, max_tokens, seed, frequency_penalty, and presence_penalty values sent by API clients. The server\'s own Inference Settings will always be used instead</string>
-  <string name="settings_schema_injection_tool_calling">Tool Schema Injection (Experimental)</string>
+  <string name="settings_schema_injection_tool_calling">Tool Schema Injection</string>
   <string name="settings_schema_injection_tool_calling_desc">Injects tool schemas directly into the model\'s context via the LiteRT SDK instead of embedding them in the text prompt. May produce more reliable tool calls with compatible models (Gemma 4). Also enables word-by-word streaming — without this, responses are buffered and sent all at once when tools are present, even if the client requests streaming. Disable if tool calling stops working</string>
   <string name="settings_show_model_recommendations">Show model recommendations</string>
   <string name="settings_show_model_recommendations_desc">Display badges and pin recommended models to the top of the list</string>
