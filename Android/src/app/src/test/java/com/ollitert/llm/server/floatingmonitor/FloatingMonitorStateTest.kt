@@ -16,7 +16,13 @@
 
 package com.ollitert.llm.server.floatingmonitor
 
+import android.os.PowerManager
 import com.ollitert.llm.server.common.ModelLoadPhase
+import com.ollitert.llm.server.data.prefs.THERMAL_LIMIT
+import com.ollitert.llm.server.service.thermal.ThermalReadings
+import com.ollitert.llm.server.service.thermal.evaluateThermalState
+import com.ollitert.llm.server.ui.common.StatusPillState
+import com.ollitert.llm.server.ui.common.statusPillState
 import com.ollitert.llm.server.common.FloatingInferenceSettings
 import com.ollitert.llm.server.common.FloatingMonitorBounds
 import com.ollitert.llm.server.common.FloatingMonitorPlacement
@@ -54,20 +60,27 @@ class FloatingMonitorStateTest {
     assertFalse(resolveFloatingMonitorEnabled(requestedEnabled = false, hasOverlayPermission = true))
   }
 
-  @Test fun `dot prioritizes processing and cpu retry`() {
-    assertEquals(FloatingMonitorDot.PROCESSING, floatingMonitorDot(ServerStatus.RUNNING, true, ModelLoadPhase.STARTING))
-    assertEquals(FloatingMonitorDot.RETRYING_CPU, floatingMonitorDot(ServerStatus.LOADING, false, ModelLoadPhase.RETRYING_CPU))
-    assertEquals(FloatingMonitorDot.RUNNING, floatingMonitorDot(ServerStatus.RUNNING, false, ModelLoadPhase.STARTING))
-  }
+  @Test fun `thermal pauses override processing only on a running server`() {
+    val limit = THERMAL_LIMIT.default
+    val phase = ModelLoadPhase.STARTING
+    val hot = evaluateThermalState(null, limit, ThermalReadings(limit * 10))
+    val waiting = evaluateThermalState(hot, limit, ThermalReadings(null, PowerManager.THERMAL_STATUS_NONE))
+    val severe = evaluateThermalState(null, limit, ThermalReadings(null, PowerManager.THERMAL_STATUS_SEVERE))
+    val missing = evaluateThermalState(null, limit, ThermalReadings())
+    val ready = evaluateThermalState(waiting, limit, ThermalReadings(hot.resumeBelowC * 10 - 1))
 
-  @Test fun `state label follows the status pill wording`() {
+    assertEquals(StatusPillState.COOLING, statusPillState(ServerStatus.RUNNING, true, phase, hot))
+    assertEquals(StatusPillState.COOLING, statusPillState(ServerStatus.RUNNING, false, phase, severe))
+    assertEquals(StatusPillState.PAUSED, statusPillState(ServerStatus.RUNNING, true, phase, waiting))
+    assertEquals(StatusPillState.PAUSED, statusPillState(ServerStatus.RUNNING, false, phase, missing))
+    assertEquals(StatusPillState.RUNNING, statusPillState(ServerStatus.RUNNING, false, phase, ready))
+    assertEquals(StatusPillState.PROCESSING, statusPillState(ServerStatus.RUNNING, true, phase, null))
+    assertEquals(StatusPillState.STOPPED, statusPillState(ServerStatus.STOPPED, true, phase, hot))
+    assertEquals(StatusPillState.ERROR, statusPillState(ServerStatus.ERROR, false, phase, hot))
+    assertEquals(StatusPillState.STARTING, statusPillState(ServerStatus.LOADING, false, phase, hot))
     assertEquals(
-      com.ollitert.llm.server.R.string.status_pill_processing,
-      floatingMonitorStateLabel(ServerStatus.RUNNING, true, ModelLoadPhase.STARTING),
-    )
-    assertEquals(
-      com.ollitert.llm.server.R.string.status_pill_running,
-      floatingMonitorStateLabel(ServerStatus.RUNNING, false, ModelLoadPhase.STARTING),
+      StatusPillState.RETRYING_CPU,
+      statusPillState(ServerStatus.LOADING, false, ModelLoadPhase.RETRYING_CPU, hot),
     )
   }
 

@@ -34,6 +34,7 @@ import com.ollitert.llm.server.common.FloatingMonitorPlacement
 import com.ollitert.llm.server.common.ModelLoadPhase
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.service.thermal.ThermalGuard
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,7 @@ internal data class FloatingMonitorSnapshot(
 class FloatingMonitorController @Inject constructor(
   @param:ApplicationContext private val context: Context,
   private val lifecycleProvider: OlliteRTLifecycleProvider,
+  private val thermalGuard: ThermalGuard,
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val appContext = context.applicationContext
@@ -125,6 +127,7 @@ class FloatingMonitorController @Inject constructor(
   private fun addMonitor() {
     val view = FloatingMonitorView(
       context = appContext,
+      thermalState = thermalGuard.state,
       onPlacementChanged = { x, y ->
         updatePosition(x, y, persist = true)
       },

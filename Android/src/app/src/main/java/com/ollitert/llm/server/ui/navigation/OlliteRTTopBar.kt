@@ -16,13 +16,8 @@
 
 package com.ollitert.llm.server.ui.navigation
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -36,7 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,11 +44,15 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,15 +60,17 @@ import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.common.ModelLoadPhase
-import com.ollitert.llm.server.ui.theme.OlliteRTGreen400
+import com.ollitert.llm.server.service.thermal.ThermalSnapshot
+import com.ollitert.llm.server.ui.common.StatusPill
+import com.ollitert.llm.server.ui.common.statusPillState
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
-import com.ollitert.llm.server.ui.theme.OlliteRTWarningText
 import com.ollitert.llm.server.ui.theme.SpaceGroteskFontFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OlliteRTTopBar(
+internal fun OlliteRTTopBar(
   serverStatus: ServerStatus,
+  thermal: ThermalSnapshot?,
   onSettingsClick: () -> Unit,
   modifier: Modifier = Modifier,
   isInferring: Boolean = false,
@@ -125,13 +126,19 @@ fun OlliteRTTopBar(
       }
     }
 
-    // Center: Status pill — always truly centered on screen
-    StatusPill(
-      serverStatus = serverStatus,
-      isInferring = isInferring,
-      modelLoadPhase = modelLoadPhase,
-      modifier = Modifier.align(Alignment.Center),
-    )
+    val state = statusPillState(serverStatus, isInferring, modelLoadPhase, thermal)
+    val paused = serverStatus == ServerStatus.RUNNING && thermal?.pause != null
+    var showDetails by remember(paused) { mutableStateOf(false) }
+    val tapTarget = if (paused) {
+      Modifier.clickable(
+        role = Role.Button,
+        onClickLabel = stringResource(R.string.thermal_show_details),
+      ) { showDetails = true }.minimumInteractiveComponentSize()
+    } else Modifier
+    StatusPill(state, Modifier.align(Alignment.Center).then(tapTarget))
+    if (showDetails && thermal != null) {
+      ThermalPauseDialog(thermal, onDismiss = { showDetails = false })
+    }
 
     // Right: Settings gear (hidden when already on Settings)
     if (onBackClick == null) {
@@ -155,68 +162,6 @@ fun OlliteRTTopBar(
       Box(modifier = Modifier.align(Alignment.CenterEnd)) {
         trailingContent()
       }
-    }
-  }
-}
-
-@Composable
-fun StatusPill(
-  serverStatus: ServerStatus,
-  modifier: Modifier = Modifier,
-  isInferring: Boolean = false,
-  modelLoadPhase: ModelLoadPhase = ModelLoadPhase.STARTING,
-) {
-  val isProcessing = serverStatus == ServerStatus.RUNNING && isInferring
-  val isRetryingOnCpu = serverStatus == ServerStatus.LOADING &&
-    modelLoadPhase == ModelLoadPhase.RETRYING_CPU
-  val (dotColor, label) = when {
-    isProcessing -> OlliteRTPrimary to stringResource(R.string.status_pill_processing)
-    isRetryingOnCpu -> OlliteRTWarningText to stringResource(R.string.status_pill_retrying_cpu)
-    serverStatus == ServerStatus.STOPPED -> MaterialTheme.colorScheme.error to stringResource(R.string.status_pill_stopped)
-    serverStatus == ServerStatus.LOADING -> MaterialTheme.colorScheme.onSurfaceVariant to stringResource(R.string.status_pill_starting)
-    serverStatus == ServerStatus.RUNNING -> OlliteRTGreen400 to stringResource(R.string.status_pill_running)
-    else -> MaterialTheme.colorScheme.error to stringResource(R.string.status_pill_error)
-  }
-
-  val animatedDotColor by animateColorAsState(
-    targetValue = dotColor,
-    animationSpec = tween(300),
-    label = "dotColor",
-  )
-
-  Row(
-    modifier = modifier
-      .clip(RoundedCornerShape(50))
-      .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-      .padding(horizontal = 12.dp, vertical = 6.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    if (serverStatus == ServerStatus.LOADING) {
-      CircularProgressIndicator(
-        modifier = Modifier.size(12.dp),
-        color = animatedDotColor,
-        strokeWidth = 2.dp,
-      )
-    } else {
-      Box(
-        modifier = Modifier
-          .size(8.dp)
-          .clip(RoundedCornerShape(50))
-          .background(animatedDotColor)
-      )
-    }
-    Spacer(modifier = Modifier.width(6.dp))
-    AnimatedContent(
-      targetState = label,
-      transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
-      label = "statusLabel",
-    ) { targetLabel ->
-      Text(
-        text = targetLabel,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurface,
-        fontWeight = FontWeight.SemiBold,
-      )
     }
   }
 }

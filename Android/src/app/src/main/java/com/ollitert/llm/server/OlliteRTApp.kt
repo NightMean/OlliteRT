@@ -349,8 +349,10 @@ fun OlliteRTApp(
     containerColor = MaterialTheme.colorScheme.surface,
     topBar = {
       if (showTopBar) {
+        val thermal by serverViewModel.thermalState.collectAsStateWithLifecycle()
         OlliteRTTopBar(
           serverStatus = serverStatus,
+          thermal = thermal,
           isInferring = isInferring,
           modelLoadPhase = modelLoadPhase,
           onSettingsClick = {

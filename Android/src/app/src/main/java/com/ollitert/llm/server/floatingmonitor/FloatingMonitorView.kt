@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
@@ -52,13 +53,17 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.ollitert.llm.server.common.FloatingInferenceSettings
 import com.ollitert.llm.server.common.ServerStatus
-import com.ollitert.llm.server.ui.navigation.StatusPill
+import com.ollitert.llm.server.service.thermal.ThermalSnapshot
+import com.ollitert.llm.server.ui.common.StatusPill
+import com.ollitert.llm.server.ui.common.statusPillState
 import com.ollitert.llm.server.ui.server.StatusCapabilityChips
 import com.ollitert.llm.server.ui.theme.OlliteRTTheme
 import kotlin.math.abs
+import kotlinx.coroutines.flow.StateFlow
 
 internal class FloatingMonitorView(
   context: Context,
+  thermalState: StateFlow<ThermalSnapshot?>,
   private val onPlacementChanged: (Int, Int) -> Unit,
   private val onPositionChanged: (Int, Int) -> Unit,
   private val onSizeChanged: () -> Unit,
@@ -92,7 +97,8 @@ internal class FloatingMonitorView(
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         setContent {
           OlliteRTTheme {
-            FloatingMonitorHeader(snapshot = headerSnapshot)
+            val thermal by thermalState.collectAsStateWithLifecycle()
+            FloatingMonitorHeader(headerSnapshot, thermal)
           }
         }
       },
@@ -388,7 +394,7 @@ private class OverlayViewTreeOwner : LifecycleOwner, SavedStateRegistryOwner {
 }
 
 @Composable
-private fun FloatingMonitorHeader(snapshot: FloatingMonitorSnapshot) {
+private fun FloatingMonitorHeader(snapshot: FloatingMonitorSnapshot, thermal: ThermalSnapshot?) {
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -397,11 +403,7 @@ private fun FloatingMonitorHeader(snapshot: FloatingMonitorSnapshot) {
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    StatusPill(
-      serverStatus = snapshot.status,
-      isInferring = snapshot.isInferring,
-      modelLoadPhase = snapshot.modelLoadPhase,
-    )
+    StatusPill(statusPillState(snapshot.status, snapshot.isInferring, snapshot.modelLoadPhase, thermal))
     if (snapshot.status != ServerStatus.STOPPED && snapshot.status != ServerStatus.LOADING) {
       StatusCapabilityChips(
         accelerator = snapshot.accelerator,

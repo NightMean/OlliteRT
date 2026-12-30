@@ -43,7 +43,7 @@ The model was unloaded by [keep-alive](FAQ.md#what-is-keep-alive--idle-unload) a
 
 ### "503 Thermal protection paused inference"
 
-Check **Status** for the reason or read `thermal.reason` in `/health`. Wait for the phone to cool or for missing readings to return. The server accepts new requests automatically. See [Thermal protection](api/API.md#thermal-protection) for the limits and retry behavior.
+Tap **COOLING** or **PAUSED** in the top bar to see what the server is waiting for. **COOLING** means the battery reached its limit or Android reports severe heat. **PAUSED** means the server needs a usable reading. The server stays online and accepts new requests automatically once the conditions clear. Send interrupted requests again. See [Thermal protection](api/API.md#thermal-protection) for the limits and the `thermal.reason` field in `/health`.
 
 Open **Settings → Model Behaviour → Thermal Protection** to see what Android reports. The temperature is for the battery. Android reports throttling separately. Some phones always report a normal thermal status. If the battery temperature looks wrong, compare it before and after generation. Settings warns when Android repeatedly reports the same temperature for at least 30 minutes of monitoring. A steady reading can be genuine, so this warning alone does not stop generation.
 

@@ -905,6 +905,17 @@
   <string name="status_pill_stopped">STOPPED</string>
   <string name="status_pill_starting">STARTING</string>
   <string name="status_pill_running">RUNNING</string>
+  <string name="status_pill_cooling">COOLING</string>
+  <string name="status_pill_paused">PAUSED</string>
+  <string name="thermal_show_details">Show thermal protection details</string>
+  <string name="thermal_limit_label">Battery limit</string>
+  <string name="thermal_resume_label">Resume below</string>
+  <string name="thermal_change_settings">Change Thermal Protection in %1$s → %2$s.</string>
+  <string name="thermal_pause_battery">The server is online. It will accept new requests when the battery cools down.</string>
+  <string name="thermal_pause_android">The server is online. It will accept new requests when Android no longer reports severe heat.</string>
+  <string name="thermal_pause_both">The server is online. It will accept new requests when the battery cools down and Android no longer reports severe heat.</string>
+  <string name="thermal_pause_missing_battery">The server is online. It needs a new battery reading to confirm that the battery has cooled down.</string>
+  <string name="thermal_pause_missing">The server is online. Generation is paused until Android reports a battery temperature or thermal status.</string>
   <string name="status_pill_error">ERROR</string>
   <string name="status_pill_processing">PROCESSING</string>
   <string name="status_pill_retrying_cpu">RETRYING ON CPU</string>
