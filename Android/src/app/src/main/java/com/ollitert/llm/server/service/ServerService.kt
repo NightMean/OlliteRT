@@ -721,7 +721,7 @@ class ServerService : Service() {
     ServerReloadCoordinator.stopKtorServerBounded(server)
     // Cancel any in-flight inference so the native JNI call returns quickly.
     // Without this, shutdownNow() only calls Thread.interrupt() which has no
-    // effect on blocking native code — the 5s await can expire with the thread
+    // effect on blocking native code — the wait for native work can expire with the thread
     // still inside LiteRT SDK.
     defaultModel?.let { ServerLlmModelHelper.stopResponse(it) }
     val executor = inferenceExecutor

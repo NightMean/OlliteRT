@@ -52,7 +52,9 @@ import org.junit.runner.RunWith
  * kotlinx-serialization uses a compiler plugin (no reflection), so R8 is less likely
  * to break it than Gson — but this test catches any keep-rule gaps in release builds:
  *
- *   ./gradlew connectedStableReleaseAndroidTest
+ *   ./gradlew :app:connectedStableReleaseAndroidTest
+ *
+ * Gradle has this task only while `testBuildType = "release"` is set in app/build.gradle.kts.
  */
 @RunWith(AndroidJUnit4::class)
 class R8AllowlistSmokeTest {

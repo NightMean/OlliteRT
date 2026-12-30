@@ -87,7 +87,7 @@ object ErrorSuggestions {
       lower.contains("outofmemoryerror") || lower.contains("out of memory") ->
         ErrorKind.OOM
       // Context overflow — verified: LiteRT produces "N >= M" format
-      // (used by extractActualTokenCounts regex at InferenceRunner.kt)
+      // (also parsed by extractActualTokenCounts in InferenceMetricsCollector.kt)
       TOKEN_LIMIT_REGEX.containsMatchIn(lower) || lower.contains("too long") || lower.contains("too many tokens") ||
         // Other limits are "exceeded" too, and those are not the fault of the request.
         (lower.contains("exceed") && (lower.contains("token") || lower.contains("context"))) ->

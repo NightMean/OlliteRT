@@ -124,11 +124,9 @@ fun ToggleSettingRow(
 
 /**
  * Numeric input with unit dropdown (e.g. "5 minutes", "24 hours", "7 days").
- * Used by keep_alive_timeout, check_frequency, and log_auto_delete.
  *
  * @param def The NumericWithUnit definition containing unit options and conversion functions
  * @param baseValue The current value in base units (minutes/hours depending on the setting)
- * @param savedBaseValue The saved value used to derive initial display value + unit
  * @param onBaseValueChange Called with the new value in base units when user edits
  * @param isError Whether to show error styling
  * @param enabled Whether the input is interactive
@@ -222,7 +220,7 @@ fun NumericWithUnitRow(
 
 /**
  * Renders a list of toggle settings with automatic dividers between visible items.
- * Used by cards that contain only uniform toggle rows (General, Advanced, Metrics).
+ * Used by the General, Model Behaviour, Context Management, and Metrics cards.
  */
 @Composable
 internal fun ToggleCardContent(
@@ -411,7 +409,7 @@ internal fun CollapsibleSettingsCard(
 
 /**
  * Simple numeric input field (no unit dropdown).
- * Used by log_max_entries and host_port.
+ * Used by log_max_entries.
  */
 @Composable
 fun NumericInputRow(

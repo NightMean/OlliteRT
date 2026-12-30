@@ -55,14 +55,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * Builds JSON payloads for informational and inference response endpoints.
- * Extracted from ServerService to isolate payload construction from service
- * lifecycle, model management, and HTTP concerns.
- *
- * Functions read from [ServerMetrics] (a singleton) and receive any mutable
- * service state (active model, idle model name) as parameters.
- */
-/**
  * Snapshot of server status fields shared between /api/version and /health responses.
  */
 private data class ServerStatusSnapshot(
@@ -102,6 +94,14 @@ private fun Model.toModelItem(): LlmHttpModelItem = LlmHttpModelItem(
   update_available = updatable && !downloadRefused,
 )
 
+/**
+ * Builds JSON payloads for informational and inference response endpoints.
+ * Extracted from ServerService to isolate payload construction from service
+ * lifecycle, model management, and HTTP concerns.
+ *
+ * Functions read from [ServerMetrics] (a singleton) and receive any mutable
+ * service state (active model, idle model name) as parameters.
+ */
 object PayloadBuilders {
 
   private const val TAG = "OlliteRT.Payload"

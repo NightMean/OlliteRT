@@ -163,9 +163,9 @@ object RequestLogStore {
   /**
    * Update an existing entry by ID.
    *
-   * Uses O(n) linear scan + full list copy. Acceptable at current scale (max ~500 entries,
-   * capped by [HARD_MAX_IN_MEMORY_ENTRIES]). If scale grows significantly, consider an
-   * indexed map (id → index) alongside the list for O(1) lookup.
+   * Uses O(n) linear scan + full list copy. Acceptable at current scale (up to 500 entries
+   * by default, never more than [HARD_MAX_IN_MEMORY_ENTRIES]). If scale grows significantly,
+   * consider an indexed map (id → index) alongside the list for O(1) lookup.
    */
   fun update(id: String, transform: (RequestLogEntry) -> RequestLogEntry) {
     // Capture old/new for the persistence callback outside the atomic update.

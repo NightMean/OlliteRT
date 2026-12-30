@@ -29,13 +29,14 @@ import com.ollitert.llm.server.data.prefs.isVerboseDebugEnabled
 import com.ollitert.llm.server.data.prefs.setLastDismissedCrossChannelVersion
 
 import com.ollitert.llm.server.data.prefs.setLastDismissedUpdateVersion
+
+private const val TAG = "OlliteRT.UpdateDismiss"
+
 /**
  * Records which update version the user dismissed by swiping the notification away.
  * Prevents re-posting the same notification on the next WorkManager cycle.
  * Registered as a deleteIntent on the update notification.
  */
-private const val TAG = "OlliteRT.UpdateDismiss"
-
 class UpdateDismissReceiver : BroadcastReceiver() {
 
   override fun onReceive(context: Context, intent: Intent) {

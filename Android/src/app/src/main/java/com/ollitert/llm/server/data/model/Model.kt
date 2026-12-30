@@ -129,7 +129,7 @@ data class Model(
   // Fill in the following fields if the model file needs to be downloaded from internet.
   //
   // If you want to manually manage model files without downloading them from internet, set the
-  // `localFilePathOverride` field below.
+  // `localModelFilePathOverride` field below.
 
   /**
    * The URL to download the model from.

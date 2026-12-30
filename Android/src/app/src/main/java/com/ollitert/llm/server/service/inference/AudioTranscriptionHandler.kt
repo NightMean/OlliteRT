@@ -50,9 +50,9 @@ internal fun parseTranscriptionTemperature(value: String?): Double? {
  *
  * Accepts pre-parsed multipart data: fileBytes from the "file" part, fields for
  * all other form fields (model, language, prompt, temperature, response_format).
- * Content-Length checking and multipart parsing happen in the caller (KtorServer)
+ * Content-Length checking and multipart parsing happen in the caller (AudioRoutes)
  * before this method is invoked. Passes audio directly to the LiteRT SDK via
- * Content.AudioBytes — the model natively processes audio without prompt engineering.
+ * Content.AudioBytes, with an optional transcription prompt from the settings.
  */
 class AudioTranscriptionHandler(
   private val context: Context,

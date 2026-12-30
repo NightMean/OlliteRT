@@ -159,7 +159,7 @@ class SettingsViewModel @Inject constructor(
   private fun <T> entry(key: String): SettingEntry<T> = entryByKey.getValue(key) as SettingEntry<T>
 
   // ─── Typed Accessors (preserve call-site readability) ──────────────────
-  // Keys must match SettingDef.key values in SettingsDefinitions.kt.
+  // Keys must match SettingDef.key values in the *SettingsDefs.kt files.
   val serverBindModeEntry get() = entry<String?>("server_bind_mode")
   val customBindAddressEntry get() = entry<String>("custom_bind_address")
   val portEntry get() = entry<Int>("host_port")

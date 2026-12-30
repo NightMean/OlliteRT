@@ -261,8 +261,7 @@ object ServerMetrics {
    * The server is still running (Ktor up, port bound) but the native Engine/Conversation
    * have been freed to reclaim RAM. The next inference request will auto-reload the model.
    *
-   * Written by ModelLifecycle.unloadIdleModel(), read by UI (Status screen) and
-   * ServerService (auto-reload path).
+   * Written by ModelLifecycle, read by the Status screen and the API.
    */
   private val _isIdleUnloaded = sessionFlow(false)
   val isIdleUnloaded: StateFlow<Boolean> = _isIdleUnloaded.asStateFlow()
@@ -281,7 +280,7 @@ object ServerMetrics {
    * Total process PSS (Proportional Set Size) in bytes.
    * Includes JVM heap + native heap + mmap'd model pages resident in RAM.
    * This is the actual RAM footprint of the app — the same metric Android's
-   * Settings > Apps > Memory shows. Measured via [android.app.ActivityManager.getProcessMemoryInfo].
+   * Settings > Apps > Memory shows. Measured via [android.os.Debug.getPss], see [MemoryReading].
    */
   private val _appTotalPssBytes = sessionFlow(0L)
   val appTotalPssBytes: StateFlow<Long> = _appTotalPssBytes.asStateFlow()
