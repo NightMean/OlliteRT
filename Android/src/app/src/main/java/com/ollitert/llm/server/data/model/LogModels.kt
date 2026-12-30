@@ -47,6 +47,9 @@ enum class ErrorKind(val category: ErrorCategory) {
   UNKNOWN(ErrorCategory.SYSTEM),
 }
 
+/** The endpoint that turns text into vectors. */
+const val EMBEDDINGS_PATH = "/v1/embeddings"
+
 /** Who stopped a request that was still running. */
 enum class CancelSource {
   /** A stop in the Logs screen. */
@@ -71,6 +74,8 @@ data class RequestLogEntry(
   /** Original request body size in chars before base64 compaction. 0 = no compaction applied. */
   val originalRequestBodySize: Int = 0,
   val responseBody: String? = null,
+  /** Original response body size in chars before the vectors were shortened. 0 = stored in full. */
+  val originalResponseBodySize: Int = 0,
   val statusCode: Int = 200,
   val tokens: Long = 0,
   val latencyMs: Long = 0,
@@ -114,3 +119,5 @@ data class RequestLogEntry(
   /** Inter-token latency in ms (average time between consecutive output tokens). */
   val itlMs: Double = 0.0,
 )
+
+val RequestLogEntry.isEmbeddingRequest: Boolean get() = path.substringBefore('?') == EMBEDDINGS_PATH

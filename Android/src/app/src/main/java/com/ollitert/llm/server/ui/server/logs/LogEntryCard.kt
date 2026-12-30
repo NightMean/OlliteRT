@@ -45,6 +45,7 @@ import com.ollitert.llm.server.common.humanReadableSize
 import com.ollitert.llm.server.data.model.ErrorKind
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.RequestLogEntry
+import com.ollitert.llm.server.data.model.isEmbeddingRequest
 import com.ollitert.llm.server.ui.common.KeepInList
 import com.ollitert.llm.server.ui.server.CancelledColor
 import com.ollitert.llm.server.ui.server.ThinkingColor
@@ -70,15 +71,9 @@ internal fun LogEntryCard(
     else -> MaterialTheme.colorScheme.surfaceContainerLow
   }
 
-  var requestExpanded by remember { mutableStateOf(autoExpand) }
-  var compactedExpanded by remember { mutableStateOf(autoExpand) }
-  var responseExpanded by remember { mutableStateOf(autoExpand) }
   var showMetricsDialog by remember { mutableStateOf(false) }
 
   var pathIsMultiLine by remember { mutableStateOf(false) }
-  val hasInfoButton = entry.ttfbMs > 0 || entry.decodeSpeed > 0 || entry.latencyMs > 0
-  val hasCopyButton = !entry.isPending
-  val responseContent = resolveLogResponseContent(entry)
 
   Column(
     modifier = Modifier
@@ -126,8 +121,6 @@ internal fun LogEntryCard(
 
       EntryActionButtons(
         entry = entry,
-        hasInfoButton = hasInfoButton,
-        hasCopyButton = hasCopyButton,
         onInfoClick = { showMetricsDialog = true },
       )
     }
@@ -143,7 +136,34 @@ internal fun LogEntryCard(
       }
     }
 
-    // Body content: Request, Compacted Prompt, Response
+    LogEntryDetails(entry = entry, autoExpand = autoExpand, searchQuery = searchQuery, wrapText = wrapText)
+    Spacer(modifier = Modifier.height(10.dp))
+    LogEntryFooter(entry = entry, modelTimeText = modelTimeText(entry))
+  }
+
+  if (showMetricsDialog) {
+    KeepInList()
+    RequestMetricsDialog(entry = entry, onDismiss = { showMetricsDialog = false })
+  }
+}
+
+internal fun modelTimeText(entry: RequestLogEntry): String =
+  listOfNotNull(entry.modelName, formatTimestamp(entry.timestamp)).joinToString(" · ")
+
+/** The bodies of a request: Request, Compacted Prompt, Response. */
+@Composable
+internal fun LogEntryDetails(
+  entry: RequestLogEntry,
+  autoExpand: Boolean,
+  searchQuery: String,
+  wrapText: Boolean,
+) {
+  var requestExpanded by remember { mutableStateOf(autoExpand) }
+  var compactedExpanded by remember { mutableStateOf(autoExpand) }
+  var responseExpanded by remember { mutableStateOf(autoExpand) }
+  val responseContent = resolveLogResponseContent(entry)
+
+  Column(modifier = Modifier.fillMaxWidth()) {
     if (!entry.requestBody.isNullOrBlank()) {
       val formatted = remember(entry.requestBody) { prettyPrintJson(entry.requestBody) }
       val isLong = remember(formatted) { formatted.length > COLLAPSED_MAX_CHARS || formatted.count { it == '\n' } > COLLAPSED_MAX_LINES }
@@ -265,9 +285,13 @@ internal fun LogEntryCard(
       }
 
       is LogResponseContent.Completed -> {
-        val formatted = remember(responseContent.body) { prettyPrintJson(responseContent.body) }
+        val formatted = remember(responseContent.body, entry.isEmbeddingRequest) {
+          prettyPrintJson(responseContent.body).let { if (entry.isEmbeddingRequest) joinShortenedVectors(it) else it }
+        }
         val isLong = remember(formatted) { formatted.length > COLLAPSED_MAX_CHARS || formatted.count { it == '\n' } > COLLAPSED_MAX_LINES }
-        val responseSize = remember(responseContent.body) { responseContent.body.length.humanReadableSize() }
+        val responseSize = remember(responseContent.body, entry.originalResponseBodySize) {
+          responseBodySizeChars(entry).humanReadableSize()
+        }
         Spacer(modifier = Modifier.height(10.dp))
         ExpandableBodySection(
           label = stringResource(R.string.logs_entry_response_label, responseSize),
@@ -292,11 +316,13 @@ internal fun LogEntryCard(
         color = WarningColor,
       )
     }
+  }
+}
 
-    // Footer
+@Composable
+internal fun LogEntryFooter(entry: RequestLogEntry, modelTimeText: String, modifier: Modifier = Modifier) {
+  Column(modifier = modifier.fillMaxWidth()) {
     if (entry.isPending) {
-      Spacer(modifier = Modifier.height(10.dp))
-      val modelTimeText = listOfNotNull(entry.modelName, formatTimestamp(entry.timestamp)).joinToString(" · ")
       if (entry.isGenerating) {
         PendingLogFooter(startElapsedMs = entry.createdAtElapsedMs, modelTimeText = modelTimeText)
       } else {
@@ -315,17 +341,9 @@ internal fun LogEntryCard(
       }
     } else {
       val contextOverflow = entry.errorKind == ErrorKind.CONTEXT_OVERFLOW
-      Spacer(modifier = Modifier.height(10.dp))
-      val modelTimeText = listOfNotNull(entry.modelName, formatTimestamp(entry.timestamp)).joinToString(" · ")
-
       ResponsiveLogFooter(modelTimeText = modelTimeText) {
         FooterBadges(entry = entry, contextOverflow = contextOverflow)
       }
     }
-  }
-
-  if (showMetricsDialog) {
-    KeepInList()
-    RequestMetricsDialog(entry = entry, onDismiss = { showMetricsDialog = false })
   }
 }

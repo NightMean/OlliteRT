@@ -97,6 +97,9 @@ import com.ollitert.llm.server.ui.server.logs.SegmentItem
 import com.ollitert.llm.server.ui.server.logs.SegmentedToggleGroup
 import com.ollitert.llm.server.ui.server.logs.StatusRange
 import com.ollitert.llm.server.ui.server.logs.copyAllLogsToClipboard
+import com.ollitert.llm.server.ui.server.logs.EmbeddingGroupCard
+import com.ollitert.llm.server.ui.server.logs.LogListGrouper
+import com.ollitert.llm.server.ui.server.logs.LogListItem
 import com.ollitert.llm.server.ui.server.logs.exportLogsAsJson
 import com.ollitert.llm.server.ui.theme.OlliteRTCancelledAmber
 import com.ollitert.llm.server.ui.theme.OlliteRTContextOverflowRed
@@ -383,6 +386,11 @@ fun LogsScreen(
           }
         }
       } else if (displayedEntries.isNotEmpty()) {
+        val grouper = remember { LogListGrouper() }
+        // A group would hide where the text of a search is, so each result keeps its own card.
+        val listItems = remember(displayedEntries, filter.query.isEmpty()) {
+          if (filter.query.isEmpty()) grouper.group(displayedEntries) else displayedEntries.map { LogListItem.Single(it) }
+        }
         val listState = rememberLazyListState()
         val coroutineScope = rememberCoroutineScope()
         var unseenCount by remember { mutableIntStateOf(0) }
@@ -441,14 +449,23 @@ fun LogsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             items(
-              displayedEntries,
-              key = { it.id },
-              contentType = { if (it.method == "EVENT") "event" else "request" },
-            ) { entry ->
-              if (entry.method == "EVENT") {
-                InternalEventCard(entry, searchQuery = filter.query)
-              } else {
-                LogEntryCard(entry, autoExpand = autoExpand, searchQuery = filter.query, wrapText = wrapLogText)
+              listItems,
+              key = { it.key },
+              contentType = {
+                when (it) {
+                  is LogListItem.EmbeddingGroup -> "group"
+                  is LogListItem.Single -> if (it.entry.method == "EVENT") "event" else "request"
+                }
+              },
+            ) { item ->
+              when (item) {
+                is LogListItem.EmbeddingGroup ->
+                  EmbeddingGroupCard(item.entries, autoExpand = autoExpand, wrapText = wrapLogText)
+                is LogListItem.Single -> if (item.entry.method == "EVENT") {
+                  InternalEventCard(item.entry, searchQuery = filter.query)
+                } else {
+                  LogEntryCard(item.entry, autoExpand = autoExpand, searchQuery = filter.query, wrapText = wrapLogText)
+                }
               }
             }
             item { Spacer(modifier = Modifier.height(16.dp)) }

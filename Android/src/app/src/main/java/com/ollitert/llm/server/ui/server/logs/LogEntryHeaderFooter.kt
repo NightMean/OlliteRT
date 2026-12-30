@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -61,7 +62,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.compactCount
 import com.ollitert.llm.server.data.model.RequestLogEntry
+import com.ollitert.llm.server.data.model.isEmbeddingRequest
 import com.ollitert.llm.server.ui.server.CancelledColor
 import com.ollitert.llm.server.ui.server.ThinkingColor
 import com.ollitert.llm.server.ui.theme.OlliteRTOnSurfaceVariant
@@ -110,11 +113,11 @@ internal fun EntryIpPill(entry: RequestLogEntry, searchQuery: String) {
 @Composable
 internal fun EntryActionButtons(
   entry: RequestLogEntry,
-  hasInfoButton: Boolean,
-  hasCopyButton: Boolean,
   onInfoClick: () -> Unit,
 ) {
   val context = LocalContext.current
+  val hasInfoButton = entry.ttfbMs > 0 || entry.decodeSpeed > 0 || entry.latencyMs > 0
+  val hasCopyButton = !entry.isPending
   if (hasInfoButton) {
     Spacer(modifier = Modifier.width(2.dp))
     TooltipBox(
@@ -202,7 +205,13 @@ internal fun FooterBadges(entry: RequestLogEntry, contextOverflow: Boolean) {
       fontWeight = FontWeight.SemiBold,
     )
   }
-  if (entry.inputTokenEstimate > 0 && entry.maxContextTokens > 0) {
+  if (entry.isEmbeddingRequest) {
+    // An embedding model has no context that fills up, so only the amount is of interest.
+    if (entry.inputTokenEstimate > 0) {
+      FooterDot()
+      EmbeddingTokensText(entry.inputTokenEstimate, entry.isExactTokenCount)
+    }
+  } else if (entry.inputTokenEstimate > 0 && entry.maxContextTokens > 0) {
     val utilRatio = entry.inputTokenEstimate.toDouble() / entry.maxContextTokens.toDouble()
     FooterDot()
     Text(
@@ -211,6 +220,21 @@ internal fun FooterBadges(entry: RequestLogEntry, contextOverflow: Boolean) {
       color = contextUtilizationColor(utilRatio),
     )
   }
+}
+
+@Composable
+internal fun EmbeddingTokensText(tokens: Long, isExact: Boolean) {
+  Text(
+    text = pluralStringResource(
+      R.plurals.logs_embedding_tokens,
+      tokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+      if (isExact) "" else "~",
+      tokens.compactCount(),
+    ),
+    style = MaterialTheme.typography.labelSmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    maxLines = 1,
+  )
 }
 
 /**

@@ -60,6 +60,7 @@ class RequestLogEntityRoundTripTest {
       path = "/v1/chat/completions",
       requestBody = """{"messages":[{"role":"user","content":"hello"}]}""",
       originalRequestBodySize = 150,
+      originalResponseBodySize = 9400,
       responseBody = """{"choices":[{"message":{"content":"Hi!"}}]}""",
       statusCode = 200,
       tokens = 42,
@@ -99,6 +100,7 @@ class RequestLogEntityRoundTripTest {
     assertEquals(original.path, restored.path)
     assertEquals(original.requestBody, restored.requestBody)
     assertEquals(original.originalRequestBodySize, restored.originalRequestBodySize)
+    assertEquals(original.originalResponseBodySize, restored.originalResponseBodySize)
     assertEquals(original.responseBody, restored.responseBody)
     assertEquals(original.statusCode, restored.statusCode)
     assertEquals(original.tokens, restored.tokens)

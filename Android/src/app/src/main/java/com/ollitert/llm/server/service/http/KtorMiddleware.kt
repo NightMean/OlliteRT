@@ -30,6 +30,7 @@ import com.ollitert.llm.server.diagnostics.describeError
 import com.ollitert.llm.server.common.ErrorCategory
 import com.ollitert.llm.server.data.prefs.CORS_PREFLIGHT_MAX_AGE_SECONDS
 import com.ollitert.llm.server.data.prefs.ClientIpAccessPolicy
+import com.ollitert.llm.server.data.model.isEmbeddingRequest
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.RequestLogEntry
@@ -824,6 +825,7 @@ fun finalizeLogEntry(
     }
     val finalResponseBody = if (isStreaming) it.responseBody
     else (responseBodySnapshot ?: it.responseBody ?: (response as? HttpResponse.Json)?.body?.takeIf { statusCode !in 200..299 })
+    val storedResponseBody = if (it.isEmbeddingRequest) finalResponseBody?.let(::shortenEmbeddingVectors) else finalResponseBody
     // The metrics belong to the last generation, not to requests without one.
     // The Anthropic beta client adds "?beta=true".
     val path = it.path.substringBefore('?')
@@ -836,7 +838,8 @@ fun finalizeLogEntry(
     val isThinking = ServerMetrics.thinkingEnabled.value && path in INFERENCE_PATHS
     it.copy(
       requestBody = requestBodySnapshot ?: it.requestBody,
-      responseBody = finalResponseBody,
+      responseBody = storedResponseBody,
+      originalResponseBodySize = finalResponseBody?.length?.takeIf { size -> size != storedResponseBody?.length } ?: 0,
       loggableError = (response as? HttpResponse.Json)?.loggableError ?: it.loggableError,
       errorKind = (response as? HttpResponse.Json)?.errorKind ?: it.errorKind,
       statusCode = statusCode,

@@ -42,6 +42,13 @@ fun Long.humanReadableSize(si: Boolean = true, extraDecimalForGbAndAbove: Boolea
 fun Int.humanReadableSize(si: Boolean = true, extraDecimalForGbAndAbove: Boolean = false): String =
   toLong().humanReadableSize(si, extraDecimalForGbAndAbove)
 
+/** A count in few characters: 950, 5.3k, 1.2M. */
+fun Long.compactCount(): String = when {
+  this < 1_000 -> toString()
+  this < 999_950 -> String.format(Locale.US, "%.1fk", this / 1_000.0)
+  else -> String.format(Locale.US, "%.1fM", this / 1_000_000.0)
+}
+
 /** Convert bytes to gigabytes as Float (for UI display). */
 fun Long.bytesToGb(): Float = this / (1024f * 1024f * 1024f)
 

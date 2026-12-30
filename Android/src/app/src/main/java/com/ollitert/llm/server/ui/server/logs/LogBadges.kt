@@ -158,6 +158,10 @@ internal fun parseCompactionBadges(details: String?, short: Boolean = false): Li
 internal fun requestBodySizeChars(entry: RequestLogEntry): Int =
   entry.originalRequestBodySize.takeIf { it > 0 } ?: entry.requestBody.orEmpty().length
 
+/** Returns the response size before the log shortened its vectors. */
+internal fun responseBodySizeChars(entry: RequestLogEntry): Int =
+  entry.originalResponseBodySize.takeIf { it > 0 } ?: entry.responseBody.orEmpty().length
+
 internal fun formatTimestamp(
   millis: Long,
   locale: Locale = Locale.getDefault(),

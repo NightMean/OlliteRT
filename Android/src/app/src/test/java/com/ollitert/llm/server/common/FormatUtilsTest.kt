@@ -31,6 +31,14 @@ class FormatUtilsTest {
   }
 
   @Test
+  fun `compactCount never shows a thousand thousands`() {
+    assertEquals(
+      listOf("0", "999", "1.0k", "5.3k", "999.9k", "1.0M", "1.2M"),
+      listOf(0L, 999L, 1_000L, 5_320L, 999_949L, 999_950L, 1_234_567L).map { it.compactCount() },
+    )
+  }
+
+  @Test
   fun `bytesToGb and bytesToMb convert correctly`() {
     val oneGb = 1024L * 1024L * 1024L
     assertEquals(1.0f, oneGb.bytesToGb(), 0.001f)
