@@ -109,11 +109,16 @@ object PayloadBuilders {
   // ── Info & Health ──────────────────────────────────────────────────────────
 
   /**
-   * Builds the JSON response for GET /api/version and GET /v1/server/info.
+   * Builds the JSON response for GET /, GET /v1 and GET /api/version.
    * Includes server identity, version, status, loaded model, uptime, update
    * availability, and the full list of supported endpoints.
    */
-  fun serverInfo(activeModel: Model?, idleUnloadedModelName: String? = null, modelCatalogMerger: ModelCatalogMerger? = null): String {
+  fun serverInfo(
+    activeModel: Model?,
+    inferenceAvailable: Boolean,
+    idleUnloadedModelName: String? = null,
+    modelCatalogMerger: ModelCatalogMerger? = null,
+  ): String {
     val snapshot = serverStatusSnapshot(activeModel, idleUnloadedModelName)
     val info = buildMap {
       put("name", JsonPrimitive("OlliteRT"))
@@ -126,6 +131,7 @@ object PayloadBuilders {
         else -> snapshot.status.name.lowercase()
       }
       put("status", JsonPrimitive(statusStr))
+      put("inference_available", JsonPrimitive(inferenceAvailable))
       snapshot.modelName?.let { put("model", JsonPrimitive(it)) }
       snapshot.uptimeSeconds?.let { put("uptime_seconds", JsonPrimitive(it)) }
       // Surface cached update info from background UpdateCheckWorker (if a newer version was found)

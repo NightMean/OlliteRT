@@ -79,6 +79,7 @@ class ModelLifecycleSelectModelTest {
     assertNull(lifecycle.defaultModel)
     assertTrue(lifecycle.hasActiveIdleCleanup())
     assertNull(lifecycle.tryAcquireRequestAdmission())
+    assertFalse(lifecycle.canAnswerRequests())
 
     activeAdmission.close()
     lifecycle.awaitIdleCleanup()
@@ -86,6 +87,7 @@ class ModelLifecycleSelectModelTest {
     assertFalse(lifecycle.hasActiveIdleCleanup())
     val recoveredAdmission = lifecycle.tryAcquireRequestAdmission()
     assertNotNull(recoveredAdmission)
+    assertTrue(lifecycle.canAnswerRequests())
     recoveredAdmission?.close()
   }
 
@@ -102,6 +104,17 @@ class ModelLifecycleSelectModelTest {
     assertEquals(503, selection.statusCode)
     secondRequest.close()
     lifecycle.awaitIdleCleanup()
+  }
+
+  @Test
+  fun requestsCanBeAnsweredOnlyWhileALoadedModelCanRun() {
+    assertFalse(lifecycle.canAnswerRequests())
+
+    lifecycle.defaultModel = testModel
+    assertTrue(lifecycle.canAnswerRequests())
+
+    lifecycle.isRuntimeBlocked = { true }
+    assertFalse(lifecycle.canAnswerRequests())
   }
 
   @Test

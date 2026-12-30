@@ -303,7 +303,10 @@ class KtorServer(
   internal suspend fun handleServerInfo(call: ApplicationCall) {
     withGetLogging(call) {
       val body = PayloadBuilders.serverInfo(
-        defaultModel, keepAliveUnloadedModelName, modelLifecycle.modelCatalogMerger,
+        activeModel = defaultModel,
+        inferenceAvailable = modelLifecycle.canAnswerRequests() && thermalGuard.state.value?.pause == null,
+        idleUnloadedModelName = keepAliveUnloadedModelName,
+        modelCatalogMerger = modelLifecycle.modelCatalogMerger,
       )
       httpOkJson(body)
     }

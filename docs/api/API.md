@@ -654,6 +654,7 @@ Returns server identity, version, status, update availability, and the full list
   "build": 42,
   "git_hash": "abc1234",
   "status": "running",
+  "inference_available": true,
   "model": "Gemma-4-E2B-it",
   "uptime_seconds": 3600,
   "update_available": false,
@@ -672,6 +673,7 @@ Returns server identity, version, status, update availability, and the full list
 | `build` | integer | Version code |
 | `git_hash` | string | Build git commit hash |
 | `status` | string | `running`, `idle` (keep-alive unloaded), `loading`, `stopped`, `error` |
+| `inference_available` | boolean | `false` while the server refuses every new generation: no model is loaded, the model is recovering from an error, or [Thermal Protection](#thermal-protection) paused inference. Being busy or `idle` does not by itself make it `false`. |
 | `model` | string | Currently loaded model name (omitted if none) |
 | `uptime_seconds` | integer | Seconds since RUNNING state (omitted if not running) |
 | `update_available` | boolean | `true` if a newer OlliteRT version exists |
@@ -749,7 +751,7 @@ Open **Settings → General → Thermal Protection** to check the battery temper
 
 The server stays online. A new generation or an interrupted blocking request returns `503` with `Retry-After` in seconds. A stream that already started ends with an error event. The message explains what caused the pause and when to retry. For example, “Thermal protection paused inference. Battery at 36.1 °C (limit 35 °C). Retry when the battery is below 32 °C.”
 
-Check `thermal.accepting` before sending a new request. The [Prometheus metrics](#prometheus-metrics--get-metrics) also show the pause. The retry interval does not predict how long cooling will take. Interrupted answers do not continue automatically. Token counting, health checks and server controls remain available.
+Check `thermal.accepting` before sending a new request. The [server info](#server-info--get--get-v1-or-get-apiversion) and the [Prometheus metrics](#prometheus-metrics--get-metrics) also show the pause. The retry interval does not predict how long cooling will take. Interrupted answers do not continue automatically. Token counting, health checks and server controls remain available.
 
 Both `/health` and `/v1/health` include the following object while protection is on. These endpoints require no bearer token. A server with `status: "ok"` can still have `thermal.accepting` set to `false`.
 

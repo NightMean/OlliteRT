@@ -113,6 +113,8 @@ class InferenceRunner(
 
   fun hasActiveWork(): Boolean = runtimeHealth.hasActiveWork()
 
+  fun isQuarantined(): Boolean = runtimeHealth.isQuarantined()
+
   private val streamingCoordinator = InferenceStreamingCoordinator(
     context = context,
     executor = executor,

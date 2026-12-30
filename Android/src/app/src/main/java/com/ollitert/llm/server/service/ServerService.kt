@@ -613,6 +613,7 @@ class ServerService : Service() {
     inferenceExecutor = pipeline.executor
     inferenceRunner = pipeline.runner
     modelLifecycle.hasNativeWork = pipeline.runner::hasActiveWork
+    modelLifecycle.isRuntimeBlocked = pipeline.runner::isQuarantined
     server = pipeline.server
 
     return try {
