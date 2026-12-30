@@ -21,7 +21,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,36 +52,26 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.data.allowlist.ModelDefaults
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.model.EmbeddingSizes
 import com.ollitert.llm.server.data.prefs.ConfigKeys
-import com.ollitert.llm.server.data.prefs.DEFAULT_MAX_TOKEN
-import com.ollitert.llm.server.data.prefs.DEFAULT_TEMPERATURE
-import com.ollitert.llm.server.data.prefs.DEFAULT_TOPK
-import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
-import com.ollitert.llm.server.data.prefs.ValueType
 import com.ollitert.llm.server.proto.LlmConfig
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
 import com.ollitert.llm.server.ui.common.NumberInputState
 
 private val namePattern = Regex("^[a-zA-Z0-9._-]+$")
-private val capabilityRows = listOf(
-  ConfigKeys.SUPPORT_IMAGE,
-  ConfigKeys.SUPPORT_AUDIO,
-  ConfigKeys.SUPPORT_THINKING,
-  ConfigKeys.SUPPORT_TOOLS,
-  ConfigKeys.SUPPORT_SPECULATIVE_DECODING,
-).chunked(2)
 
 /** Edits import defaults. The caller owns persistence and the meaning of a rename. */
 @Composable
 internal fun EditModelDefaultsDialog(
   initialName: String,
   fileExtension: String,
-  initialConfig: LlmConfig,
+  initialDefaults: ModelDefaults,
   isCurrentlyActive: Boolean,
   onDismiss: () -> Unit,
-  onSave: (String, LlmConfig, (Int?) -> Unit) -> Unit,
+  onSave: (String, ModelDefaults, (Int?) -> Unit) -> Unit,
   validateName: (String) -> Int? = { null },
   target: ModelFileTarget? = null,
 ) {
@@ -94,10 +83,20 @@ internal fun EditModelDefaultsDialog(
   val numberInput = remember { NumberInputState() }
   var isSaving by remember { mutableStateOf(false) }
   val fixedContextTokens = target.fixedContextTokens
-  val values = rememberSaveable(initialConfig, target, saver = configValuesSaver) {
+  val embedding = initialDefaults as? ModelDefaults.Embedding
+  val embeddingSizes = embedding?.fileSizes(target?.embedding) ?: EmbeddingSizes()
+  var embeddingForm by rememberSaveable(initialDefaults, target, stateSaver = EmbeddingForm.Saver) {
+    mutableStateOf(embedding?.let { EmbeddingForm.of(it.config, embeddingSizes) } ?: EmbeddingForm())
+  }
+  val initialConfig = when (initialDefaults) {
+    is ModelDefaults.Chat -> initialDefaults.config
+    is ModelDefaults.Embedding ->
+      LlmConfig.newBuilder().addAllCompatibleAccelerators(initialDefaults.config.compatibleAcceleratorsList).build()
+  }
+  val values = rememberSaveable(initialDefaults, target, saver = configValuesSaver) {
     mutableStateMapOf<String, Any>().apply {
       for (config in buildImportConfigsLlm(context, fileExtension)) {
-        if (config.key != ConfigKeys.NAME && config.key != ConfigKeys.MODEL_TYPE) put(config.key.id, config.defaultValue)
+        if (config.key != ConfigKeys.NAME) put(config.key.id, config.defaultValue)
       }
       put(ConfigKeys.DEFAULT_MAX_TOKENS.id, (fixedContextTokens ?: initialConfig.defaultMaxTokens).toFloat())
       put(ConfigKeys.DEFAULT_TOPK.id, initialConfig.defaultTopk.toFloat())
@@ -122,7 +121,7 @@ internal fun EditModelDefaultsDialog(
       canChangeMaxTokens = fixedContextTokens == null,
       usesSampling = !npuOnly,
       canChangeAccelerator = target !is ModelFileTarget.NpuOnly,
-    ).filter { it.key != ConfigKeys.NAME && it.key != ConfigKeys.MODEL_TYPE }
+    ).filter { it.key != ConfigKeys.NAME }
   }
 
   fun nameErrorFor(value: String): Int? = when {
@@ -191,24 +190,15 @@ internal fun EditModelDefaultsDialog(
             enabled = !isCurrentlyActive && !isSaving,
             modifier = Modifier.fillMaxWidth(),
           )
-          NpuSettingsNote(fixedContextTokens, usesSampling = !npuOnly)
-          ConfigEditorsPanel(configs = editConfigs, values = values, numberInput = numberInput)
-          for (row in capabilityRows) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-              for (key in row) {
-                CompactToggle(
-                  label = stringResource(key.labelResId),
-                  checked = values[key.id] == true,
-                  onCheckedChange = { values[key.id] = it },
-                  modifier = Modifier.weight(1f),
-                  enabled = !isSaving,
-                )
-              }
-              if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
-            }
+          if (embedding != null) {
+            EmbeddingDefaultsFields(embeddingForm, embeddingSizes, onChange = { embeddingForm = it }, enabled = !isSaving)
+            ConfigEditorsPanel(
+              configs = editConfigs.filter { it.key == ConfigKeys.COMPATIBLE_ACCELERATORS }, values = values, numberInput = numberInput,
+            )
+          } else {
+            NpuSettingsNote(fixedContextTokens, usesSampling = !npuOnly)
+            ConfigEditorsPanel(configs = editConfigs, values = values, numberInput = numberInput)
+            CapabilityToggles(values, enabled = !isSaving)
           }
           saveError?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
         }
@@ -222,9 +212,11 @@ internal fun EditModelDefaultsDialog(
             onClick = {
               nameError = nameErrorFor(name)
               if (nameError != null || !numberInput.checkRange(context)) return@Button
+              val defaults = if (embedding == null) ModelDefaults.Chat(chatConfigFrom(values))
+                else ModelDefaults.Embedding(embeddingForm.toConfig(embeddingSizes, acceleratorLabelsFrom(values)) ?: return@Button)
               isSaving = true
               saveError = null
-              onSave(name, configFromValues(values)) { error ->
+              onSave(name, defaults) { error ->
                 isSaving = false
                 saveError = error
               }
@@ -238,19 +230,3 @@ internal fun EditModelDefaultsDialog(
     }
   }
 }
-
-private fun configFromValues(values: Map<String, Any>): LlmConfig = LlmConfig.newBuilder()
-  .addAllCompatibleAccelerators(
-    safeConfigValue(values, ConfigKeys.COMPATIBLE_ACCELERATORS, ValueType.STRING, SUPPORTED_ACCELERATORS.first().label)
-      .split(","),
-  )
-  .setDefaultMaxTokens(safeConfigValue(values, ConfigKeys.DEFAULT_MAX_TOKENS, ValueType.INT, DEFAULT_MAX_TOKEN))
-  .setDefaultTopk(safeConfigValue(values, ConfigKeys.DEFAULT_TOPK, ValueType.INT, DEFAULT_TOPK))
-  .setDefaultTopp(safeConfigValue(values, ConfigKeys.DEFAULT_TOPP, ValueType.FLOAT, DEFAULT_TOPP))
-  .setDefaultTemperature(safeConfigValue(values, ConfigKeys.DEFAULT_TEMPERATURE, ValueType.FLOAT, DEFAULT_TEMPERATURE))
-  .setSupportImage(values[ConfigKeys.SUPPORT_IMAGE.id] == true)
-  .setSupportAudio(values[ConfigKeys.SUPPORT_AUDIO.id] == true)
-  .setSupportThinking(values[ConfigKeys.SUPPORT_THINKING.id] == true)
-  .setSupportTools(values[ConfigKeys.SUPPORT_TOOLS.id] == true)
-  .setSupportSpeculativeDecoding(values[ConfigKeys.SUPPORT_SPECULATIVE_DECODING.id] == true)
-  .build()

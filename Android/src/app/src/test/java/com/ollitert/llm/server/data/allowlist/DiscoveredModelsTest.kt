@@ -16,7 +16,9 @@
 
 package com.ollitert.llm.server.data.allowlist
 
+import com.ollitert.llm.server.data.model.EmbeddingSizes
 import com.ollitert.llm.server.data.model.ModelCapability
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.repository.DefaultDiscoveredModelsRepository
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
@@ -37,6 +39,8 @@ class DiscoveredModelsTest {
     repository = "author/model", path = path, revision = "a".repeat(40), size = 123,
     vision = true, accelerators = listOf("cpu", "gpu"),
   )
+
+  private fun DiscoveredModel.chatConfig() = (toDefaults() as ModelDefaults.Chat).config
 
   @Test fun legacyHuggingFaceCatalogKeepsIdentity() {
     val directory = temporary.newFolder()
@@ -183,7 +187,7 @@ class DiscoveredModelsTest {
     val entry = registry.load(provider).entries.first()
     val before = entry.allowed
     val capabilities = setOf(ModelCapability.AUDIO, ModelCapability.THINKING, ModelCapability.TOOLS, ModelCapability.SPECULATIVE_DECODING)
-    val edited = original.toLlmConfig().toBuilder()
+    val edited = original.chatConfig().toBuilder()
       .setDefaultMaxTokens(2048)
       .setDefaultTopk(55)
       .setDefaultTopp(0.8f)
@@ -195,6 +199,7 @@ class DiscoveredModelsTest {
       .setSupportTools(true)
       .setSupportSpeculativeDecoding(true)
       .build()
+      .let(ModelDefaults::Chat)
     var configResets = 0
 
     registry.updateDefaults(entry, "Updated-name", edited) { configResets++ }
@@ -224,6 +229,27 @@ class DiscoveredModelsTest {
     assertEquals(listOf(other), store.read())
   }
 
+  @Test fun embeddingModelKeepsItsSizesAfterRestartAndEdit() {
+    val directory = temporary.newFolder()
+    val provider = DiscoveredProvider.HUGGING_FACE
+    val sizes = EmbeddingSizes(maxTokens = listOf(256, 2048), vectorSizes = listOf(128, 768))
+    DefaultDiscoveredModelsRepository { directory }.add(
+      provider, "author/model", "model.litertlm", "a".repeat(40), 123,
+      ImportedModel.newBuilder().setFileName("model.litertlm")
+        .setEmbeddingConfig(embeddingConfigOf(sizes, listOf("GPU", "CPU"))).build(),
+      ModelScopeSite.CHINA,
+    )
+
+    val registry = DefaultDiscoveredModelsRepository { directory }
+    val entry = registry.read(provider).single()
+    registry.updateDefaults(entry, "Embedder", ModelDefaults.Embedding(embeddingConfigOf(sizes, listOf("CPU"), 256, 128))) {}
+
+    val model = ModelCatalogMerger(directory).load().single().toModel(soc = "test-soc")
+    assertTrue(model.isEmbedding)
+    assertEquals(sizes, model.embeddingSizes)
+    assertEquals(mapOf("max_tokens" to 256, "vector_size" to 128, "accelerator" to "CPU"), model.configs.associate { it.key.id to it.defaultValue })
+  }
+
   @Test fun editingLegacyModelPreservesImplicitContextLimit() {
     val directory = temporary.newFolder()
     val provider = DiscoveredProvider.MODELSCOPE
@@ -232,7 +258,7 @@ class DiscoveredModelsTest {
     val registry = DefaultDiscoveredModelsRepository { directory }
     val entry = registry.read(provider).single()
 
-    registry.updateDefaults(entry, entry.allowed.name, original.toLlmConfig().toBuilder().setSupportTools(true).build()) {}
+    registry.updateDefaults(entry, entry.allowed.name, ModelDefaults.Chat(original.chatConfig().toBuilder().setSupportTools(true).build())) {}
 
     val updated = registry.read(provider).single()
     assertEquals(original.copy(tools = true), updated.record)

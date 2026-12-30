@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.data.allowlist
 
 import com.ollitert.llm.server.data.prefs.DEFAULT_MAX_TOKEN
+import com.ollitert.llm.server.data.model.EmbeddingSizes
 import com.ollitert.llm.server.data.prefs.DEFAULT_TEMPERATURE
 import com.ollitert.llm.server.data.prefs.DEFAULT_TOPK
 import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
@@ -65,8 +66,15 @@ internal data class DiscoveredModel(
   val provider: DiscoveredProvider = DiscoveredProvider.HUGGING_FACE,
   // Records written before site selection always came from the China site.
   val modelScopeSite: ModelScopeSite = ModelScopeSite.CHINA,
+  /** The sizes of an embedding model, or null for a chat model. */
+  val embedding: EmbeddingSizes? = null,
+  val vectorSize: Int? = null,
 ) {
-  fun toLlmConfig(): LlmConfig = LlmConfig.newBuilder()
+  fun toDefaults(): ModelDefaults = if (embedding == null) ModelDefaults.Chat(toLlmConfig()) else ModelDefaults.Embedding(
+    embeddingConfigOf(embedding, accelerators.map { it.uppercase(Locale.ROOT) }, maxTokens, vectorSize),
+  )
+
+  private fun toLlmConfig(): LlmConfig = LlmConfig.newBuilder()
     .setDefaultMaxTokens(maxTokens ?: DEFAULT_MAX_TOKEN)
     .setDefaultTopk(topK ?: DEFAULT_TOPK)
     .setDefaultTopp(topP ?: DEFAULT_TOPP)
@@ -79,7 +87,19 @@ internal data class DiscoveredModel(
     .setSupportSpeculativeDecoding(speculativeDecoding)
     .build()
 
-  fun withDefaults(name: String?, config: LlmConfig, preserveImplicitDefaults: Boolean = false): DiscoveredModel {
+  fun withDefaults(name: String?, defaults: ModelDefaults, preserveImplicitDefaults: Boolean = false): DiscoveredModel =
+    when (defaults) {
+      is ModelDefaults.Chat -> withChatDefaults(name, defaults.config, preserveImplicitDefaults)
+      is ModelDefaults.Embedding -> copy(
+        displayName = name,
+        maxTokens = defaults.config.defaultMaxTokens.takeIf { it > 0 },
+        vectorSize = defaults.config.defaultVectorSize.takeIf { it > 0 },
+        accelerators = defaults.config.compatibleAcceleratorsList.map { it.trim().lowercase(Locale.ROOT) },
+        embedding = defaults.config.sizes,
+      )
+    }
+
+  private fun withChatDefaults(name: String?, config: LlmConfig, preserveImplicitDefaults: Boolean): DiscoveredModel {
     val previous = if (preserveImplicitDefaults) toLlmConfig() else null
     // Saving another field must not turn a legacy implicit default into an explicit limit.
     return copy(
@@ -94,6 +114,8 @@ internal data class DiscoveredModel(
       thinking = config.supportThinking,
       tools = config.supportTools,
       speculativeDecoding = config.supportSpeculativeDecoding,
+      embedding = null,
+      vectorSize = null,
     )
   }
 
@@ -122,7 +144,7 @@ internal data class DiscoveredModel(
         accelerators = accelerators.distinct().joinToString(","),
         maxTokens = maxTokens,
         maxContextLength = maxTokens?.takeIf { it > MIN_MAX_TOKENS },
-        topK = topK, topP = topP, temperature = temperature,
+        topK = topK, topP = topP, temperature = temperature, vectorSize = vectorSize,
       ),
       url = when (provider) {
         DiscoveredProvider.HUGGING_FACE -> huggingFaceFileUrl(repository, revision, path)
@@ -133,6 +155,7 @@ internal data class DiscoveredModel(
       llmSupportThinking = thinking,
       llmSupportTools = tools,
       llmSupportSpeculativeDecoding = speculativeDecoding,
+      embedding = embedding,
     )
   }
 }
@@ -166,7 +189,7 @@ internal class DiscoveredModels(
       size = size,
       provider = provider,
       modelScopeSite = site,
-    ).withDefaults(info.displayName, info.llmConfig)
+    ).withDefaults(info.displayName, info.defaults)
     return if (add(model)) model.toAllowedModel().name else null
   }
 
@@ -188,14 +211,14 @@ internal class DiscoveredModels(
     true
   }
 
-  fun updateDefaults(expected: DiscoveredModelEntry, name: String, config: LlmConfig): Boolean = synchronized(lock) {
+  fun updateDefaults(expected: DiscoveredModelEntry, name: String, defaults: ModelDefaults): Boolean = synchronized(lock) {
     val entries = readLocked()
     val index = entries.indexOfFirst { it.allowed.name == expected.allowed.name }
     check(index >= 0) { "Discovered model is no longer registered" }
     val current = entries[index].record
     check(current == expected.record) { "Discovered model defaults changed while editing" }
     val displayName = if (name == (current.displayName ?: expected.allowed.name)) current.displayName else name
-    val updated = current.withDefaults(displayName, config, preserveImplicitDefaults = true)
+    val updated = current.withDefaults(displayName, defaults, preserveImplicitDefaults = true)
     if (updated == current) return false
     updated.toAllowedModel()
     writeLocked(entries.mapIndexed { i, entry -> if (i == index) updated else entry.record })

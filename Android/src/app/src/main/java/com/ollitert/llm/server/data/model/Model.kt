@@ -34,6 +34,8 @@ import java.io.File
 
 /** Capability that a model may support. */
 enum class ModelCapability {
+  /** Turns text into vectors and cannot chat. */
+  EMBEDDING,
   VISION,
   AUDIO,
   THINKING,
@@ -224,6 +226,9 @@ data class Model(
   /** Capabilities supported by this model (vision, audio, thinking). */
   val capabilities: Set<ModelCapability> = emptySet(),
 
+  /** The sizes that the user can choose for an embedding model. */
+  val embeddingSizes: EmbeddingSizes = EmbeddingSizes(),
+
   /** The max token for llm model. */
   val llmMaxToken: Int = 0,
 
@@ -298,7 +303,7 @@ data class Model(
    * another value would make the app send prompts that do not fit.
    */
   val fixedContextTokens: Int?
-    get() = llmMaxToken.takeIf { isNpuOnly && it > 0 }
+    get() = llmMaxToken.takeIf { isNpuOnly && it > 0 && !isEmbedding }
 
   /** The actual filename used for storage and imported-model registry operations. */
   val storageFileName: String
@@ -376,6 +381,7 @@ data class Model(
   }
 }
 
+val Model.isEmbedding: Boolean get() = ModelCapability.EMBEDDING in capabilities
 val Model.llmSupportImage: Boolean get() = ModelCapability.VISION in capabilities
 val Model.llmSupportAudio: Boolean get() = ModelCapability.AUDIO in capabilities
 val Model.llmSupportThinking: Boolean get() = ModelCapability.THINKING in capabilities

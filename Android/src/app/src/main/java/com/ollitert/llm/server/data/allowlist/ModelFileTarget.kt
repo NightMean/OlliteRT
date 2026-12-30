@@ -19,7 +19,10 @@ import com.google.protobuf.CodedInputStream
 import com.ollitert.llm.server.common.chipProductNameOf
 import com.ollitert.llm.server.common.hasMediaTekNpu
 import com.ollitert.llm.server.common.hexagonNpuOf
+import com.ollitert.llm.server.data.model.EmbeddingSizes
 import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
+import com.ollitert.llm.server.diagnostics.Log
+import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -28,11 +31,17 @@ import java.util.Locale
 
 /** The hardware a model file was built for, according to the file's own contents. */
 internal sealed interface ModelFileTarget {
+  /** The sizes of an embedding model, or null for a chat model and for a file that could not be checked. */
+  val embedding: EmbeddingSizes?
+
   /**
    * The file contains no compiled NPU code, so it runs on the GPU or CPU. [suggestedContextTokens]
    * is the default context size that its author chose. The model can support a larger one.
    */
-  data class Portable(val suggestedContextTokens: Int? = null) : ModelFileTarget
+  data class Portable(
+    val suggestedContextTokens: Int? = null,
+    override val embedding: EmbeddingSizes? = null,
+  ) : ModelFileTarget
 
   /**
    * The file contains compiled NPU code, so it cannot run on the GPU or CPU. [contextTokens] is the
@@ -43,13 +52,23 @@ internal sealed interface ModelFileTarget {
   }
 
   /** NPU code that only runs on [chip]. */
-  data class Compiled(val manufacturer: String, val chip: String, override val contextTokens: Int? = null) : NpuOnly
+  data class Compiled(
+    val manufacturer: String,
+    val chip: String,
+    override val contextTokens: Int? = null,
+    override val embedding: EmbeddingSizes? = null,
+  ) : NpuOnly
 
   /** NPU code for a chip that the file does not name. */
-  data class UnnamedChip(override val contextTokens: Int? = null) : NpuOnly
+  data class UnnamedChip(
+    override val contextTokens: Int? = null,
+    override val embedding: EmbeddingSizes? = null,
+  ) : NpuOnly
 
   /** The file could not be checked. */
-  data object Unknown : ModelFileTarget
+  data object Unknown : ModelFileTarget {
+    override val embedding: EmbeddingSizes? = null
+  }
 }
 
 /** Checks which chip a file on this phone needs. */
@@ -59,6 +78,7 @@ internal fun readModelFileTarget(file: FileChannel): ModelFileTarget = readModel
   buffer.array().copyOf(buffer.position())
 }
 
+private const val TAG = "OlliteRT.ModelFile"
 private const val HEAD_BYTES = 64 * 1024
 private const val SECTION_SAMPLE_BYTES = 48 * 1024
 private const val MAX_HEADER_BYTES = 1024 * 1024
@@ -67,9 +87,17 @@ private const val HEADER_END_OFFSET = 24
 private const val HEADER_START = 32
 private const val TFLITE_SECTION = 3
 private const val METADATA_SECTION = 5
+/** Only embedding models have this section. */
+private const val EMBEDDING_METADATA_SECTION = 8
 private const val METADATA_SAMPLE_BYTES = 64 * 1024
 /** Protobuf tag of `int32 max_num_tokens = 5` in LiteRT-LM's `LlmMetadata`. */
 private const val MAX_NUM_TOKENS_TAG = 5 shl 3
+/** Protobuf tag of the message field `embedding_model_type = 1` in LiteRT-LM's `EmbeddingMetadata`. */
+private const val EMBEDDING_MODEL_TYPE_TAG = (1 shl 3) or 2
+/** Protobuf tag of the message field `embedding_gemma_v2 = 2` in the model type. */
+private const val EMBEDDING_GEMMA_V2_TAG = (2 shl 3) or 2
+/** EmbeddingGemma 2 is trained so that the first numbers of its vector also work as a smaller vector. */
+private val EMBEDDING_GEMMA_V2_VECTOR_SIZES = listOf(128, 256, 512, 768)
 private const val STAMP_MANUFACTURER_BYTES = 125
 private const val STAMP_CHIP_BYTES = 125
 private val FILE_MAGIC = "LITERTLM".toByteArray(Charsets.US_ASCII)
@@ -121,10 +149,13 @@ internal fun readModelFileTarget(read: (offset: Long, length: Int) -> ByteArray)
     if (compiled == null && !hasNpuCode) hasNpuCode = sample.indexOf(NPU_OPERATOR_NAME) >= 0
     if (compiled != null && contextTokens != null) break
   }
+  val embedding = readSections(header, EMBEDDING_METADATA_SECTION).firstOrNull()?.let { metadata ->
+    readEmbeddingSizes(metadata, sections, readPart)
+  }
   return when {
-    compiled != null -> compiled.copy(contextTokens = contextTokens)
-    hasNpuCode -> ModelFileTarget.UnnamedChip(contextTokens)
-    else -> ModelFileTarget.Portable(readSuggestedContextTokens(header, readPart))
+    compiled != null -> compiled.copy(contextTokens = contextTokens, embedding = embedding)
+    hasNpuCode -> ModelFileTarget.UnnamedChip(contextTokens, embedding)
+    else -> ModelFileTarget.Portable(readSuggestedContextTokens(header, readPart), embedding)
   }
 }
 
@@ -142,33 +173,124 @@ private fun readSuggestedContextTokens(header: ByteArray, readPart: (Long, Int) 
 }
 
 /** Reads tables of a FlatBuffer. An invalid position throws [IndexOutOfBoundsException]. */
-private class FlatBufferReader(bytes: ByteArray) {
-  val buffer: ByteBuffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+private class FlatBufferReader(private val size: Int, private val byteAt: (Int) -> Byte) {
+  constructor(bytes: ByteArray) : this(bytes.size, bytes::get)
 
-  fun follow(position: Int) = position + buffer.getInt(position)
+  fun byte(position: Int): Byte = byteAt(position)
+
+  fun short(position: Int): Int =
+    ((byteAt(position + 1).toInt() shl 8) or (byteAt(position).toInt() and 0xff)).toShort().toInt()
+
+  fun int(position: Int): Int = (short(position + 2) shl 16) or (short(position) and 0xffff)
+
+  fun long(position: Int): Long = (int(position + 4).toLong() shl 32) or (int(position).toLong() and 0xffff_ffffL)
+
+  fun follow(position: Int) = position + int(position)
 
   fun field(table: Int, index: Int): Int? {
-    val vtable = table - buffer.getInt(table)
+    val vtable = table - int(table)
     val entry = 4 + 2 * index
-    if (entry >= buffer.getShort(vtable)) return null
-    return buffer.getShort(vtable + entry).toInt().takeIf { it != 0 }?.let { table + it }
+    if (entry >= short(vtable)) return null
+    return short(vtable + entry).takeIf { it != 0 }?.let { table + it }
   }
 
   /** Returns the position of each element of a vector field with 4-byte elements. */
-  fun elements(table: Int, index: Int, limit: Int = Int.MAX_VALUE): List<Int> {
+  fun elements(table: Int, index: Int, limit: Int = MAX_ELEMENTS): List<Int> {
     val vector = follow(field(table, index) ?: return emptyList())
-    val count = buffer.getInt(vector)
-    if (count < 0 || count > minOf(limit, (buffer.capacity() - vector) / 4)) throw IndexOutOfBoundsException()
+    val count = int(vector)
+    if (count < 0 || count > minOf(limit, (size - vector) / 4)) throw IndexOutOfBoundsException()
     return List(count) { vector + 4 + 4 * it }
   }
 
-  fun tables(table: Int, index: Int, limit: Int = Int.MAX_VALUE): List<Int> = elements(table, index, limit).map(::follow)
+  fun tables(table: Int, index: Int, limit: Int = MAX_ELEMENTS): List<Int> = elements(table, index, limit).map(::follow)
 
   fun hasPrefix(table: Int, index: Int, prefix: ByteArray): Boolean {
     val text = follow(field(table, index) ?: return false)
-    return buffer.getInt(text) >= prefix.size && prefix.indices.all { buffer.get(text + 4 + it) == prefix[it] }
+    return int(text) >= prefix.size && prefix.indices.all { byte(text + 4 + it) == prefix[it] }
+  }
+
+  fun text(table: Int, index: Int): String {
+    val text = follow(field(table, index) ?: return "")
+    val length = int(text)
+    if (length !in 0..MAX_NAME_BYTES) throw IndexOutOfBoundsException()
+    return String(ByteArray(length) { byte(text + 4 + it) }, Charsets.UTF_8)
   }
 }
+
+private const val PAGE_BYTES = 64 * 1024
+/** The tables of the known files are on about 20 pages. The limit keeps a damaged file from being read completely. */
+private const val MAX_PAGES = 64
+private const val MAX_NAME_BYTES = 1024
+/** More than the tensors of any known file. A damaged count must not use up the memory. */
+private const val MAX_ELEMENTS = 64 * 1024
+
+/** Reads only the needed pages of a section, because its tables can be far apart. */
+private class PagedSection(private val section: LongRange, private val readPart: (Long, Int) -> ByteArray) {
+  val size: Int = minOf(section.last - section.first, Int.MAX_VALUE.toLong()).toInt()
+  private val pages = HashMap<Int, ByteArray>()
+
+  fun byteAt(position: Int): Byte {
+    if (position !in 0 until size) throw IndexOutOfBoundsException()
+    val index = position / PAGE_BYTES
+    val page = pages[index] ?: run {
+      if (pages.size == MAX_PAGES) throw IOException("The tables of the LiteRT-LM section are too far apart")
+      val start = index * PAGE_BYTES
+      readPart(section.first + start, minOf(PAGE_BYTES, size - start)).also { pages[index] = it }
+    }
+    return page[position % PAGE_BYTES]
+  }
+}
+
+/** The sizes are only needed for the settings, so a failed read must not hide that this is an embedding model. */
+private fun readEmbeddingSizes(
+  metadata: LongRange,
+  tfliteSections: List<LongRange>,
+  readPart: (Long, Int) -> ByteArray,
+): EmbeddingSizes = try {
+  tfliteSections.firstNotNullOfOrNull { section ->
+    val pages = PagedSection(section, readPart)
+    findEncoderSizes(FlatBufferReader(pages.size, pages::byteAt))
+  }?.let { (maxTokens, vectorSize) ->
+    val smaller = if (isEmbeddingGemmaV2(metadata, readPart)) EMBEDDING_GEMMA_V2_VECTOR_SIZES.filter { it < vectorSize } else emptyList()
+    EmbeddingSizes(maxTokens, smaller + vectorSize)
+  } ?: EmbeddingSizes()
+} catch (_: IOException) {
+  EmbeddingSizes()
+}
+
+private fun isEmbeddingGemmaV2(metadata: LongRange, readPart: (Long, Int) -> ByteArray): Boolean {
+  val length = minOf(metadata.last - metadata.first, METADATA_SAMPLE_BYTES.toLong()).toInt()
+  val input = CodedInputStream.newInstance(readPart(metadata.first, length))
+  var tag = input.readTag()
+  while (tag != 0 && tag != EMBEDDING_MODEL_TYPE_TAG) tag = if (input.skipField(tag)) input.readTag() else 0
+  return tag != 0 && input.readBytes().newCodedInput().readTag() == EMBEDDING_GEMMA_V2_TAG
+}
+
+/**
+ * Returns the token sizes and the size of the full vector, or null if this section is not the text
+ * encoder. It has one signature for each token size. Other parts of the file, such as the table of
+ * the words or the encoder for images, either have no text input or give more than one vector.
+ */
+private fun findEncoderSizes(reader: FlatBufferReader): Pair<List<Int>, Int>? = try {
+  val model = reader.follow(0)
+  val subgraphs = reader.tables(model, 2)
+  val sizes = reader.tables(model, 7, limit = 256).mapNotNull { signature ->
+    val tensors = reader.elements(subgraphs[reader.field(signature, 4)?.let(reader::int) ?: 0], 0)
+    fun shapes(field: Int): List<Pair<String, List<Int>>> = reader.tables(signature, field, limit = 1024).map { entry ->
+      val tensor = reader.follow(tensors[reader.field(entry, 1)?.let(reader::int) ?: 0])
+      reader.text(entry, 0) to reader.elements(tensor, 0, limit = 8).map(reader::int)
+    }
+    val vector = shapes(1).singleOrNull()?.second?.takeIf { it.size == 2 && it[0] == 1 && it[1] > 1 } ?: return@mapNotNull null
+    val text = shapes(0).firstOrNull { (name, shape) -> shape.size in 2..3 && TEXT_INPUT_NAMES.any { it in name } }
+    text?.let { it.second[1] to vector[1] }
+  }
+  sizes.lastOrNull()?.let { (_, vectorSize) -> EmbeddingSizes(sizes.map { it.first }).normalized().maxTokens to vectorSize }
+} catch (_: IndexOutOfBoundsException) {
+  null
+}
+
+/** The text encoder gets either token IDs or the embeddings of the tokens. */
+private val TEXT_INPUT_NAMES = listOf("embeddings", "ids", "tokens")
 
 /**
  * Returns the context size from the start of a TFLite section, or null if the section does not show it.
@@ -183,11 +305,11 @@ private fun findContextTokens(section: ByteArray): Int? = try {
   val subgraphs = reader.tables(model, 2)
   // The limits keep a damaged file from causing endless work.
   reader.tables(model, 7, limit = 256).flatMap { signature ->
-    val subgraph = subgraphs[reader.field(signature, 4)?.let(reader.buffer::getInt) ?: 0]
+    val subgraph = subgraphs[reader.field(signature, 4)?.let(reader::int) ?: 0]
     val tensors = reader.elements(subgraph, 0)
     reader.tables(signature, 0, limit = 1024).filter { reader.hasPrefix(it, 0, KV_CACHE_NAME) }.flatMap { input ->
-      val tensor = reader.follow(tensors[reader.field(input, 1)?.let(reader.buffer::getInt) ?: 0])
-      reader.elements(tensor, 0, limit = 8).map(reader.buffer::getInt)
+      val tensor = reader.follow(tensors[reader.field(input, 1)?.let(reader::int) ?: 0])
+      reader.elements(tensor, 0, limit = 8).map(reader::int)
     }
   }.maxOrNull()?.takeIf { it > MIN_MAX_TOKENS }
 } catch (_: IndexOutOfBoundsException) {
@@ -198,17 +320,16 @@ private fun findContextTokens(section: ByteArray): Int? = try {
 /** Returns the start and end offsets of the sections of one [type] in the FlatBuffer file header. */
 private fun readSections(header: ByteArray, type: Int): List<LongRange> {
   val reader = FlatBufferReader(header)
-  val buffer = reader.buffer
   try {
     val metadata = reader.follow(reader.field(reader.follow(0), 1) ?: throw IOException("LiteRT-LM header has no sections"))
     val sections = reader.follow(reader.field(metadata, 0) ?: throw IOException("LiteRT-LM header has no sections"))
-    val count = buffer.getInt(sections)
+    val count = reader.int(sections)
     if (count !in 1..MAX_SECTIONS) throw IOException("Invalid LiteRT-LM section count")
     return (0 until count).mapNotNull { index ->
       val section = reader.follow(sections + 4 + 4 * index)
-      if (reader.field(section, 3)?.let { buffer.get(it).toInt() } != type) return@mapNotNull null
-      val begin = reader.field(section, 1)?.let(buffer::getLong) ?: 0
-      val end = reader.field(section, 2)?.let(buffer::getLong) ?: 0
+      if (reader.field(section, 3)?.let { reader.byte(it).toInt() } != type) return@mapNotNull null
+      val begin = reader.field(section, 1)?.let(reader::long) ?: 0
+      val end = reader.field(section, 2)?.let(reader::long) ?: 0
       if (begin <= 0 || end <= begin) throw IOException("Invalid LiteRT-LM section range")
       begin..end
     }
@@ -270,4 +391,12 @@ internal val ModelFileTarget.Compiled.displayName: String
 internal fun chipDisplayName(id: String): String = chipProductNameOf(id) ?: id.split('_', ' ').filter { it.isNotEmpty() }.joinToString(" ") { word ->
   if (word.length <= 3 || word.any { it.isDigit() }) word.uppercase(Locale.ROOT)
   else word.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) }
+}
+
+/** True if this file on the phone is an embedding model. False also if the file cannot be checked. */
+internal fun isEmbeddingFile(file: File): Boolean = try {
+  file.inputStream().use { readModelFileTarget(it.channel).embedding != null }
+} catch (e: IOException) {
+  Log.w(TAG, "Could not check the type of the model file", e)
+  false
 }

@@ -27,6 +27,7 @@ import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.llmSupportImage
 import com.ollitert.llm.server.data.model.llmSupportSpeculativeDecoding
 import com.ollitert.llm.server.data.model.llmSupportThinking
+import com.ollitert.llm.server.data.model.EmbeddingSizes
 import com.ollitert.llm.server.data.prefs.Config
 import com.ollitert.llm.server.data.prefs.DEFAULT_ACCELERATORS
 import com.ollitert.llm.server.data.prefs.DEFAULT_MAX_TOKEN
@@ -35,6 +36,7 @@ import com.ollitert.llm.server.data.prefs.DEFAULT_TOPK
 import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
 import com.ollitert.llm.server.data.prefs.DEFAULT_VISION_ACCELERATOR
 import com.ollitert.llm.server.data.prefs.SOC
+import com.ollitert.llm.server.data.prefs.createEmbeddingConfigs
 import com.ollitert.llm.server.data.prefs.createLlmChatConfigs
 import com.ollitert.llm.server.data.prefs.createLlmChatConfigsForNpuModel
 
@@ -58,6 +60,8 @@ data class DefaultConfig(
   @SerialName("visionAccelerator") val visionAccelerator: String? = null,
   @SerialName("maxContextLength") val maxContextLength: Int? = null,
   @SerialName("maxTokens") val maxTokens: Int? = null,
+  /** Only for an embedding model. */
+  @SerialName("vectorSize") val vectorSize: Int? = null,
 )
 
 /** A model file on HF for a specific SOC. */
@@ -155,6 +159,8 @@ data class AllowedModel(
   val updateInfo: String? = null,
   /** Name of the model in the same list that this entry is a variant of, such as its NPU version. */
   val parentModelName: String? = null,
+  /** The sizes of an embedding model. An entry without this field is a chat model. */
+  val embedding: EmbeddingSizes? = null,
 ) {
   fun isCompatibleWith(appVersion: SemVer): Boolean {
     val min = minAppVersion?.let { SemVer.parse(it) }
@@ -243,11 +249,15 @@ data class AllowedModel(
       visionAccelerator = if (it == Accelerator.NPU && isPixelDevice()) Accelerator.TPU else it
     }
     val npuOnly = accelerators.isNpuOnly
+    val embeddingSizes = embedding?.normalized()
     // An NPU file always uses its full context size, so a smaller default does not apply to it.
-    val llmMaxToken = llmMaxContextLength?.takeIf { npuOnly && it > 0 } ?: defaultConfig.maxTokens ?: DEFAULT_MAX_TOKEN
+    val llmMaxToken = if (embeddingSizes != null) defaultConfig.maxTokens ?: embeddingSizes.defaultMaxTokens ?: 0
+      else llmMaxContextLength?.takeIf { npuOnly && it > 0 } ?: defaultConfig.maxTokens ?: DEFAULT_MAX_TOKEN
     val configs =
       (
-        if (npuOnly) {
+        if (embeddingSizes != null) {
+          createEmbeddingConfigs(embeddingSizes, llmMaxToken, defaultConfig.vectorSize, accelerators)
+        } else if (npuOnly) {
           createLlmChatConfigsForNpuModel(
             defaultMaxToken = llmMaxToken,
             accelerators = accelerators,
@@ -286,7 +296,7 @@ data class AllowedModel(
         url?.startsWith("${site.baseUrl}/api/v1/models/$modelId/repo?") == true) &&
         isValidHuggingFaceModelId(modelId) }?.let { "${it.baseUrl}/models/$modelId" } ?:
         "${GitHubConfig.HUGGINGFACE_BASE_URL}/${modelId}",
-      capabilities = buildSet {
+      capabilities = if (embeddingSizes != null) ModelFactory.embeddingCapabilities(accelerators) else buildSet {
         if (llmSupportImage == true) add(ModelCapability.VISION)
         if (llmSupportAudio == true) add(ModelCapability.AUDIO)
         if (llmSupportThinking == true) add(ModelCapability.THINKING)
@@ -294,6 +304,7 @@ data class AllowedModel(
         if (accelerators.any { it == Accelerator.NPU || it == Accelerator.TPU }) add(ModelCapability.NPU)
         if (llmSupportSpeculativeDecoding == true) add(ModelCapability.SPECULATIVE_DECODING)
       },
+      embeddingSizes = embeddingSizes ?: EmbeddingSizes(),
       llmMaxToken = llmMaxToken,
       accelerators = accelerators,
       visionAccelerator = visionAccelerator,
@@ -307,7 +318,7 @@ data class AllowedModel(
       // External allowlists must never redirect model loading to arbitrary local paths.
       // Only user-imported local files set Model.localModelFilePathOverride via ModelFactory.
       localModelFilePathOverride = "",
-      isLlm = true,
+      isLlm = embeddingSizes == null,
       runtimeType = runtimeType ?: RuntimeType.LITERT_LM,
       sourceRepository = repositoryName,
       sourceRepositoryId = repositoryId,

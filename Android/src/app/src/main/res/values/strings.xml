@@ -238,6 +238,13 @@
   <string name="error_npu_download_failed">The NPU libraries could not be downloaded. %1$s</string>
   <string name="import_defaults_disclaimer">These are app defaults, not recommended values for this model. Adjust them now or later in the model\'s inference settings for best results.</string>
   <string name="import_defaults_context_from_file">Max tokens comes from the model file. The other values are app defaults, not recommended values for this model. You can change all values now or later in the model\'s inference settings.</string>
+  <string name="import_embedding_note">This is an embedding model. The sizes come from the model file. You can change these values now or later in the inference settings.</string>
+  <string name="import_embedding_sizes_later">You can set the sizes in the inference settings after the import.</string>
+  <string name="import_model_type_unknown">The model file could not be checked. Select the model type yourself.</string>
+  <string name="model_type_chat">Chat</string>
+  <string name="embedding_more_vector_sizes">Vector sizes</string>
+  <string name="embedding_more_vector_sizes_help">The model file shows only its full size. Add smaller sizes only if the model page lists them, for example 256, 512, 1024.</string>
+  <string name="embedding_more_vector_sizes_error">Enter whole numbers from %1$d to %2$d, with a comma between them.</string>
   <string name="import_context_below_suggestion">The model file suggests %1$,d max tokens. OlliteRT starts with %2$,d to save memory. You can enter a larger value.</string>
   <string name="import_compatible_accelerators_description">Select the accelerators supported by this model</string>
   <string name="import_npu_only_description">This model runs only on the %1$s</string>
@@ -956,6 +963,7 @@
 
   <!-- Models screen: Capability chip labels -->
   <string name="capability_text">Text</string>
+  <string name="capability_embedding">Embedding</string>
   <string name="capability_vision">Vision</string>
   <string name="capability_audio">Audio</string>
   <string name="capability_thinking">Thinking</string>
@@ -1107,6 +1115,8 @@
   <string name="config_label_topp" translatable="false">TopP</string>
   <string name="config_label_temperature" translatable="false">Temperature</string>
   <string name="config_label_default_max_tokens">Default max tokens</string>
+  <string name="config_label_vector_size">Vector size</string>
+  <string name="config_label_default_vector_size">Default vector size</string>
   <string name="config_label_default_topk">Default TopK</string>
   <string name="config_label_default_topp">Default TopP</string>
   <string name="config_label_default_temperature">Default temperature</string>
@@ -1205,6 +1215,7 @@
   <!-- Android removes a space at the end of a text without quotes. -->
   <string name="error_autostart_boot_prefix">"Auto-start on boot failed: "</string>
   <string name="error_autostart_launch_prefix">"Auto-start on launch failed: "</string>
+  <string name="error_embedding_not_supported">This version of OlliteRT cannot run embedding models yet.</string>
   <string name="error_model_not_found">Model \'%1$s\' not found. Check that the model is still downloaded or update the default model in Settings.</string>
   <string name="error_model_file_missing">Model file not found on disk. The model may have been deleted — re-download or update the default model in Settings.</string>
   <string name="error_port_in_use">Port %1$d is already in use</string>

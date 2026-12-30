@@ -20,6 +20,8 @@ import android.content.Context
 import com.ollitert.llm.server.diagnostics.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -29,6 +31,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.isPixel10
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
@@ -43,7 +47,6 @@ import com.ollitert.llm.server.data.prefs.DEFAULT_TEMPERATURE
 import com.ollitert.llm.server.data.prefs.DEFAULT_TOPK
 import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
 import com.ollitert.llm.server.data.prefs.EditableTextConfig
-import com.ollitert.llm.server.data.prefs.LabelConfig
 import com.ollitert.llm.server.data.prefs.MAX_MAX_TOKENS
 import com.ollitert.llm.server.data.prefs.MAX_TEMPERATURE
 import com.ollitert.llm.server.data.prefs.MAX_TOPK
@@ -56,6 +59,7 @@ import com.ollitert.llm.server.data.prefs.NumberSliderConfig
 import com.ollitert.llm.server.data.prefs.SegmentedButtonConfig
 import com.ollitert.llm.server.data.prefs.ValueType
 import com.ollitert.llm.server.data.prefs.convertValueToTargetType
+import com.ollitert.llm.server.proto.LlmConfig
 import java.io.FileInputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -109,7 +113,8 @@ internal suspend fun checkLocalModelFile(open: () -> FileInputStream?): ModelFil
 
 /** The context size that is compiled into an NPU file, or null if the user can choose it. */
 internal val ModelFileTarget?.fixedContextTokens: Int?
-  get() = (this as? ModelFileTarget.NpuOnly)?.contextTokens
+  // An NPU file of an embedding model has several sizes to choose from.
+  get() = (this as? ModelFileTarget.NpuOnly)?.takeIf { it.embedding == null }?.contextTokens
 
 /** The context size that the author of a GPU / CPU file chose as its default, or null if not known. */
 internal val ModelFileTarget?.suggestedContextTokens: Int?
@@ -144,7 +149,6 @@ internal fun buildImportConfigsLlm(
 ): List<Config> =
   listOf(
     EditableTextConfig(key = ConfigKeys.NAME, suffix = fileExtension),
-    LabelConfig(key = ConfigKeys.MODEL_TYPE),
     NumberSliderConfig(
       key = ConfigKeys.DEFAULT_MAX_TOKENS,
       sliderMin = MIN_MAX_TOKENS.toFloat(),
@@ -184,13 +188,61 @@ internal fun buildImportConfigsLlm(
     ).apply { enabled = canChangeAccelerator },
   )
 
+/** The accelerators that are selected in a form. */
+internal fun acceleratorLabelsFrom(values: Map<String, Any>): List<String> =
+  safeConfigValue(values, ConfigKeys.COMPATIBLE_ACCELERATORS, ValueType.STRING, SUPPORTED_ACCELERATORS.first().label).split(",")
+
+/** The defaults of a chat model from the values of a form. */
+internal fun chatConfigFrom(values: Map<String, Any>): LlmConfig = LlmConfig.newBuilder()
+  .addAllCompatibleAccelerators(acceleratorLabelsFrom(values))
+  .setDefaultMaxTokens(safeConfigValue(values, ConfigKeys.DEFAULT_MAX_TOKENS, ValueType.INT, DEFAULT_MAX_TOKEN))
+  .setDefaultTopk(safeConfigValue(values, ConfigKeys.DEFAULT_TOPK, ValueType.INT, DEFAULT_TOPK))
+  .setDefaultTopp(safeConfigValue(values, ConfigKeys.DEFAULT_TOPP, ValueType.FLOAT, DEFAULT_TOPP))
+  .setDefaultTemperature(safeConfigValue(values, ConfigKeys.DEFAULT_TEMPERATURE, ValueType.FLOAT, DEFAULT_TEMPERATURE))
+  .setSupportImage(values[ConfigKeys.SUPPORT_IMAGE.id] == true)
+  .setSupportAudio(values[ConfigKeys.SUPPORT_AUDIO.id] == true)
+  .setSupportThinking(values[ConfigKeys.SUPPORT_THINKING.id] == true)
+  .setSupportTools(values[ConfigKeys.SUPPORT_TOOLS.id] == true)
+  .setSupportSpeculativeDecoding(values[ConfigKeys.SUPPORT_SPECULATIVE_DECODING.id] == true)
+  .build()
+
+private val capabilityRows = listOf(
+  ConfigKeys.SUPPORT_IMAGE,
+  ConfigKeys.SUPPORT_AUDIO,
+  ConfigKeys.SUPPORT_THINKING,
+  ConfigKeys.SUPPORT_TOOLS,
+  ConfigKeys.SUPPORT_SPECULATIVE_DECODING,
+).chunked(2)
+
+/** What a chat model can do, with two switches in each row. */
 @Composable
-internal fun CompactToggle(
+internal fun CapabilityToggles(values: SnapshotStateMap<String, Any>, enabled: Boolean = true) {
+  for (row in capabilityRows) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      for (key in row) {
+        CompactToggle(
+          label = stringResource(key.labelResId),
+          checked = values[key.id] == true,
+          onCheckedChange = { values[key.id] = it },
+          modifier = Modifier.weight(1f),
+          enabled = enabled,
+        )
+      }
+      if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
+    }
+  }
+}
+
+@Composable
+private fun CompactToggle(
   label: String,
   checked: Boolean,
   onCheckedChange: (Boolean) -> Unit,
-  modifier: Modifier = Modifier,
-  enabled: Boolean = true,
+  modifier: Modifier,
+  enabled: Boolean,
 ) {
   Row(
     modifier = modifier,

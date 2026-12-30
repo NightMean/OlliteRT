@@ -17,6 +17,7 @@
 
 package com.ollitert.llm.server.data.prefs
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.model.EmbeddingSizes
 import com.ollitert.llm.server.data.model.isNpuOnly
 import com.ollitert.llm.server.data.model.Model
 
@@ -39,6 +40,7 @@ data class ConfigKey(val id: String, val label: String, @param:StringRes val lab
 
 object ConfigKeys {
   val MAX_TOKENS = ConfigKey("max_tokens", "Max tokens", R.string.config_label_max_tokens)
+  val VECTOR_SIZE = ConfigKey("vector_size", "Vector size", R.string.config_label_vector_size)
   val TOPK = ConfigKey("topk", "TopK", R.string.config_label_topk)
   val TOPP = ConfigKey("topp", "TopP", R.string.config_label_topp)
   val TEMPERATURE = ConfigKey("temperature", "Temperature", R.string.config_label_temperature)
@@ -77,6 +79,9 @@ fun Map<String, Any>.maxTokensLong(): Long? = when (val value = this[ConfigKeys.
   is String -> value.toLongOrNull()
   else -> null
 }
+
+/** Read [ConfigKeys.VECTOR_SIZE] as [Int], or null if absent/non-numeric. */
+fun Map<String, Any>.vectorSizeInt(): Int? = (this[ConfigKeys.VECTOR_SIZE.id] as? Number)?.toInt()
 
 /** Read [ConfigKeys.TEMPERATURE] as [Float], or null if absent/non-numeric. */
 fun Map<String, Any>.configTemperature(): Float? =
@@ -172,6 +177,24 @@ class NumberSliderConfig(
     defaultValue = defaultValue,
     valueType = valueType,
   )
+
+/**
+ * Configuration setting for a number that can only have one of the [options]. Without options, the
+ * possible values are not known, and 0 stands for the value that the model itself uses.
+ */
+class NumberChoiceConfig(
+  override val key: ConfigKey,
+  val options: List<Int>,
+  override val defaultValue: Int,
+  override val needReinitialization: Boolean = true,
+) :
+  Config(
+    key = key,
+    defaultValue = defaultValue,
+    valueType = ValueType.INT,
+  ) {
+  fun accepts(value: Int): Boolean = value in options || options.isEmpty()
+}
 
 /** Configuration setting for a boolean switch. */
 class BooleanSwitchConfig(
@@ -311,6 +334,32 @@ fun createLlmChatConfigs(
     configs.add(BooleanSwitchConfig(key = ConfigKeys.ENABLE_SPECULATIVE_DECODING, defaultValue = false, requiresModelUpdate = true))
   }
   return configs
+}
+
+/** Creates the settings of an embedding model. It writes no text, so it has no sampling settings. */
+fun createEmbeddingConfigs(
+  sizes: EmbeddingSizes,
+  maxTokens: Int?,
+  vectorSize: Int?,
+  accelerators: List<Accelerator>,
+): List<Config> {
+  val sorted = accelerators.ifEmpty { DEFAULT_ACCELERATORS }.sortedBy(::preferredAcceleratorOrder).map { it.label }
+  fun choice(key: ConfigKey, options: List<Int>, wanted: Int?, fallback: Int?, reload: Boolean) = NumberChoiceConfig(
+    key, options,
+    defaultValue = wanted?.takeIf { it > 0 && (it in options || options.isEmpty()) } ?: fallback ?: 0,
+    needReinitialization = reload,
+  )
+  return listOf(
+    choice(ConfigKeys.MAX_TOKENS, sizes.maxTokens, maxTokens, sizes.defaultMaxTokens, reload = true),
+    // The engine always makes the full vector. Each request cuts it to this size.
+    choice(ConfigKeys.VECTOR_SIZE, sizes.vectorSizes, vectorSize, sizes.defaultVectorSize, reload = false),
+    // On the GPU, an embedding model needs so much RAM that a chat model often does not fit next to it.
+    SegmentedButtonConfig(
+      key = ConfigKeys.ACCELERATOR,
+      defaultValue = Accelerator.CPU.label.takeIf { it in sorted } ?: sorted.first(),
+      options = sorted,
+    ),
+  )
 }
 
 /** Read at request time, not during Engine init. */

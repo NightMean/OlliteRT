@@ -15,6 +15,7 @@
  */
 package com.ollitert.llm.server.data.allowlist
 
+import com.ollitert.llm.server.data.model.EmbeddingSizes
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -86,6 +87,44 @@ class ModelFileTargetTest {
     assertEquals(ModelFileTarget.UnnamedChip(4_096), readModelFileTarget(reader(file)))
   }
 
+  // The parts of a real file: a table of the words, the text encoder, and an encoder for images.
+  private val wordTable = ModelSignature(listOf("token_ids" to listOf(1, 1)), listOf("embeddings" to listOf(1, 1, 512)))
+  private val imageEncoder = ModelSignature(listOf("images" to listOf(1, 280, 768)), listOf("mask" to listOf(1, 280)))
+  private fun textEncoder(vararg sizes: Int, vector: Int = 768) = sizes.map { size ->
+    ModelSignature(listOf("input_mask" to listOf(1, size), "embeddings" to listOf(1, size, 512)), listOf("encodings" to listOf(1, vector)))
+  }
+  private fun embeddingFile(type: Byte, encoder: List<ModelSignature>, stamp: ModelFileTarget.Compiled? = null) = modelFile(
+    // Field 1 of the metadata holds an empty message whose field number is the model type.
+    ModelFileSection(16_384, 16_388, EMBEDDING_METADATA_SECTION, content = byteArrayOf(0x0a, 2, type, 0)),
+    ModelFileSection(20_000, 40_000, TFLITE_SECTION, signatures = listOf(wordTable)),
+    ModelFileSection(40_000, 60_000, TFLITE_SECTION, signatures = listOf(imageEncoder)),
+    ModelFileSection(110_000, 200_000, TFLITE_SECTION, stamp, signatures = encoder),
+  )
+
+  @Test fun readsTheSizesOfAnEmbeddingModel() {
+    val encoder = textEncoder(1_024, 128, 2_048)
+    val sizes = EmbeddingSizes(listOf(128, 1_024, 2_048), listOf(128, 256, 512, 768))
+    assertEquals(ModelFileTarget.Portable(embedding = sizes), readModelFileTarget(reader(embeddingFile(0x12, encoder))))
+    assertEquals(tensorG5.copy(embedding = sizes), readModelFileTarget(reader(embeddingFile(0x12, encoder, tensorG5))))
+    // Only EmbeddingGemma 2 is known to support smaller vectors.
+    assertEquals(
+      EmbeddingSizes(listOf(512), listOf(384)),
+      readModelFileTarget(reader(embeddingFile(0x0a, textEncoder(512, vector = 384)))).embedding,
+    )
+  }
+
+  @Test fun embeddingModelIsRecognizedWhenItsSizesCannotBeRead() {
+    assertEquals(EmbeddingSizes(), readModelFileTarget(reader(embeddingFile(0x12, emptyList()))).embedding)
+    var encoderReads = 0
+    val file = embeddingFile(0x12, textEncoder(128))
+    // The first read of the encoder decides the hardware. The connection ends after it.
+    val target = readModelFileTarget { offset, length ->
+      if (offset == 110_000L && ++encoderReads > 1) throw IOException("connection lost")
+      reader(file)(offset, length)
+    }
+    assertEquals(ModelFileTarget.Portable(embedding = EmbeddingSizes()), target)
+  }
+
   @Test fun cutOffSectionIsNotReportedAsPortable() {
     val file = modelFile(ModelFileSection(16_384, 100_000, TFLITE_SECTION), ModelFileSection(110_000, 200_000, TFLITE_SECTION)).copyOf(111_000)
     assertThrows(IOException::class.java) { readModelFileTarget(reader(file)) }
@@ -100,6 +139,24 @@ class ModelFileTargetTest {
     listOf("<html>".toByteArray(), ByteArray(64), badHeaderEnd, badOffset, stampWithoutChip, noTflite).forEach { file ->
       assertThrows(IOException::class.java) { readModelFileTarget(reader(file)) }
     }
+  }
+
+  @Test fun aHugeCountInADamagedFileDoesNotUseUpTheMemory() {
+    val signature = ModelSignature(listOf("tokens" to listOf(1, 256)), listOf("vector" to listOf(1, 768)))
+    val begin = 16_384
+    val file = modelFile(
+      ModelFileSection(begin, Int.MAX_VALUE, TFLITE_SECTION, signatures = listOf(signature)),
+      ModelFileSection(100_000, 100_010, EMBEDDING_METADATA_SECTION),
+    )
+    val bytes = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN)
+    // The field with the subgraphs, and from there the number of subgraphs.
+    val model = begin + bytes.getInt(begin)
+    val field = model + bytes.getShort(model - bytes.getInt(model) + 4 + 2 * 2)
+    val count = field + bytes.getInt(field)
+    assertEquals(1, bytes.getInt(count))
+    bytes.putInt(count, 500_000_000)
+
+    assertEquals(EmbeddingSizes(), readModelFileTarget(reader(file)).embedding)
   }
 
   @Test fun onlyMatchingChipIsSupported() {

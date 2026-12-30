@@ -83,6 +83,7 @@ Each entry in the `models` array.
 | `updatableModelFiles` | `ModelFile[]` | `null` | Previous model file versions. When the app finds a downloaded file matching one of these (by `commitHash`) but not the current `commitHash`, the model is marked as updatable |
 | `updateInfo` | `string` | `null` | Changelog text shown in the UI update dialog |
 | `parentModelName` | `string` | `null` | `name` of the entry in the same list that this one is a variant of (see [Variants](#variants)) |
+| `embedding` | `object` | `null` | Sizes of an embedding model (see [Embedding Models](#embedding-models)). A model without this field is a chat model |
 
 ### Variants
 
@@ -94,6 +95,21 @@ Use `parentModelName` to list another version of a model, such as one compiled f
 - Set `accelerators` to `npu` and list one file per chip in `socToModelFiles` for an NPU variant. The app offers the file for the device's chip. The key must be the exact chip name in lowercase, such as `sm8650`, also when the file was compiled for another chip of the same NPU generation. The other chips are listed under **Show unsupported variants**, but only when the device has more than one version to choose from.
 - Set `maxContextLength` to the context size that the NPU file was compiled for. The app shows it as set by the model, and users cannot change it. If the files for some chips have another size, set `maxContextLength` for those chips in `socToModelFiles`.
 - The app ignores a variant if another source already provides its parent. A variant whose parent is not in the list is shown as a separate model.
+
+### Embedding Models
+
+Add `embedding` to an entry whose file is an embedding model. The app then offers only these sizes in the settings of the model:
+
+```json
+"embedding": {
+  "maxTokens": [256, 512, 1024, 2048],
+  "vectorSizes": [128, 256, 512, 768]
+}
+```
+
+- `maxTokens` lists the input sizes that the file contains. No other size works.
+- `vectorSizes` lists the vector sizes that the model was trained for. The largest one is its full vector.
+- Set the defaults with `maxTokens` and `vectorSize` in `defaultConfig`. Without them, the app uses the largest input size up to 1024 tokens and the full vector.
 
 ### Badge Values
 
@@ -119,6 +135,7 @@ The `badge` field drives a data-driven chip displayed on model cards (icon + lab
 | `visionAccelerator` | `string` | `"gpu"` | Accelerator for vision encoder: `cpu`, `gpu`, `npu`, `tpu` |
 | `maxContextLength` | `int` | `null` | Maximum context window size in tokens. For an `npu` entry, the size that the file was compiled for |
 | `maxTokens` | `int` | `1024` | Default context window size in tokens (prompt and output combined) |
+| `vectorSize` | `int` | Full vector | Default vector size of an embedding model |
 
 ---
 

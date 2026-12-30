@@ -17,6 +17,8 @@
 
 package com.ollitert.llm.server.ui.modelmanager
 
+import com.ollitert.llm.server.data.allowlist.ModelDefaults
+import com.ollitert.llm.server.data.allowlist.correctedBy
 import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
@@ -74,7 +76,6 @@ import com.ollitert.llm.server.data.repository.ModelStorageRepository
 import com.ollitert.llm.server.data.repository.DefaultPreferencesRepository
 import com.ollitert.llm.server.data.repository.PreferencesRepository
 import com.ollitert.llm.server.proto.ImportedModel
-import com.ollitert.llm.server.proto.LlmConfig
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.repository.DefaultServerStateRepository
 import com.ollitert.llm.server.data.repository.ServerStateRepository
@@ -475,6 +476,9 @@ internal constructor(
   }
 
   private suspend fun publishWorkerDownloadStatus(model: Model, status: ModelDownloadStatus, generation: Long) {
+    if (status.status == ModelDownloadStatusType.SUCCEEDED && isDiscoveredSource(model.sourceRepositoryId) &&
+      correctDiscoveredModel(model)
+    ) startModelAllowlistLoad(isManualRetry = false)
     val catalogModel = uiState.value.models.firstOrNull { it.name == model.name } ?: model
     val latest = catalogModel.latestModelFile
     if ((!model.updatable && !catalogModel.updatable) || latest == null ||
@@ -1055,6 +1059,27 @@ internal constructor(
 
   }
 
+  /** The file cannot always be checked before its download. Returns true if its settings were wrong. */
+  private suspend fun correctDiscoveredModel(model: Model): Boolean = try {
+    withContext(ioDispatcher) {
+      val target = checkLocalModelFile { File(model.getPath(context)).inputStream() }
+      val provider = DiscoveredProvider.entries.first { it.sourceId == model.sourceRepositoryId }
+      val entry = discoveredModelsRepository.read(provider).first { it.allowed.name == model.name }
+      val saved = entry.record.toDefaults()
+      val corrected = saved.correctedBy(target)
+      if (corrected == saved) return@withContext false
+      discoveredModelsRepository.updateDefaults(entry, entry.record.displayName ?: entry.allowed.name, corrected) {
+        preferencesRepository.clearInferenceConfig(entry.allowed.modelFile)
+      }
+      true
+    }
+  } catch (e: CancellationException) {
+    throw e
+  } catch (e: Exception) {
+    Log.w(TAG, "Could not correct the settings of a downloaded model", e)
+    false
+  }
+
   internal suspend fun readDiscoveredModelDefaults(model: Model): DiscoveredModelEntry? {
     return try {
       val provider = DiscoveredProvider.entries.first { it.sourceId == model.sourceRepositoryId }
@@ -1071,13 +1096,13 @@ internal constructor(
   internal fun updateDiscoveredModelDefaults(
     expected: DiscoveredModelEntry,
     name: String,
-    config: LlmConfig,
+    defaults: ModelDefaults,
     onResult: (Boolean) -> Unit,
   ) {
     viewModelScope.launch(mainDispatcher) {
       try {
         withContext(ioDispatcher) {
-          discoveredModelsRepository.updateDefaults(expected, name, config) {
+          discoveredModelsRepository.updateDefaults(expected, name, defaults) {
             preferencesRepository.clearInferenceConfig(expected.allowed.modelFile)
           }
         }

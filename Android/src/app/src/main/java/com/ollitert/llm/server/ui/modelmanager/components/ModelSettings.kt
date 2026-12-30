@@ -45,6 +45,9 @@ import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.modelmanager.InferenceSettingsSheet
 import com.ollitert.llm.server.ui.modelmanager.checkLocalModelFile
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
+import com.ollitert.llm.server.data.allowlist.correctedBy
+import com.ollitert.llm.server.data.allowlist.defaults
+import com.ollitert.llm.server.data.allowlist.withDefaults
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import java.io.File
@@ -85,7 +88,7 @@ internal fun ModelSettings(
       EditModelDefaultsDialog(
         initialName = initialName,
         fileExtension = extension,
-        initialConfig = loadedInfo.llmConfig,
+        initialDefaults = loadedInfo.defaults.correctedBy(target),
         target = target,
         isCurrentlyActive = activeModelName == model.name && serverStatus != ServerStatus.STOPPED,
         onDismiss = { showEditDefaults = false },
@@ -100,13 +103,13 @@ internal fun ModelSettings(
             else -> null
           }
         },
-        onSave = { name, config, onResult ->
+        onSave = { name, defaults, onResult ->
           val newFileName = name + extension
           modelManagerViewModel.renameImportedModel(fileName, newFileName, name) { renamed ->
             onResult(if (renamed) null else R.string.error_model_rename_failed)
             if (renamed) {
               val expected = loadedInfo.toBuilder().setFileName(newFileName).setDisplayName(name).build()
-              modelManagerViewModel.updateImportedModelDefaults(expected, expected.toBuilder().setLlmConfig(config).build())
+              modelManagerViewModel.updateImportedModelDefaults(expected, expected.withDefaults(defaults))
               showEditDefaults = false
               onDismiss()
             }
@@ -128,12 +131,12 @@ internal fun ModelSettings(
       EditModelDefaultsDialog(
         initialName = loadedEntry.allowed.displayName.orEmpty().ifEmpty { loadedEntry.allowed.name },
         fileExtension = "." + loadedEntry.allowed.modelFile.substringAfterLast('.'),
-        initialConfig = loadedEntry.record.toLlmConfig(),
+        initialDefaults = loadedEntry.record.toDefaults().correctedBy(target),
         target = target,
         isCurrentlyActive = activeModelName == model.name && serverStatus != ServerStatus.STOPPED,
         onDismiss = { showEditDefaults = false },
-        onSave = { name, config, onResult ->
-          modelManagerViewModel.updateDiscoveredModelDefaults(loadedEntry, name, config) { saved ->
+        onSave = { name, defaults, onResult ->
+          modelManagerViewModel.updateDiscoveredModelDefaults(loadedEntry, name, defaults) { saved ->
             onResult(if (saved) null else R.string.error_model_settings_update_failed)
             if (saved) {
               showEditDefaults = false

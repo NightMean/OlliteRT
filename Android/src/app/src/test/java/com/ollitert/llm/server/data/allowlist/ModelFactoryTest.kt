@@ -16,12 +16,14 @@
 
 package com.ollitert.llm.server.data.allowlist
 
+import com.ollitert.llm.server.data.model.EmbeddingSizes
 import com.ollitert.llm.server.data.model.isThinkingEnabled
 import com.ollitert.llm.server.data.model.maxContextTokens
 import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -106,6 +108,46 @@ class ModelFactoryTest {
 
     ModelFactory.applyInferenceConfig(model, mapOf("max_tokens" to 2_048))
     assertEquals(2_048, model.maxContextTokens)
+  }
+
+  @Test
+  fun embeddingModelIgnoresASavedSizeThatItDoesNotHave() {
+    fun modelWith(sizes: EmbeddingSizes) = ModelFactory.buildImportedModel(
+      ImportedModel.newBuilder().setFileName("Embedder.litertlm")
+        .setEmbeddingConfig(embeddingConfigOf(sizes, listOf("CPU"))).build(),
+    ).also { ModelFactory.applyInferenceConfig(it, mapOf("max_tokens" to 767, "vector_size" to 256.0)) }
+
+    val model = modelWith(EmbeddingSizes(maxTokens = listOf(512, 1024, 2048, 8192), vectorSizes = listOf(256, 768)))
+    assertEquals(1024, model.configValues["max_tokens"])
+    assertEquals(256, model.configValues["vector_size"])
+    // Without known sizes, nothing proves that the saved value is wrong.
+    assertEquals(767, modelWith(EmbeddingSizes()).configValues["max_tokens"])
+  }
+
+  @Test
+  fun theFileDecidesTheModelTypeOfAnImport() {
+    val sizes = EmbeddingSizes(maxTokens = listOf(256), vectorSizes = listOf(768))
+    val chat = ModelDefaults.Chat(importedLlmConfig())
+    val embedding = ModelDefaults.Embedding(embeddingConfigOf(EmbeddingSizes(), listOf("CPU")))
+    val chatFile = ModelFileTarget.Portable()
+    val embeddingFile = ModelFileTarget.Portable(embedding = sizes)
+
+    assertEquals(chat, chat.correctedBy(chatFile))
+    for (chosen in listOf(chat, embedding)) {
+      assertEquals(sizes, (chosen.correctedBy(embeddingFile) as ModelDefaults.Embedding).config.sizes)
+      for (unchecked in listOf(null, ModelFileTarget.Unknown)) assertEquals(chosen, chosen.correctedBy(unchecked))
+    }
+    assertTrue(embedding.correctedBy(chatFile) is ModelDefaults.Chat)
+    // NPU code runs nowhere else, and its context size is fixed.
+    for (chosen in listOf(chat, embedding)) {
+      val npuChat = (chosen.correctedBy(ModelFileTarget.UnnamedChip(contextTokens = 1280)) as ModelDefaults.Chat).config
+      assertEquals(listOf("NPU") to 1280, npuChat.compatibleAcceleratorsList.toList() to npuChat.defaultMaxTokens)
+      val npuEmbedding = chosen.correctedBy(ModelFileTarget.UnnamedChip(embedding = sizes)) as ModelDefaults.Embedding
+      assertEquals(listOf("NPU"), npuEmbedding.config.compatibleAcceleratorsList.toList())
+    }
+    // Sizes that the user added from the page of the model are not in the file.
+    val custom = ModelDefaults.Embedding(embeddingConfigOf(sizes.copy(vectorSizes = listOf(256, 768)), listOf("CPU")))
+    assertEquals(custom, custom.correctedBy(embeddingFile))
   }
 
   @Test

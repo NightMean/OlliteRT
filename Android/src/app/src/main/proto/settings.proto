@@ -27,6 +27,7 @@ message ImportedModel {
 
   oneof config {
     LlmConfig llm_config = 3;
+    EmbeddingConfig embedding_config = 5;
   }
 
   // User-chosen display name. If empty, falls back to file_name stem.
@@ -45,6 +46,16 @@ message LlmConfig {
   bool support_thinking = 10;
   bool support_tools = 11;
   bool support_speculative_decoding = 12;
+}
+
+// Zero and an empty list mean that the file did not show the value.
+message EmbeddingConfig {
+  repeated string compatible_accelerators = 1;
+  int32 default_max_tokens = 2;
+  int32 default_vector_size = 3;
+  // The sizes that the user can choose from.
+  repeated int32 max_token_sizes = 4;
+  repeated int32 vector_sizes = 5;
 }
 
 message RepositoryEntry {

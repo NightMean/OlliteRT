@@ -21,18 +21,26 @@ import java.nio.ByteOrder
 
 internal const val TFLITE_SECTION = 3
 internal const val METADATA_SECTION = 5
+internal const val EMBEDDING_METADATA_SECTION = 8
+
+/** One entry point of a TFLite model, with the name and the shape of each input and output. */
+internal class ModelSignature(val inputs: List<Pair<String, List<Int>>>, val outputs: List<Pair<String, List<Int>>> = emptyList())
+
+private fun cacheSignature(size: Int) =
+  ModelSignature(listOf("embeddings" to listOf(1, 999_999), "kv_cache_k_0" to listOf(1, 1, size, 256)))
 
 internal class ModelFileSection(
   val begin: Int,
   val end: Int,
   val type: Int,
   val stamp: ModelFileTarget.Compiled? = null,
-  val cacheSizes: List<Int> = emptyList(),
+  cacheSizes: List<Int> = emptyList(),
+  val signatures: List<ModelSignature> = cacheSizes.map(::cacheSignature),
   val content: ByteArray = ByteArray(0),
 )
 
-/** Writes a TFLite model with one KV cache signature per size, each with a subgraph of its own. */
-private fun writeCacheSignatures(file: ByteBuffer, start: Int, sizes: List<Int>) {
+/** Writes a TFLite model in which each signature has a subgraph of its own. */
+private fun writeSignatures(file: ByteBuffer, start: Int, content: List<ModelSignature>) {
   var end = start + 4
   // A table with all fields as 4-byte values, so that field i is at offset 4 + 4 * i.
   fun table(fields: Int): Int {
@@ -63,21 +71,24 @@ private fun writeCacheSignatures(file: ByteBuffer, start: Int, sizes: List<Int>)
   }
   val model = table(8)
   file.putInt(start, model - start)
-  val subgraphs = tables(model, 2, sizes.size, 1)
-  val signatures = tables(model, 7, sizes.size, 5)
-  sizes.forEachIndexed { i, size ->
-    val tensors = tables(subgraphs[i], 0, 2, 1)
-    vector(tensors[0], 0, listOf(1, 999_999))
-    vector(tensors[1], 0, listOf(1, 1, size, 256))
+  val subgraphs = tables(model, 2, content.size, 1)
+  val signatures = tables(model, 7, content.size, 5)
+  content.forEachIndexed { i, signature ->
+    val all = signature.inputs + signature.outputs
+    tables(subgraphs[i], 0, all.size, 1).forEachIndexed { tensor, table -> vector(table, 0, all[tensor].second) }
     file.putInt(signatures[i] + 4 + 4 * 4, i)
-    tables(signatures[i], 0, 2, 2).forEachIndexed { tensor, input ->
-      val name = if (tensor == 0) "embeddings" else "kv_cache_k_0"
-      file.putInt(input + 4, end - (input + 4))
-      file.putInt(end, name.length)
-      name.toByteArray().copyInto(file.array(), end + 4)
-      end = (end + 4 + name.length + 4) / 4 * 4
-      file.putInt(input + 8, tensor)
+    fun entries(field: Int, names: List<String>, firstTensor: Int) {
+      tables(signatures[i], field, names.size, 2).forEachIndexed { index, entry ->
+        val name = names[index]
+        file.putInt(entry + 4, end - (entry + 4))
+        file.putInt(end, name.length)
+        name.toByteArray().copyInto(file.array(), end + 4)
+        end = (end + 4 + name.length + 4) / 4 * 4
+        file.putInt(entry + 8, firstTensor + index)
+      }
     }
+    entries(0, signature.inputs.map { it.first }, 0)
+    entries(1, signature.outputs.map { it.first }, signature.inputs.size)
   }
 }
 
@@ -106,7 +117,7 @@ internal fun modelFile(vararg sections: ModelFileSection): ByteArray {
     file.putLong(header + table + 4, section.begin.toLong())
     file.putLong(header + table + 12, section.end.toLong())
     file.put(header + table + 20, section.type.toByte())
-    if (section.cacheSizes.isNotEmpty()) writeCacheSignatures(file, section.begin, section.cacheSizes)
+    if (section.signatures.isNotEmpty()) writeSignatures(file, section.begin, section.signatures)
     section.content.copyInto(file.array(), section.begin)
     section.stamp?.let { stamp ->
       val start = section.begin + 10_000

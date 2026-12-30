@@ -665,6 +665,8 @@ class ModelLifecycle(
     // Same precedence as pickModelByName: allowlist entries first, then imported models.
     for (entry in modelCatalogMerger.load()) {
       if (entry.name.equals(excludeName, ignoreCase = true)) continue
+      // An embedding model cannot replace a missing chat model.
+      if (entry.embedding != null) continue
       val candidate = try {
         ModelFactory.buildAllowedModel(entry, importsDir).also { it.preProcess() }
       } catch (e: Exception) {
@@ -683,6 +685,7 @@ class ModelLifecycle(
         info.fileName.equals(excludeName, ignoreCase = true) ||
         ModelFactory.importedModelId(info.fileName).equals(excludeName, ignoreCase = true)
       ) continue
+      if (info.hasEmbeddingConfig()) continue
       val candidate = try {
         ModelFactory.buildImportedModel(info)
       } catch (e: Exception) {

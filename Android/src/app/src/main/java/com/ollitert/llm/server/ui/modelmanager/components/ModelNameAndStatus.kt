@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
@@ -100,7 +101,7 @@ fun ModelNameAndStatus(
     if (showStatus) ModelUpdateLabel(model)
 
     // Capability chips (Text, Vision, Audio, Thinking)
-    if (model.isLlm) {
+    if (model.isLlm || model.isEmbedding) {
       CapabilityChips(
         capabilities = capabilities,
         modifier = Modifier.padding(top = 2.dp),

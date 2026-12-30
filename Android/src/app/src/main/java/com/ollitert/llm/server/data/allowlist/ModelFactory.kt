@@ -22,14 +22,17 @@ import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.model.RuntimeType
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
+import com.ollitert.llm.server.data.prefs.NumberChoiceConfig
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.convertValueToTargetType
+import com.ollitert.llm.server.data.prefs.createEmbeddingConfigs
 import com.ollitert.llm.server.data.prefs.createLlmChatConfigs
 
 import android.content.Context
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.common.SemVer
 import com.ollitert.llm.server.data.repository.PreferencesRepository
+import com.ollitert.llm.server.proto.EmbeddingConfig
 import com.ollitert.llm.server.proto.ImportedModel
 import java.io.File
 
@@ -59,10 +62,41 @@ object ModelFactory {
    * Called by both the service (pickModelByName) and the UI (ModelManagerViewModel)
    * so that imported models are constructed identically in both layers.
    */
-  fun buildImportedModel(info: ImportedModel): Model {
-    val accelerators = info.llmConfig.compatibleAcceleratorsList.mapNotNull { label ->
-      Accelerator.entries.firstOrNull { it.label == label.trim() }
-    }.toMutableList()
+  fun buildImportedModel(info: ImportedModel): Model = when (val defaults = info.defaults) {
+    is ModelDefaults.Chat -> buildImportedChatModel(info)
+    is ModelDefaults.Embedding -> buildImportedEmbeddingModel(info, defaults.config)
+  }
+
+  private fun acceleratorsOf(labels: List<String>): List<Accelerator> = labels.mapNotNull { label ->
+    Accelerator.entries.firstOrNull { it.label == label.trim() }
+  }
+
+  private fun buildImportedEmbeddingModel(info: ImportedModel, config: EmbeddingConfig): Model {
+    val accelerators = acceleratorsOf(config.compatibleAcceleratorsList)
+    val sizes = config.sizes
+    val logicalId = importedModelId(info.fileName)
+    return Model(
+      name = logicalId,
+      displayName = info.displayName.ifEmpty { logicalId },
+      configs = createEmbeddingConfigs(sizes, config.defaultMaxTokens, config.defaultVectorSize, accelerators),
+      sizeInBytes = info.fileSize,
+      downloadFileName = "$IMPORTS_DIR/${info.fileName}",
+      imported = true,
+      capabilities = embeddingCapabilities(accelerators),
+      embeddingSizes = sizes,
+      llmMaxToken = config.defaultMaxTokens,
+      accelerators = accelerators,
+      runtimeType = RuntimeType.LITERT_LM,
+    ).also { it.preProcess() }
+  }
+
+  internal fun embeddingCapabilities(accelerators: List<Accelerator>): Set<ModelCapability> = buildSet {
+    add(ModelCapability.EMBEDDING)
+    if (accelerators.any { it == Accelerator.NPU || it == Accelerator.TPU }) add(ModelCapability.NPU)
+  }
+
+  private fun buildImportedChatModel(info: ImportedModel): Model {
+    val accelerators = acceleratorsOf(info.llmConfig.compatibleAcceleratorsList)
 
     // Use the user-configured max tokens as both the default and the context window upper bound,
     // so the inference settings sheet shows a slider the user can adjust up to their chosen limit.
@@ -104,7 +138,6 @@ object ModelFactory {
       },
       llmMaxToken = info.llmConfig.defaultMaxTokens,
       accelerators = accelerators,
-      // All imported models are assumed to be LLM for now.
       isLlm = true,
       runtimeType = RuntimeType.LITERT_LM,
       // Estimate minimum device RAM from file size since imported models have no allowlist
@@ -132,7 +165,11 @@ object ModelFactory {
       if (key == ConfigKeys.MAX_TOKENS.id && model.fixedContextTokens != null) continue
       if (key in restored || key == ConfigKeys.THINKING_BUDGET.id) {
         val config = model.configs.find { it.key.id == key }
-        if (config != null) {
+        if (config is NumberChoiceConfig) {
+          // The sizes of the model can change, for example with an update of the file.
+          val value = convertValueToTargetType(savedValue, config.valueType) as Int
+          if (config.accepts(value)) restored[key] = value
+        } else if (config != null) {
           restored[key] = convertValueToTargetType(savedValue, config.valueType)
         } else {
           restored[key] = savedValue

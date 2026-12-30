@@ -17,23 +17,17 @@
 package com.ollitert.llm.server.ui.settings
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,18 +35,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.ui.common.MenuOption
+import com.ollitert.llm.server.ui.common.OptionsMenu
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
-internal data class SettingsDropdownOption<T>(
-  val value: T,
-  val label: String,
-  val dividerAfter: Boolean = false,
-)
+internal typealias SettingsDropdownOption<T> = MenuOption<T>
 
 /** Shared boxed selector used throughout Settings. */
 @Composable
@@ -105,44 +95,13 @@ internal fun <T> SettingsDropdown(
           expanded = willExpand
         },
     )
-    DropdownMenu(
+    OptionsMenu(
       expanded = expanded,
-      onDismissRequest = { expanded = false },
+      options = options,
+      selectedValue = selectedValue,
+      onSelected = onSelected,
+      onDismiss = { expanded = false },
       modifier = Modifier.width(maxWidth),
-    ) {
-      options.forEachIndexed { index, option ->
-        val selected = option.value == selectedValue
-        DropdownMenuItem(
-          text = {
-            Text(
-              text = option.label,
-              color = if (selected) OlliteRTPrimary else MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          },
-          trailingIcon = if (selected) {
-            {
-              Icon(
-                imageVector = Icons.Outlined.Check,
-                contentDescription = null,
-                tint = OlliteRTPrimary,
-                modifier = Modifier.size(20.dp),
-              )
-            }
-          } else {
-            null
-          },
-          onClick = {
-            onSelected(option.value)
-            expanded = false
-          },
-          modifier = Modifier.background(
-            if (selected) OlliteRTPrimary.copy(alpha = 0.12f) else Color.Transparent,
-          ),
-        )
-        if (option.dividerAfter && index < options.lastIndex) HorizontalDivider()
-      }
-    }
+    )
   }
 }

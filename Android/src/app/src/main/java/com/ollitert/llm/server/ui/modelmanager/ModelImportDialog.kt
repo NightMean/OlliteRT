@@ -27,7 +27,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +42,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,24 +69,21 @@ import com.ollitert.llm.server.common.SOC
 import com.ollitert.llm.server.common.repositoryDeviceHint
 import com.ollitert.llm.server.data.prefs.ConfigKey
 import com.ollitert.llm.server.data.prefs.ConfigKeys
-import com.ollitert.llm.server.data.prefs.DEFAULT_MAX_TOKEN
-import com.ollitert.llm.server.data.prefs.DEFAULT_TEMPERATURE
-import com.ollitert.llm.server.data.prefs.DEFAULT_TOPK
-import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
-import com.ollitert.llm.server.data.prefs.ValueType
 import com.ollitert.llm.server.data.prefs.bytesToGb
 import com.ollitert.llm.server.data.storage.ensureValidFileName
 import com.ollitert.llm.server.proto.ImportedModel
-import com.ollitert.llm.server.proto.LlmConfig
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
 import com.ollitert.llm.server.ui.common.NumberInputState
 import com.ollitert.llm.server.ui.common.WarningBanner
 import com.ollitert.llm.server.ui.common.npuLabelResId
 import com.ollitert.llm.server.ui.common.npuNameResId
+import com.ollitert.llm.server.data.allowlist.ModelDefaults
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
+import com.ollitert.llm.server.data.allowlist.withDefaults
 import com.ollitert.llm.server.data.allowlist.displayName
 import com.ollitert.llm.server.data.allowlist.runsOn
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.model.EmbeddingSizes
 import com.ollitert.llm.server.ui.modelmanager.components.SYSTEM_RESERVED_STORAGE_IN_BYTES
 import com.ollitert.llm.server.ui.modelmanager.components.isStorageLow
 import com.ollitert.llm.server.ui.theme.OlliteRTOnPrimary
@@ -180,8 +179,6 @@ internal fun ModelImportSettingsDialog(
       }
       // Only the stem is editable; the extension is appended on import.
       put(ConfigKeys.NAME.id, fileStem)
-      // Hardcoded to LLM -- when non-LLM model types are supported, make this selectable
-      put(ConfigKeys.MODEL_TYPE.id, "LLM")
       // Capability toggles rendered inline as rows, not via ConfigEditorsPanel
       put(ConfigKeys.SUPPORT_IMAGE.id, false)
       put(ConfigKeys.SUPPORT_AUDIO.id, false)
@@ -225,6 +222,12 @@ internal fun ModelImportSettingsDialog(
     if (target is ModelFileTarget.NpuOnly) values[ConfigKeys.COMPATIBLE_ACCELERATORS.id] = Accelerator.NPU.label
     if (fixedContextTokens != null) values[ConfigKeys.DEFAULT_MAX_TOKENS.id] = fixedContextTokens.toFloat()
   }
+  // Without a check of the file, only the user can say what kind of model it is.
+  val typeKnown = checking || (target != null && target != ModelFileTarget.Unknown)
+  var selectedEmbedding by rememberSaveable { mutableStateOf(false) }
+  val isEmbedding = if (typeKnown) target?.embedding != null else selectedEmbedding
+  val embeddingSizes = target?.embedding ?: EmbeddingSizes()
+  var embeddingForm by rememberSaveable(stateSaver = EmbeddingForm.Saver) { mutableStateOf(EmbeddingForm()) }
   val interactionSource = remember { MutableInteractionSource() }
   val numberInput = remember { NumberInputState() }
   val nameError = modelNameError(values[ConfigKeys.NAME.id] as? String ?: "")
@@ -285,7 +288,9 @@ internal fun ModelImportSettingsDialog(
             )
             Text(
               text = stringResource(
-                if (suggestedContextTokens == null || startsBelowSuggestion) R.string.import_defaults_disclaimer
+                if (isEmbedding && embeddingSizes == EmbeddingSizes()) R.string.import_embedding_sizes_later
+                else if (isEmbedding) R.string.import_embedding_note
+                else if (suggestedContextTokens == null || startsBelowSuggestion) R.string.import_defaults_disclaimer
                 else R.string.import_defaults_context_from_file,
               ),
               style = MaterialTheme.typography.bodySmall,
@@ -293,66 +298,26 @@ internal fun ModelImportSettingsDialog(
             )
           }
 
-          // The notes are about the number fields, so they go directly above the first one.
-          val firstNumber = formConfigs.indexOfFirst { it.key == ConfigKeys.DEFAULT_MAX_TOKENS }
           ConfigEditorsPanel(
-            configs = formConfigs.take(firstNumber),
+            configs = formConfigs.filter { it.key == ConfigKeys.NAME },
             values = values,
             numberInput = numberInput,
             textErrors = nameError?.let { mapOf(ConfigKeys.NAME to stringResource(it)) }.orEmpty(),
           )
-          if (suggestedContextTokens != null && startsBelowSuggestion) {
-            WarningBanner(stringResource(R.string.import_context_below_suggestion, suggestedContextTokens, MAX_INITIAL_CONTEXT_TOKENS))
-          }
-          NpuSettingsNote(fixedContextTokens, usesSampling = !npuOnly)
-          ConfigEditorsPanel(configs = formConfigs.drop(firstNumber), values = values, numberInput = numberInput)
-
-          // Capability toggles — compact two-per-row layout
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-          ) {
-            CompactToggle(
-              label = stringResource(ConfigKeys.SUPPORT_IMAGE.labelResId),
-              checked = values[ConfigKeys.SUPPORT_IMAGE.id] as? Boolean ?: false,
-              onCheckedChange = { values[ConfigKeys.SUPPORT_IMAGE.id] = it },
-              modifier = Modifier.weight(1f),
+          if (!checking) ModelTypeRow(isEmbedding, onSelect = if (typeKnown) null else { embedding -> selectedEmbedding = embedding })
+          if (isEmbedding) {
+            EmbeddingDefaultsFields(embeddingForm, embeddingSizes, onChange = { embeddingForm = it })
+            ConfigEditorsPanel(
+              configs = formConfigs.filter { it.key == ConfigKeys.COMPATIBLE_ACCELERATORS }, values = values, numberInput = numberInput,
             )
-            CompactToggle(
-              label = stringResource(ConfigKeys.SUPPORT_AUDIO.labelResId),
-              checked = values[ConfigKeys.SUPPORT_AUDIO.id] as? Boolean ?: false,
-              onCheckedChange = { values[ConfigKeys.SUPPORT_AUDIO.id] = it },
-              modifier = Modifier.weight(1f),
-            )
-          }
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-          ) {
-            CompactToggle(
-              label = stringResource(ConfigKeys.SUPPORT_THINKING.labelResId),
-              checked = values[ConfigKeys.SUPPORT_THINKING.id] as? Boolean ?: false,
-              onCheckedChange = { values[ConfigKeys.SUPPORT_THINKING.id] = it },
-              modifier = Modifier.weight(1f),
-            )
-            CompactToggle(
-              label = stringResource(ConfigKeys.SUPPORT_TOOLS.labelResId),
-              checked = values[ConfigKeys.SUPPORT_TOOLS.id] as? Boolean ?: false,
-              onCheckedChange = { values[ConfigKeys.SUPPORT_TOOLS.id] = it },
-              modifier = Modifier.weight(1f),
-            )
-          }
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-          ) {
-            CompactToggle(
-              label = stringResource(ConfigKeys.SUPPORT_SPECULATIVE_DECODING.labelResId),
-              checked = values[ConfigKeys.SUPPORT_SPECULATIVE_DECODING.id] as? Boolean ?: false,
-              onCheckedChange = { values[ConfigKeys.SUPPORT_SPECULATIVE_DECODING.id] = it },
-              modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.weight(1f))
+          } else {
+            // The notes are about the number fields, so they go directly above the first one.
+            if (suggestedContextTokens != null && startsBelowSuggestion) {
+              WarningBanner(stringResource(R.string.import_context_below_suggestion, suggestedContextTokens, MAX_INITIAL_CONTEXT_TOKENS))
+            }
+            NpuSettingsNote(fixedContextTokens, usesSampling = !npuOnly)
+            ConfigEditorsPanel(configs = formConfigs.filter { it.key != ConfigKeys.NAME }, values = values, numberInput = numberInput)
+            CapabilityToggles(values)
           }
         }
 
@@ -369,18 +334,8 @@ internal fun ModelImportSettingsDialog(
             enabled = nameError == null && modelNamesKnown && !checking,
             onClick = {
               if (!numberInput.checkRange(context)) return@Button
-              val supportedAccelerators = safeConfigValue(
-                values, ConfigKeys.COMPATIBLE_ACCELERATORS, ValueType.STRING, SUPPORTED_ACCELERATORS[0].label
-              ).split(",")
-              val defaultMaxTokens = safeConfigValue(values, ConfigKeys.DEFAULT_MAX_TOKENS, ValueType.INT, DEFAULT_MAX_TOKEN)
-              val defaultTopk = safeConfigValue(values, ConfigKeys.DEFAULT_TOPK, ValueType.INT, DEFAULT_TOPK)
-              val defaultTopp = safeConfigValue(values, ConfigKeys.DEFAULT_TOPP, ValueType.FLOAT, DEFAULT_TOPP)
-              val defaultTemperature = safeConfigValue(values, ConfigKeys.DEFAULT_TEMPERATURE, ValueType.FLOAT, DEFAULT_TEMPERATURE)
-              val supportImage = safeConfigValue(values, ConfigKeys.SUPPORT_IMAGE, ValueType.BOOLEAN, false)
-              val supportAudio = safeConfigValue(values, ConfigKeys.SUPPORT_AUDIO, ValueType.BOOLEAN, false)
-              val supportThinking = safeConfigValue(values, ConfigKeys.SUPPORT_THINKING, ValueType.BOOLEAN, false)
-              val supportTools = safeConfigValue(values, ConfigKeys.SUPPORT_TOOLS, ValueType.BOOLEAN, false)
-              val supportSpeculativeDecoding = safeConfigValue(values, ConfigKeys.SUPPORT_SPECULATIVE_DECODING, ValueType.BOOLEAN, false)
+              val defaults = if (!isEmbedding) ModelDefaults.Chat(chatConfigFrom(values))
+                else ModelDefaults.Embedding(embeddingForm.toConfig(embeddingSizes, acceleratorLabelsFrom(values)) ?: return@Button)
               // Rejoin the user-edited stem with the original extension and sanitize.
               val editedStem = ensureValidFileName(
                 (values[ConfigKeys.NAME.id] as? String) ?: fileStem
@@ -391,21 +346,8 @@ internal fun ModelImportSettingsDialog(
                   .setFileName(editedName)
                   .setFileSize(fileSize)
                   .setDisplayName(editedStem)
-                  .setLlmConfig(
-                    LlmConfig.newBuilder()
-                      .addAllCompatibleAccelerators(supportedAccelerators)
-                      .setDefaultMaxTokens(defaultMaxTokens)
-                      .setDefaultTopk(defaultTopk)
-                      .setDefaultTopp(defaultTopp)
-                      .setDefaultTemperature(defaultTemperature)
-                      .setSupportImage(supportImage)
-                      .setSupportAudio(supportAudio)
-                      .setSupportThinking(supportThinking)
-                      .setSupportTools(supportTools)
-                      .setSupportSpeculativeDecoding(supportSpeculativeDecoding)
-                      .build()
-                  )
                   .build()
+                  .withDefaults(defaults)
               // Check available storage before proceeding.
               if (!remote && isStorageLow(fileSize)) {
                 pendingStorageModel = importedModel
@@ -519,5 +461,31 @@ internal fun ModelImportSettingsDialog(
         }
       },
     )
+  }
+}
+
+/** Shows the kind of the model, or lets the user choose it with [onSelect]. */
+@Composable
+private fun ModelTypeRow(isEmbedding: Boolean, onSelect: ((Boolean) -> Unit)?) {
+  Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (onSelect != null) WarningBanner(stringResource(R.string.import_model_type_unknown))
+    Text(stringResource(ConfigKeys.MODEL_TYPE.labelResId), style = MaterialTheme.typography.titleSmall)
+    if (onSelect == null) {
+      Text(
+        stringResource(if (isEmbedding) R.string.capability_embedding else R.string.model_type_chat),
+        style = MaterialTheme.typography.bodyMedium,
+      )
+      return
+    }
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+      listOf(false, true).forEachIndexed { index, embedding ->
+        SegmentedButton(
+          selected = isEmbedding == embedding,
+          onClick = { onSelect(embedding) },
+          shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
+          label = { Text(stringResource(if (embedding) R.string.capability_embedding else R.string.model_type_chat)) },
+        )
+      }
+    }
   }
 }

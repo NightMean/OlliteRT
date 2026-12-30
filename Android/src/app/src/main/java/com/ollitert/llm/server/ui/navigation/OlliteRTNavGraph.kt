@@ -123,7 +123,7 @@ private fun downloadedModelsByRepoId(
   models: List<Model>,
   statuses: Map<String, ModelDownloadStatus>,
 ): Map<String, String> = models
-  .filter { it.isLlm && statuses[it.name]?.status == ModelDownloadStatusType.SUCCEEDED }
+  .filter { statuses[it.name]?.status == ModelDownloadStatusType.SUCCEEDED }
   .associate { it.name to it.sourceRepositoryId }
 
 @Composable

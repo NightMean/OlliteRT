@@ -48,6 +48,8 @@ import com.ollitert.llm.server.data.prefs.DATASTORE_READ_TIMEOUT_MS
 import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
+import com.ollitert.llm.server.data.allowlist.isEmbeddingFile
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.allowlist.MODEL_ALLOWLIST_FILENAME
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.allowlist.ModelCatalogMerger
@@ -398,6 +400,16 @@ class ServerService : Service() {
           ServerMetrics.onServerError(msg)
           ServerMetrics.incrementErrorCount(ErrorCategory.MODEL_LOAD)
           RequestLogStore.addEvent(msg, level = LogLevel.ERROR, modelName = resolvedModelName, category = EventCategory.MODEL)
+          stopAfterFailure()
+          return@launch
+        }
+        // An import from an older app version can be an embedding model that is saved as a chat model.
+        if (model.isEmbedding || isEmbeddingFile(File(model.getPath(this@ServerService)))) {
+          val msg = getString(R.string.error_embedding_not_supported)
+          Log.e(TAG, "$msg (source=$startSource)")
+          ServerMetrics.onServerError(msg)
+          ServerMetrics.incrementErrorCount(ErrorCategory.MODEL_LOAD)
+          RequestLogStore.addEvent(msg, level = LogLevel.ERROR, modelName = model.name, category = EventCategory.MODEL)
           stopAfterFailure()
           return@launch
         }

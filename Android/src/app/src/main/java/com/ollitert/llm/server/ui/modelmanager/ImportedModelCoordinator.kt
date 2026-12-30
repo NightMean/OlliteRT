@@ -30,6 +30,9 @@ import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.allowlist.ModelFactory
+import com.ollitert.llm.server.data.allowlist.correctedBy
+import com.ollitert.llm.server.data.allowlist.defaults
+import com.ollitert.llm.server.data.allowlist.withDefaults
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.proto.ImportedModel
 import java.io.File
@@ -71,7 +74,8 @@ class ImportedModelCoordinator(
       var handedToRepository = false
       try {
         val copied = copyToStage(uri, stagedFile, info.fileSize, onProgress)
-        val saved = info.toBuilder().setFileSize(copied).build()
+        val target = checkLocalModelFile { stagedFile.inputStream() }
+        val saved = info.toBuilder().setFileSize(copied).build().withDefaults(info.defaults.correctedBy(target))
         currentCoroutineContext().ensureActive()
         // Complete the handoff even if the screen closes. The repository owns cleanup from here.
         withContext(NonCancellable) {

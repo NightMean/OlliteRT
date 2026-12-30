@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.repository
 
+import com.ollitert.llm.server.data.allowlist.ModelDefaults
 import com.ollitert.llm.server.data.allowlist.DiscoveredModelEntry
 import com.ollitert.llm.server.data.allowlist.DiscoveredModels
 import com.ollitert.llm.server.data.allowlist.DiscoveredProvider
@@ -23,7 +24,6 @@ import com.ollitert.llm.server.data.allowlist.ModelScopeSite
 import com.ollitert.llm.server.data.storage.DiscoveredModelRemoval
 import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.proto.ImportedModel
-import com.ollitert.llm.server.proto.LlmConfig
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,7 +56,7 @@ internal interface DiscoveredModelsRepository {
     site: ModelScopeSite = ModelScopeSite.CHINA,
   ): String?
 
-  fun updateDefaults(expected: DiscoveredModelEntry, name: String, config: LlmConfig, resetInferenceConfig: () -> Unit)
+  fun updateDefaults(expected: DiscoveredModelEntry, name: String, defaults: ModelDefaults, resetInferenceConfig: () -> Unit)
 
   /** The caller must hold the model lock before removing its files and import record. */
   fun remove(provider: DiscoveredProvider, modelName: String, modelDirectory: String, beforeRemoveRecord: () -> Unit): Boolean
@@ -104,10 +104,10 @@ internal class DefaultDiscoveredModelsRepository(
 
   @Synchronized
   override fun updateDefaults(
-    expected: DiscoveredModelEntry, name: String, config: LlmConfig, resetInferenceConfig: () -> Unit,
+    expected: DiscoveredModelEntry, name: String, defaults: ModelDefaults, resetInferenceConfig: () -> Unit,
   ) {
     val provider = expected.record.provider
-    val changed = DiscoveredModels(requireDirectory(), provider).updateDefaults(expected, name, config)
+    val changed = DiscoveredModels(requireDirectory(), provider).updateDefaults(expected, name, defaults)
     try {
       resetInferenceConfig()
     } finally {
