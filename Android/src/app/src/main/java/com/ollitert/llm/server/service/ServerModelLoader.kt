@@ -30,6 +30,7 @@ import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.ServerPrefs
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.llmSupportImage
@@ -136,7 +137,8 @@ internal class ServerModelLoader(
 
   /** Initializes the model engine, with or without warmup depending on user settings. */
   private fun initializeOrWarmUp(model: Model, thisGeneration: Long) {
-    val warmup = ServerPrefs.isWarmupEnabled(context)
+    // An embedding model gets its test text with each load, see EmbeddingEngineFactory.
+    val warmup = !model.isEmbedding && ServerPrefs.isWarmupEnabled(context)
     if (warmup && checkNotNull(getInferenceRunner()).warmUpModel(model)) return
     // After a stop or a newer load, another engine would only use memory until it is discarded.
     if (loadGeneration.get() != thisGeneration) return
@@ -148,6 +150,7 @@ internal class ServerModelLoader(
         throw RuntimeException(context.getString(R.string.error_model_init_failed, initErr))
       }
     }
+    if (model.isEmbedding) return
     RequestLogStore.addEvent(
       if (warmup) "Warmup skipped — Thermal protection prevented warmup from finishing"
       else "Warmup skipped — Model loaded without test inference (disabled in Settings)",
@@ -203,6 +206,7 @@ internal class ServerModelLoader(
 
   /** Logs the active system prompt if custom prompts are enabled. */
   private fun logActiveSystemPrompt(model: Model) {
+    if (model.isEmbedding) return
     val sysPrompt = if (ServerPrefs.isCustomPromptsEnabled(context))
       ServerPrefs.getSystemPrompt(context, model.prefsKey) else ""
     if (sysPrompt.isNotBlank()) {

@@ -34,7 +34,7 @@ class RouteResolverTest {
 
   @Test
   fun unsupportedEndpointsReturnDescriptiveMessages() {
-    assertNotNull(RouteResolver.getUnsupportedEndpointMessage("/v1/embeddings"))
+    assertNull(RouteResolver.getUnsupportedEndpointMessage("/v1/embeddings"))
     assertNull(RouteResolver.getUnsupportedEndpointMessage("/v1/audio/transcriptions"))
     assertNotNull(RouteResolver.getUnsupportedEndpointMessage("/v1/images/generations"))
     assertNotNull(RouteResolver.getUnsupportedEndpointMessage("/v1/fine_tuning/jobs"))
@@ -48,9 +48,9 @@ class RouteResolverTest {
 
   @Test
   fun unsupportedEndpointMessagesAreDescriptive() {
-    val msg = RouteResolver.getUnsupportedEndpointMessage("/v1/embeddings")!!
+    val msg = RouteResolver.getUnsupportedEndpointMessage("/v1/images/generations")!!
     assertTrue("Message should explain why", msg.contains("not supported"))
-    assertTrue("Message should be specific", msg.contains("inference-only"))
+    assertTrue("Message should be specific", msg.contains("Image"))
   }
 
   @Test

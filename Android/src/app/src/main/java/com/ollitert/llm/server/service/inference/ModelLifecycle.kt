@@ -19,6 +19,7 @@ package com.ollitert.llm.server.service.inference
 
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.embeddingSettings
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.model.isThinkingEnabled
 import com.ollitert.llm.server.diagnostics.knownPartsOf
@@ -51,6 +52,7 @@ import com.ollitert.llm.server.data.storage.isModelUpdateStagingDirectory
 import com.ollitert.llm.server.data.storage.ModelDownloadLocks
 import com.ollitert.llm.server.data.storage.deleteModelDirectory
 import com.ollitert.llm.server.proto.ImportedModel
+import com.ollitert.llm.server.runtime.EmbeddingEngineFactory
 import com.ollitert.llm.server.runtime.LlmModelInstance
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import com.ollitert.llm.server.runtime.npu.NpuRuntime
@@ -126,6 +128,10 @@ class ModelLifecycle(
   /** The idle-unloaded model, for what its file does not allow (used by REST config endpoints). */
   val keepAliveUnloadedModel: Model?
     get() = synchronized(keepAliveLock) { idleUnloadedModel }
+
+  /** The main model, also while it is unloaded after its idle time. */
+  internal val currentModel: Model?
+    get() = synchronized(keepAliveLock) { defaultModel ?: idleUnloadedModel }
 
   fun setKeepAliveUnloadedModel(name: String?, prefsKey: String?) {
     keepAliveUnloadedRef.set(name to prefsKey)
@@ -418,8 +424,8 @@ class ModelLifecycle(
   // ── Model reload from idle ─────────────────────────────────────────────────
 
   /**
-   * Initialize the LiteRT engine for [model] using persisted settings: vision
-   * support follows the eager-vision pref, audio follows model capability, and
+   * Initialize the LiteRT engine for [model] using persisted settings. For a chat model,
+   * vision support follows the eager-vision pref, audio follows model capability, and
    * the system instruction is built from the model's stored prompt.
    *
    * Returns the engine error message ("" on success). On success also sets
@@ -431,6 +437,7 @@ class ModelLifecycle(
    * serves request-scoped vision/audio upgrades with config overrides.
    */
   fun initializeEngine(model: Model): String {
+    if (model.isEmbedding) return EmbeddingEngineFactory.load(context, model, ServerMetrics::onCpuFallbackStarted)
     val eagerVision = ServerPrefs.isEagerVisionInit(context)
     val supportImage = model.llmSupportImage && eagerVision
     val supportAudio = model.llmSupportAudio
@@ -787,7 +794,14 @@ class ModelLifecycle(
    * was unloaded by keep_alive, validates the client's requested model name against the
    * active model, and returns a descriptive error if there's a mismatch.
    */
-  fun selectModel(requestedModel: String?): ModelSelection {
+  fun selectModel(requestedModel: String?): ModelSelection = select(requestedModel, isForEmbedding = false)
+
+  /** Like [selectModel], for a request that needs vectors. */
+  internal fun selectEmbeddingModel(requestedModel: String?): ModelSelection = select(requestedModel, isForEmbedding = true)
+
+  private fun select(requestedModel: String?, isForEmbedding: Boolean): ModelSelection {
+    // Before the reload, because a model of the wrong type cannot answer after it either.
+    currentModel?.let { wrongTypeError(it, isForEmbedding) }?.let { return it }
     // If model was unloaded due to keep_alive idle timeout, auto-reload it.
     // After reload, fall through to the name-matching check below — don't return Ok
     // blindly, since the client may have requested a different model than what was
@@ -806,32 +820,18 @@ class ModelLifecycle(
       val active = defaultModel
         ?: return ModelSelection.Error(503, "No model is currently loaded")
 
-      val requested = requestedModel?.trim().orEmpty()
-      if (requested.isEmpty() || requested.equals("local", ignoreCase = true) ||
-        requested.equals("default", ignoreCase = true)
-      ) {
-        return ModelSelection.Ok(active)
-      }
-      // Check if the requested model matches the currently loaded model. We normalize both
-      // names to handle variations (e.g. "gemma-4-e2b" vs "Gemma_4_E2B_it").
-      val requestedKey = BridgeUtils.normalizeModelKey(requested)
-      val activeKey = BridgeUtils.normalizeModelKey(active.name)
-      val legacyStorageKey = if (active.imported) {
-        BridgeUtils.normalizeModelKey(active.storageFileName)
-      } else {
-        null
-      }
-      if (requestedKey == activeKey || requestedKey == legacyStorageKey) {
-        return ModelSelection.Ok(active)
-      }
-      // The requested model doesn't match the active model. Return a descriptive error.
-      return ModelSelection.Error(
-        400,
-        "Model '${requested}' is not loaded. Currently loaded: '${active.name}'. " +
-          "Please select '${active.name}' in your client or load the requested model on the device first.",
-        loggableMessage = "Model '${BridgeUtils.safeClientLabel(requested)}' is not loaded. Currently loaded: '${active.name}'",
-      )
+      wrongTypeError(active, isForEmbedding)?.let { return it }
+      return selectByName(active, requestedModel)
     }
+  }
+
+  private fun wrongTypeError(model: Model, isForEmbedding: Boolean): ModelSelection.Error? = when {
+    model.isEmbedding == isForEmbedding -> null
+    isForEmbedding -> noEmbeddingModelError()
+    else -> ModelSelection.Error(
+      400,
+      "'${model.name}' is an embedding model and cannot chat. Send texts to /v1/embeddings, or start a chat model in OlliteRT.",
+    )
   }
 
   // ── Utilities ──────────────────────────────────────────────────────────────
@@ -879,4 +879,30 @@ class ModelLifecycle(
    */
   fun decodeAudioData(dataStrings: List<String>): List<ByteArray> =
     payloadDecoder.decodeAudioData(dataStrings)
+}
+
+/** A client can leave the name out, or write it in another way (e.g. "gemma-4-e2b" for "Gemma_4_E2B_it"). */
+internal fun selectByName(active: Model, requestedModel: String?): ModelLifecycle.ModelSelection {
+  val requested = requestedModel?.trim().orEmpty()
+  if (requested.isEmpty() || requested.equals("local", ignoreCase = true) ||
+    requested.equals("default", ignoreCase = true)
+  ) {
+    return ModelLifecycle.ModelSelection.Ok(active)
+  }
+  val requestedKey = BridgeUtils.normalizeModelKey(requested)
+  val activeKey = BridgeUtils.normalizeModelKey(active.name)
+  val legacyStorageKey = if (active.imported) {
+    BridgeUtils.normalizeModelKey(active.storageFileName)
+  } else {
+    null
+  }
+  if (requestedKey == activeKey || requestedKey == legacyStorageKey) {
+    return ModelLifecycle.ModelSelection.Ok(active)
+  }
+  return ModelLifecycle.ModelSelection.Error(
+    400,
+    "Model '${requested}' is not loaded. Currently loaded: '${active.name}'. " +
+      "Please select '${active.name}' in your client or load the requested model on the device first.",
+    loggableMessage = "Model '${BridgeUtils.safeClientLabel(requested)}' is not loaded. Currently loaded: '${active.name}'",
+  )
 }

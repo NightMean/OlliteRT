@@ -528,6 +528,7 @@ suspend fun withRequestLogging(
   modelLifecycle: ModelLifecycle,
   admitModelRequest: Boolean = false,
   anthropicRequest: Boolean = false,
+  embeddingRequest: Boolean = false,
   handler: suspend (
     body: String,
     captureBody: (String) -> Unit,
@@ -549,6 +550,7 @@ suspend fun withRequestLogging(
       modelLifecycle = modelLifecycle,
       admitModelRequest = admitModelRequest,
       anthropicRequest = anthropicRequest,
+      embeddingRequest = embeddingRequest,
       handler = handler,
     ) {
       if (!admitModelRequest) {
@@ -573,6 +575,7 @@ private suspend fun withRequestLoggingBody(
   modelLifecycle: ModelLifecycle,
   admitModelRequest: Boolean,
   anthropicRequest: Boolean,
+  embeddingRequest: Boolean,
   handler: suspend (
     body: String,
     captureBody: (String) -> Unit,
@@ -720,7 +723,8 @@ private suspend fun withRequestLoggingBody(
   } catch (t: Throwable) {
     // Before the unload, so that the log shows the memory at the time of the failure.
     emitDebugStackTrace(t, "ktor_serve_catch_all", null)
-    if (t is OutOfMemoryError) {
+    // The vectors of an embedding request fill only the memory of the app, which an unload does not free.
+    if (t is OutOfMemoryError && !embeddingRequest) {
       // Route through ModelLifecycle: the previous direct `defaultModel = null`
       // write from this coroutine bypassed keepAliveLock and could close the
       // engine underneath a concurrently inferring request.
@@ -735,10 +739,10 @@ private suspend fun withRequestLoggingBody(
     responseBodySnapshot = t.message
     val errorMsg = if (t is OutOfMemoryError) "out_of_memory" else "internal_error"
     // The app's own memory was full, which a large request causes. Most model memory is outside of it.
-    val suggestion = if (t is OutOfMemoryError) {
-      "Send a smaller image or audio file, or a shorter prompt. If it still fails, try a smaller model."
-    } else {
-      null
+    val suggestion = when {
+      t !is OutOfMemoryError -> null
+      embeddingRequest -> "Send fewer texts in one request."
+      else -> "Send a smaller image or audio file, or a shorter prompt. If it still fails, try a smaller model."
     }
     errorInClientFormat(httpInternalError(errorMsg, suggestion))
   }
@@ -752,7 +756,8 @@ private suspend fun withRequestLoggingBody(
     call.respondHttpResponse(response)
   }
 
-  if (response.statusCode in 200..299) {
+  // The handler of an embedding request knows which model it used.
+  if (response.statusCode in 200..299 && !embeddingRequest) {
     modelLifecycle.resetKeepAliveTimer()
   }
 }
@@ -846,7 +851,8 @@ fun finalizeLogEntry(
       latencyMs = if (isStreaming) it.latencyMs else elapsedMs,
       isStreaming = isStreaming,
       isThinking = isThinking,
-      modelName = defaultModelName,
+      // Embedding requests can use a model next to the main one.
+      modelName = if (it.isEmbeddingRequest) it.modelName else defaultModelName,
       level = level,
       isPending = if (isStreaming) it.isPending else false,
       ttfbMs = perReqTtfb,

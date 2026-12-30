@@ -106,4 +106,18 @@ class RequestBodyAdmissionTest {
     assertNotNull(waiting.await())
     assertNull(admission.tryAcquire())
   }
+
+  /** Otherwise they would start with a model that the stop unloads at the same time. */
+  @Test
+  fun drainRefusesTheRequestsThatAlreadyWait() = runTest {
+    val admission = RequestBodyAdmission(1)
+    val running = admission.tryAcquire()!!
+    val waiting = List(2) { async { admission.acquire(timeoutMs = 5_000) } }
+    runCurrent()
+    val drained = async { admission.drain(timeoutMs = 500) }
+    runCurrent()
+    running.close()
+    waiting.forEach { assertNull(it.await()) }
+    assertTrue(drained.await())
+  }
 }

@@ -22,11 +22,13 @@ import android.content.Context
 import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.data.prefs.ClientIpAccessPolicy
 import com.ollitert.llm.server.service.http.AnthropicEndpointHandlers
+import com.ollitert.llm.server.service.http.EmbeddingsHandler
 import com.ollitert.llm.server.service.http.EndpointHandlers
 import com.ollitert.llm.server.service.http.KtorServer
 import com.ollitert.llm.server.service.inference.AudioTranscriptionHandler
 import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.inference.ModelLifecycle
+import com.ollitert.llm.server.service.inference.acquireEmbeddingModel
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -86,6 +88,14 @@ object ServerServicePipelineFactory {
       endpointHandlers = handlers,
       nextRequestId = nextRequestId,
     )
+    val embeddingsHandler = EmbeddingsHandler(
+      context = context,
+      json = json,
+      thermalGuard = thermalGuard,
+      acquireModel = modelLifecycle::acquireEmbeddingModel,
+      nextRequestId = nextRequestId,
+      logEvent = logEvent,
+    )
     val server = KtorServer(
       thermalGuard = thermalGuard,
       port = port,
@@ -99,6 +109,7 @@ object ServerServicePipelineFactory {
       emitDebugStackTrace = emitDebugStackTrace,
       audioTranscriptionHandler = audioTranscriptionHandler,
       anthropicEndpointHandlers = anthropicEndpointHandlers,
+      embeddingsHandler = embeddingsHandler,
     )
     return ServerPipeline(executor = executor, runner = runner, server = server)
   }

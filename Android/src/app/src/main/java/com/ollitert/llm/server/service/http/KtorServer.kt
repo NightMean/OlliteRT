@@ -32,6 +32,7 @@ import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.service.routes.audioRoutes
 import com.ollitert.llm.server.service.routes.chatRoutes
+import com.ollitert.llm.server.service.routes.embeddingRoutes
 import com.ollitert.llm.server.service.routes.managementRoutes
 import com.ollitert.llm.server.service.routes.modelRoutes
 import com.ollitert.llm.server.service.routes.serverControlRoutes
@@ -51,6 +52,8 @@ import io.ktor.server.plugins.bodylimit.RequestBodyLimit
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.uri
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicLong
@@ -61,7 +64,7 @@ private const val TAG = "OlliteRT.Server"
 private const val REOPEN_STOP_TIMEOUT_MS = 500L
 private const val ANSWER_FLUSH_MS = 100L
 
-class KtorServer(
+class KtorServer internal constructor(
   internal val thermalGuard: ThermalGuard,
   private val port: Int,
   private val bindHost: String,
@@ -74,10 +77,12 @@ class KtorServer(
   private val emitDebugStackTrace: (Throwable, String, String?) -> Unit,
   internal val audioTranscriptionHandler: AudioTranscriptionHandler,
   internal val anthropicEndpointHandlers: AnthropicEndpointHandlers,
+  internal val embeddingsHandler: EmbeddingsHandler,
 ) {
 
   private val logIdCounter = AtomicLong(0)
   internal val requestBodyAdmission = RequestBodyAdmission()
+  private val embeddingBodyAdmission = RequestBodyAdmission()
   private val controlBodyAdmission = RequestBodyAdmission(MAX_IN_FLIGHT_CONTROL_REQUESTS)
   private val clientIpAccessPolicy = AtomicReference(initialClientIpAccessPolicy)
   private val serverControlHandler = ServerControlHandler(serviceContext, modelLifecycle)
@@ -159,6 +164,7 @@ class KtorServer(
         modelRoutes(this@KtorServer)
         chatRoutes(this@KtorServer)
         audioRoutes(this@KtorServer)
+        embeddingRoutes(this@KtorServer)
         serverControlRoutes(this@KtorServer)
       }
     }
@@ -172,7 +178,10 @@ class KtorServer(
       engine.also { engine = null }
     }
     if (current == null) return
-    if (!runBlocking { requestBodyAdmission.drain(drainMillis) }) Log.w(TAG, "Stopping with an unfinished request")
+    val areAllFinished = runBlocking {
+      listOf(requestBodyAdmission, embeddingBodyAdmission).map { async { it.drain(drainMillis) } }.awaitAll().all { it }
+    }
+    if (!areAllFinished) Log.w(TAG, "Stopping with an unfinished request")
     // Ktor writes to the socket in another coroutine, so the last answer needs a moment to leave.
     current.stop(gracePeriodMillis = ANSWER_FLUSH_MS, timeoutMillis = timeoutMillis)
   }
@@ -245,6 +254,7 @@ class KtorServer(
     admitModelRequest: Boolean = false,
     inferenceRequest: Boolean = false,
     anthropicRequest: Boolean = false,
+    embeddingRequest: Boolean = false,
     handler: suspend (
       body: String,
       captureBody: (String) -> Unit,
@@ -254,11 +264,11 @@ class KtorServer(
       prefs: RequestPrefsSnapshot,
     ) -> HttpResponse,
   ) {
-    if (admitModelRequest && refuseIfPaused(call, anthropicRequest)) return
-    val permit = if (inferenceRequest) {
-      requestBodyAdmission.tryAcquire()
-    } else {
-      controlBodyAdmission.acquire(CONTROL_REQUEST_WAIT_MS)
+    if ((admitModelRequest || embeddingRequest) && refuseIfPaused(call, anthropicRequest)) return
+    val permit = when {
+      embeddingRequest -> embeddingBodyAdmission.acquire(EMBEDDING_REQUEST_WAIT_MS)
+      inferenceRequest -> requestBodyAdmission.tryAcquire()
+      else -> controlBodyAdmission.acquire(CONTROL_REQUEST_WAIT_MS)
     }
     val admission = permit ?: run {
       val message = "Too many in-flight requests. Retry later."
@@ -278,6 +288,7 @@ class KtorServer(
         modelLifecycle = modelLifecycle,
         admitModelRequest = admitModelRequest,
         anthropicRequest = anthropicRequest,
+        embeddingRequest = embeddingRequest,
         handler = handler,
       )
     } finally {

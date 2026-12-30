@@ -416,8 +416,8 @@ class ServerService : Service() {
           return@launch
         }
         // An import from an older app version can be an embedding model that is saved as a chat model.
-        if (model.isEmbedding || isEmbeddingFile(File(model.getPath(this@ServerService)))) {
-          val msg = getString(R.string.error_embedding_not_supported)
+        if (!model.isEmbedding && isEmbeddingFile(File(model.getPath(this@ServerService)))) {
+          val msg = getString(R.string.error_embedding_saved_as_chat)
           Log.e(TAG, "$msg (source=$startSource)")
           ServerMetrics.onServerError(msg)
           ServerMetrics.incrementErrorCount(ErrorCategory.MODEL_LOAD)

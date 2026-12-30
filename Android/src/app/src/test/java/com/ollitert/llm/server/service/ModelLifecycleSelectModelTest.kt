@@ -21,6 +21,7 @@ import com.ollitert.llm.server.service.inference.*
 
 import android.content.Context
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.allowlist.ModelCatalogMerger
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
@@ -195,4 +196,20 @@ class ModelLifecycleSelectModelTest {
     assertEquals(503, (result as ModelLifecycle.ModelSelection.Error).statusCode)
   }
 
+  @Test
+  fun eachTypeOfModelAnswersOnlyItsOwnRequests() {
+    lifecycle.defaultModel = Model(name = "Embedder", capabilities = setOf(ModelCapability.EMBEDDING))
+    val chat = lifecycle.selectModel("Embedder") as ModelLifecycle.ModelSelection.Error
+    assertEquals(400, chat.statusCode)
+    assertTrue(chat.message, "/v1/embeddings" in chat.message)
+    val access = lifecycle.acquireEmbeddingModel("embedder") as EmbeddingModelAccess.Ready
+    assertEquals(1, lifecycle.activeRequestAdmissionCount())
+    access.close()
+    assertEquals(0, lifecycle.activeRequestAdmissionCount())
+    assertTrue(lifecycle.acquireEmbeddingModel("another model") is EmbeddingModelAccess.Refused)
+    assertEquals(0, lifecycle.activeRequestAdmissionCount())
+
+    lifecycle.defaultModel = testModel
+    assertEquals(400, (lifecycle.acquireEmbeddingModel(null) as EmbeddingModelAccess.Refused).error.statusCode)
+  }
 }
