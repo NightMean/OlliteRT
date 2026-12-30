@@ -51,5 +51,15 @@ internal data class FloatingMonitorPlacement(
   }
 }
 
+/** Where the monitor was put, in window coordinates, and how high it was then. */
+internal data class FloatingMonitorRest(val yPx: Int, val heightPx: Int) {
+  /**
+   * A higher monitor moves up only as far as necessary to end above [usableHeightPx]. With its
+   * old height it is back at its place, which can be partly outside the screen on purpose.
+   */
+  fun yForHeight(heightPx: Int, usableHeightPx: Int): Int =
+    if (heightPx <= this.heightPx) yPx else minOf(yPx, (usableHeightPx - heightPx).coerceAtLeast(0))
+}
+
 /** Physical display bounds supplied by the WindowManager that owns the overlay. */
 internal data class FloatingMonitorBounds(val widthPx: Int, val heightPx: Int)

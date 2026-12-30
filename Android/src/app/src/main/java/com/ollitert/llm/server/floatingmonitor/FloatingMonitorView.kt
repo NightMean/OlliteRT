@@ -92,6 +92,9 @@ internal class FloatingMonitorView(
   val desiredWidthPx = dp(248)
   val desiredHeightPx get() = dp(modelSection.monitorHeight)
 
+  /** The place on the screen is saved for this height, because the real one changes with the models and details. */
+  val closedHeightPx = dp(layoutModelSection(monitorModels(FloatingMonitorSnapshot()), expanded = false).monitorHeight)
+
   init {
     setLayerType(LAYER_TYPE_SOFTWARE, null)
     setWillNotDraw(false)

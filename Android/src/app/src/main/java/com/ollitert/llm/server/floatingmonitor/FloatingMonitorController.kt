@@ -25,6 +25,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import com.ollitert.llm.server.diagnostics.Log
 import android.view.Gravity
+import android.view.WindowInsets
 import android.view.WindowManager
 import com.ollitert.llm.server.MainActivity
 import com.ollitert.llm.server.OlliteRTLifecycleProvider
@@ -33,6 +34,7 @@ import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.common.FloatingInferenceSettings
 import com.ollitert.llm.server.common.FloatingMonitorBounds
 import com.ollitert.llm.server.common.FloatingMonitorPlacement
+import com.ollitert.llm.server.common.FloatingMonitorRest
 import com.ollitert.llm.server.common.ModelLoadPhase
 import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerMetrics
@@ -86,6 +88,7 @@ class FloatingMonitorController @Inject constructor(
   private var snapshot = FloatingMonitorSnapshot()
   private var monitorView: FloatingMonitorView? = null
   private var uptimeTicker: Job? = null
+  private var rest = FloatingMonitorRest(yPx = 0, heightPx = 0)
 
   fun start() {
     observe(ServerMetrics.status) { snapshot = snapshot.copy(status = it) }
@@ -173,6 +176,7 @@ class FloatingMonitorController @Inject constructor(
     try {
       val current = view.layoutParams as? WindowManager.LayoutParams ?: return
       current.height = view.desiredHeightPx
+      current.y = rest.yForHeight(current.height, usableHeightPx())
       manager.updateViewLayout(view, current)
     } catch (e: RuntimeException) {
       Log.w(TAG, "Unable to update floating monitor layout", e)
@@ -221,8 +225,9 @@ class FloatingMonitorController @Inject constructor(
   }
 
   private fun layoutParams(view: FloatingMonitorView, placement: FloatingMonitorPlacement): WindowManager.LayoutParams {
-    val bounds = displayBounds()
-    val (x, y) = placement.toWindowPosition(bounds, view.desiredWidthPx, view.desiredHeightPx)
+    val (x, restingY) = placement.toWindowPosition(displayBounds(), view.desiredWidthPx, view.closedHeightPx)
+    rest = FloatingMonitorRest(restingY, view.closedHeightPx)
+    val y = rest.yForHeight(view.desiredHeightPx, usableHeightPx())
     return WindowManager.LayoutParams(
       view.desiredWidthPx,
       view.desiredHeightPx,
@@ -244,15 +249,31 @@ class FloatingMonitorController @Inject constructor(
       current.x = x
       current.y = y
       manager.updateViewLayout(view, current)
+      rest = FloatingMonitorRest(y, view.desiredHeightPx)
       if (persist) {
         val placement = FloatingMonitorPlacement.fromWindowPosition(
-          x, y, displayBounds(), view.desiredWidthPx, view.desiredHeightPx,
+          x, y, displayBounds(), view.desiredWidthPx, view.closedHeightPx,
         )
         ServerPrefs.setFloatingMonitorPlacement(context, placement.xFraction, placement.yFraction)
       }
     } catch (e: RuntimeException) {
       Log.w(TAG, "Unable to update floating monitor position", e)
     }
+  }
+
+  /** The window starts below the status bar, and the system takes the taps on the navigation bar. */
+  private fun usableHeightPx(): Int {
+    val manager = requireNotNull(windowManager)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      val metrics = manager.currentWindowMetrics
+      val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
+        WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+      )
+      return metrics.bounds.height() - bars.top - bars.bottom
+    }
+    // Before Android 15, this height does not include the bars.
+    val resources = appContext.resources
+    return (resources.configuration.screenHeightDp * resources.displayMetrics.density).toInt()
   }
 
   @Suppress("DEPRECATION")

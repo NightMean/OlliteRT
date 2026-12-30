@@ -28,6 +28,7 @@ import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.common.FloatingInferenceSettings
 import com.ollitert.llm.server.common.FloatingMonitorBounds
 import com.ollitert.llm.server.common.FloatingMonitorPlacement
+import com.ollitert.llm.server.common.FloatingMonitorRest
 import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerStatus
 import org.junit.Assert.assertEquals
@@ -103,6 +104,18 @@ class FloatingMonitorStateTest {
     val restored = FloatingMonitorPlacement.fromWindowPosition(x, y, bounds, 248, 188)
     assertEquals(placement.xFraction, restored.xFraction, 0.001f)
     assertEquals(placement.yFraction, restored.yFraction, 0.001f)
+  }
+
+  @Test fun `a monitor that grows stays on the screen and returns to its place`() {
+    val middle = FloatingMonitorRest(yPx = 500, heightPx = 400)
+    val bottom = FloatingMonitorRest(yPx = 1400, heightPx = 400)
+    val aboveScreen = FloatingMonitorRest(yPx = -100, heightPx = 400)
+
+    assertEquals(500, middle.yForHeight(800, usableHeightPx = 1776))
+    assertEquals(976, bottom.yForHeight(800, usableHeightPx = 1776))
+    assertEquals(1400, bottom.yForHeight(400, usableHeightPx = 1776))
+    assertEquals(-100, aboveScreen.yForHeight(800, usableHeightPx = 1776))
+    assertEquals(0, bottom.yForHeight(1900, usableHeightPx = 1776))
   }
 
   @Test fun `model cards stay inside the box and never overlap`() {
