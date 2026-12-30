@@ -74,11 +74,11 @@ fun DownloadModelPanel(
   ) {
     if (showBenchmarkButton && downloadSucceeded && !hasTwoRunButtons) {
       // Benchmark button.
-      val isServerActive = running.isServerActive
+      val isBlocked = running.usesMemory
       Box(modifier = Modifier.weight(1f)) {
         Button(
           modifier = Modifier.height(42.dp).fillMaxWidth(),
-          enabled = !isServerActive,
+          enabled = !isBlocked,
           colors =
             ButtonDefaults.buttonColors(
               containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -87,7 +87,7 @@ fun DownloadModelPanel(
           contentPadding = PaddingValues(horizontal = 12.dp),
           onClick = { onBenchmarkClicked() },
         ) {
-          val textColor = if (isServerActive) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+          val textColor = if (isBlocked) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
             else MaterialTheme.colorScheme.onSecondaryContainer
           Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -105,7 +105,7 @@ fun DownloadModelPanel(
           }
         }
         // Invisible overlay to show toast when disabled
-        if (isServerActive) {
+        if (isBlocked) {
           LoadingBlockingOverlay(stringResource(R.string.model_stop_server_for_benchmark))
         }
       }
@@ -115,11 +115,11 @@ fun DownloadModelPanel(
 
     // Update button — shown when a newer version is available and its download link is allowed.
     if (model.updatable && downloadSucceeded && !model.downloadRefused && !hasTwoRunButtons) {
-      val isServerActive = running.isServerActive
+      val isBlocked = running.usesMemory
       Box {
         Button(
           modifier = Modifier.height(42.dp),
-          enabled = !isServerActive,
+          enabled = !isBlocked,
           colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -129,7 +129,7 @@ fun DownloadModelPanel(
             modelManagerViewModel.downloadModel(model)
           },
         ) {
-          val textColor = if (isServerActive) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+          val textColor = if (isBlocked) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
             else MaterialTheme.colorScheme.onSecondaryContainer
           Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -145,7 +145,7 @@ fun DownloadModelPanel(
             )
           }
         }
-        if (isServerActive) {
+        if (isBlocked) {
           LoadingBlockingOverlay(stringResource(R.string.model_stop_server_for_update))
         }
       }

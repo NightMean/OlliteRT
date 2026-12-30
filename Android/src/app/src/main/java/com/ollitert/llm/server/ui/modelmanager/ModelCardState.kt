@@ -33,6 +33,8 @@ data class RunningModels(
   val second: SecondModelState = SecondModelState.None,
 ) {
   val isServerActive get() = status == ServerStatus.RUNNING || status == ServerStatus.LOADING
+  /** The second model keeps running after the main model has failed. */
+  val usesMemory get() = isServerActive || second.activeName != null
   val isLoading
     get() = status == ServerStatus.LOADING || second is SecondModelState.Loading || second is SecondModelState.Waiting
 

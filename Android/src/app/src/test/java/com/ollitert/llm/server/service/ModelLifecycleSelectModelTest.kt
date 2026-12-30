@@ -118,6 +118,17 @@ class ModelLifecycleSelectModelTest {
     assertFalse(lifecycle.canAnswerRequests())
   }
 
+  /** The model list shows both models, so "not loaded" would be wrong. */
+  @Test
+  fun aRequestForTheModelOfTheOtherTypeNamesTheRightOne() {
+    val embedder = Model(name = "Embedder", capabilities = setOf(ModelCapability.EMBEDDING))
+    fun error(active: Model, neighbor: Model) =
+      (selectByName(active, neighbor.name.lowercase(), neighbor.name) as ModelLifecycle.ModelSelection.Error).message
+
+    assertTrue(error(active = testModel, neighbor = embedder).startsWith("'Embedder' is an embedding model and cannot chat"))
+    assertTrue(error(active = embedder, neighbor = testModel).startsWith("'Gemma-4-E2B-it' is a chat model"))
+  }
+
   @Test
   fun modelsTakenForCleanupAreNotReloadedByALaterRequest() {
     lifecycle.defaultModel = testModel

@@ -20,6 +20,7 @@ import android.content.Context
 import android.util.Log
 import com.google.ai.edge.litertlm.BenchmarkInfo
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.FakeProtoDataStoreRepository
@@ -96,6 +97,7 @@ class BenchmarkViewModelTest {
     if (cacheDir != null) every { appContext.getExternalFilesDir(null) } returns cacheDir
     val serverStateRepo = mockk<ServerStateRepository>(relaxed = true)
     every { serverStateRepo.status } returns statusFlow
+    every { serverStateRepo.secondModel } returns MutableStateFlow(SecondModelState.None)
     vm = BenchmarkViewModel(
       appContext = appContext,
       protoDataStoreRepository = fakeRepo,

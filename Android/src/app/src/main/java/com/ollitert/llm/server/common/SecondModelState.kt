@@ -28,6 +28,8 @@ sealed interface SecondModelState {
     val sizeBytes: Long = 0,
     /** [android.os.SystemClock.elapsedRealtime] at the start, or 0 if unknown. */
     val startedAtElapsedMs: Long = 0,
+    /** A request wakes the model after its idle time and waits for it. */
+    val isReload: Boolean = false,
   ) : SecondModelState
 
   data class Running(
@@ -38,6 +40,7 @@ sealed interface SecondModelState {
     /** Keep Alive freed its memory. The next request loads it again. */
     val isIdleUnloaded: Boolean = false,
     val settings: EmbeddingSettings = EmbeddingSettings(),
+    val hasUpdate: Boolean = false,
   ) : SecondModelState
 
   /** The main model keeps running. */
@@ -60,6 +63,14 @@ data class EmbeddingMetrics(
 ) {
   val avgMs: Long get() = if (requests > 0) totalMs / requests else 0
 }
+
+/** The second model if it can answer a request, also if the request must wait for a new load. */
+val SecondModelState.availableName: String?
+  get() = when (this) {
+    is SecondModelState.Running -> modelName
+    is SecondModelState.Loading -> modelName.takeIf { isReload }
+    is SecondModelState.Waiting, is SecondModelState.Failed, SecondModelState.None -> null
+  }
 
 /** The second model that runs or will run, or null. */
 val SecondModelState.activeName: String?

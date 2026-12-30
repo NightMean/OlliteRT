@@ -57,6 +57,7 @@ import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import java.io.File
 import com.ollitert.llm.server.runtime.npu.usesNpu
 import com.ollitert.llm.server.service.loadSecondModel
+import com.ollitert.llm.server.service.updateSecondModelConfigValues
 import com.ollitert.llm.server.service.queueReloadAfterLoad
 import com.ollitert.llm.server.ui.common.rememberNpuSetup
 import com.ollitert.llm.server.service.reload
@@ -294,7 +295,8 @@ internal fun ModelSettings(
           }
         } else {
           // Push config changes to the running service model without reloading
-          if (!isSecond) ServerService.updateConfigValues(newConfigValues)
+          if (isSecond) ServerService.updateSecondModelConfigValues(model.name, newConfigValues)
+          else ServerService.updateConfigValues(newConfigValues)
           Toast.makeText(context, settingsSavedText, Toast.LENGTH_SHORT).show()
         }
       } else {

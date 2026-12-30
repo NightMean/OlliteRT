@@ -84,7 +84,19 @@ fun ServerService.Companion.loadSecondModel(modelName: String): Boolean {
       val slot = activeInstance?.secondModelSlot ?: return false
       when (ServerMetrics.status.value) {
         ServerStatus.RUNNING -> slot.load(modelName)
-        ServerStatus.LOADING -> slot.loadAfterMainModel(modelName)
+        ServerStatus.LOADING -> {
+          slot.loadAfterMainModel(modelName)
+          // The load of the main model can end between the check and the line above. Then nothing
+          // else changes the waiting model.
+          when (ServerMetrics.status.value) {
+            ServerStatus.RUNNING -> slot.loadWaitingModel()
+            ServerStatus.LOADING -> Unit
+            ServerStatus.STOPPED, ServerStatus.ERROR -> {
+              slot.unload()
+              return false
+            }
+          }
+        }
         ServerStatus.STOPPED, ServerStatus.ERROR -> return false
       }
       return true
@@ -92,6 +104,11 @@ fun ServerService.Companion.loadSecondModel(modelName: String): Boolean {
 
 fun ServerService.Companion.unloadSecondModel() {
       activeInstance?.secondModelSlot?.unload()
+    }
+
+/** For settings of the second model that need no new load. */
+fun ServerService.Companion.updateSecondModelConfigValues(modelName: String, configValues: Map<String, Any>) {
+      activeInstance?.secondModelSlot?.updateConfigValues(modelName, configValues)
     }
 
 fun ServerService.Companion.resetKeepAliveTimer(context: Context) {

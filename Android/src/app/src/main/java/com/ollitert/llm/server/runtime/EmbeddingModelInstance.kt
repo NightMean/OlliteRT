@@ -20,6 +20,9 @@ import com.google.ai.edge.litertlm.EmbeddingEngine
 import com.google.ai.edge.litertlm.EmbeddingOptions
 import com.google.ai.edge.litertlm.InputData
 import com.google.ai.edge.litertlm.LiteRtLmJniException
+import com.ollitert.llm.server.common.EmbeddingSettings
+import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.embeddingSettings
 import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.diagnostics.recordHang
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +74,10 @@ internal class EmbeddingModelClosedException : IllegalStateException("The embedd
 
 /** The runtime needs too long for a text. It cannot be stopped, so the model is blocked until it returns. */
 internal class EmbeddingTimeoutException : IllegalStateException("The embedding model did not answer in time")
+
+/** Like [embeddingSettings], with the size of the loaded model if the user did not choose one. */
+internal val Model.activeEmbeddingSettings: EmbeddingSettings?
+  get() = embeddingSettings?.let { it.copy(vectorSize = it.vectorSize ?: (instance as? EmbeddingModelInstance)?.vectorSize) }
 
 /**
  * A loaded embedding model. The runtime works on one text at a time. Requests take turns after each

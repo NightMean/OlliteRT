@@ -1292,7 +1292,8 @@
   <!-- Android removes a space at the end of a text without quotes. -->
   <string name="error_autostart_boot_prefix">"Auto-start on boot failed: "</string>
   <string name="error_autostart_launch_prefix">"Auto-start on launch failed: "</string>
-  <string name="error_embedding_not_supported">This version of OlliteRT cannot run embedding models yet.</string>
+  <string name="error_second_model_missing">The model file is not on this phone any more. Download or import the model again.</string>
+  <string name="error_second_model_not_embedding">Only an embedding model can run as the second model.</string>
   <string name="error_embedding_saved_as_chat">This file is an embedding model, but an older version of OlliteRT imported it as a chat model. Delete the model and import the file again.</string>
   <string name="error_second_model_low_ram">Not enough free RAM to load</string>
   <string name="event_second_model_low_ram">Auto-start skipped %1$s because the phone does not have enough free memory (RAM). Reload it on the Status screen to load it anyway.</string>

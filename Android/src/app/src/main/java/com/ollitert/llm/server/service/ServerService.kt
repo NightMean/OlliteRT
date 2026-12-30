@@ -22,8 +22,6 @@ import com.ollitert.llm.server.service.thermal.ThermalGuard
 
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
-import com.ollitert.llm.server.common.estimateModelRam
-import com.ollitert.llm.server.common.readFreeRam
 import com.ollitert.llm.server.data.allowlist.ModelFactory
 import com.ollitert.llm.server.data.prefs.formatHostForUrl
 import com.ollitert.llm.server.service.http.*
@@ -52,6 +50,7 @@ import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.allowlist.isEmbeddingFile
 import com.ollitert.llm.server.data.model.embeddingSettings
+import com.ollitert.llm.server.runtime.activeEmbeddingSettings
 import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.allowlist.MODEL_ALLOWLIST_FILENAME
 import com.ollitert.llm.server.data.model.Model
@@ -147,7 +146,9 @@ class ServerService : Service() {
   // Model loader helper — encapsulates background model loading, warmup, and failure recovery.
   private lateinit var modelLoader: ServerModelLoader
 
-  internal val secondModelSlot by lazy { SecondModelSlot(this, ::hasRamForSecondModel) }
+  internal val secondModelSlot by lazy {
+    SecondModelSlot(this, LiteRtSecondModelRuntime(this, modelLifecycle, preferencesRepository::isLowRamAllowed))
+  }
 
   private var addressMonitor: ServerAddressMonitor? = null
   /** More than 0 while a start after boot waits for its bind address. Main thread only. */
@@ -327,7 +328,9 @@ class ServerService : Service() {
       return START_NOT_STICKY
     }
 
-    intent.getStringExtra(EXTRA_SECOND_MODEL_NAME)?.let { secondModelSlot.loadAfterMainModel(it) }
+    val secondModelName = intent.getStringExtra(EXTRA_SECOND_MODEL_NAME)
+    if (secondModelName != null) secondModelSlot.loadAfterMainModel(secondModelName)
+    else secondModelSlot.retryAfterMainModel(requestedModelName)
 
     bootAddressChecks = 0
     return beginStart(port, requestedModelName, intent.getStringExtra(EXTRA_START_SOURCE), reloadConfigOverrides)
@@ -516,24 +519,10 @@ class ServerService : Service() {
     }
   }
 
-  /** Runs on the load thread, so that two models never load at the same time. */
+  /** The main model is loaded now, so the second one can load. */
   private fun updateSecondModel(mainModel: Model) {
     // An embedding model runs alone or next to a chat model.
     if (mainModel.isEmbedding) secondModelSlot.unload() else secondModelSlot.loadWaitingModel()
-  }
-
-  /** The main model is loaded, so its RAM is not free any more. */
-  private fun hasRamForSecondModel(modelName: String): Boolean {
-    if (preferencesRepository.isLowRamAllowed(modelName)) return true
-    val free = readFreeRam(this)
-    val model = try {
-      modelLifecycle.pickModelByName(modelName)
-    } catch (e: ImportedModelRecoveryException) {
-      Log.w(TAG, "Could not read the size of the second model", e)
-      null
-    }
-    // Without these values, the load itself shows the problem.
-    return free == null || model == null || free >= estimateModelRam(model)
   }
 
   /** Runs on a network callback thread, and after each model load. */
@@ -659,6 +648,7 @@ class ServerService : Service() {
       logEvent = { msg -> logEvent(msg) },
       emitDebugStackTrace = { t, src, name -> emitDebugStackTrace(t, src, name) },
       buildSystemInstruction = { name -> buildSystemInstruction(name) },
+      acquireEmbeddingModel = { name -> acquireEmbeddingModel(modelLifecycle, secondModelSlot, name) },
     )
     inferenceExecutor = pipeline.executor
     inferenceRunner = pipeline.runner
@@ -825,7 +815,10 @@ class ServerService : Service() {
   private fun isAutoStartSource(source: String?) = source == SOURCE_BOOT || source == SOURCE_LAUNCH
 
   private fun cancelKeepAliveTimer() = modelLifecycle.cancelKeepAliveTimer()
-  private fun resetKeepAliveTimer() = modelLifecycle.resetKeepAliveTimer()
+  private fun resetKeepAliveTimer() {
+    modelLifecycle.resetKeepAliveTimer()
+    secondModelSlot.resetKeepAliveTimer()
+  }
   private fun buildSystemInstruction(modelPrefsKey: String) = modelLifecycle.buildSystemInstruction(modelPrefsKey)
 
   private fun nextRequestId(): String {
@@ -918,7 +911,7 @@ class ServerService : Service() {
       ServerMetrics.setThinkingEnabled(model.isThinkingEnabled)
       ServerMetrics.setSpeculativeDecodingEnabled(model.isSpeculativeDecodingEnabled)
       ServerMetrics.setInferenceSettings(model.configValues)
-      ServerMetrics.setMainEmbeddingSettings(model.embeddingSettings)
+      ServerMetrics.setMainEmbeddingSettings(model.activeEmbeddingSettings)
     }
   }
 }

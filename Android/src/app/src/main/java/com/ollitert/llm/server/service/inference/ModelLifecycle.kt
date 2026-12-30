@@ -18,7 +18,7 @@
 package com.ollitert.llm.server.service.inference
 
 import com.ollitert.llm.server.common.ServerMetrics
-import com.ollitert.llm.server.data.model.embeddingSettings
+import com.ollitert.llm.server.common.availableName
 import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.model.isThinkingEnabled
@@ -55,6 +55,7 @@ import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.runtime.EmbeddingEngineFactory
 import com.ollitert.llm.server.runtime.LlmModelInstance
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
+import com.ollitert.llm.server.runtime.activeEmbeddingSettings
 import com.ollitert.llm.server.runtime.npu.NpuRuntime
 import com.ollitert.llm.server.runtime.npu.usesNpu
 import kotlinx.coroutines.CoroutineScope
@@ -568,7 +569,7 @@ class ModelLifecycle(
     ServerMetrics.setThinkingEnabled(model.isThinkingEnabled)
     ServerMetrics.setSpeculativeDecodingEnabled(model.isSpeculativeDecodingEnabled)
     ServerMetrics.setInferenceSettings(model.configValues)
-    ServerMetrics.setMainEmbeddingSettings(model.embeddingSettings)
+    ServerMetrics.setMainEmbeddingSettings(model.activeEmbeddingSettings)
   }
 
   /**
@@ -821,7 +822,7 @@ class ModelLifecycle(
         ?: return ModelSelection.Error(503, "No model is currently loaded")
 
       wrongTypeError(active, isForEmbedding)?.let { return it }
-      return selectByName(active, requestedModel)
+      return selectByName(active, requestedModel, neighborName = if (isForEmbedding) null else ServerMetrics.secondModel.value.availableName)
     }
   }
 
@@ -881,8 +882,13 @@ class ModelLifecycle(
     payloadDecoder.decodeAudioData(dataStrings)
 }
 
-/** A client can leave the name out, or write it in another way (e.g. "gemma-4-e2b" for "Gemma_4_E2B_it"). */
-internal fun selectByName(active: Model, requestedModel: String?): ModelLifecycle.ModelSelection {
+/**
+ * A client can leave the name out, or write it in another way (e.g. "gemma-4-e2b" for "Gemma_4_E2B_it").
+ *
+ * @param neighborName The model of the other type that runs next to [active]. The client can see it in
+ *   the model list, so an error must not say that it is not loaded.
+ */
+internal fun selectByName(active: Model, requestedModel: String?, neighborName: String?): ModelLifecycle.ModelSelection {
   val requested = requestedModel?.trim().orEmpty()
   if (requested.isEmpty() || requested.equals("local", ignoreCase = true) ||
     requested.equals("default", ignoreCase = true)
@@ -898,6 +904,13 @@ internal fun selectByName(active: Model, requestedModel: String?): ModelLifecycl
   }
   if (requestedKey == activeKey || requestedKey == legacyStorageKey) {
     return ModelLifecycle.ModelSelection.Ok(active)
+  }
+  if (neighborName != null && requestedKey == BridgeUtils.normalizeModelKey(neighborName)) {
+    return ModelLifecycle.ModelSelection.Error(
+      400,
+      if (active.isEmbedding) "'$neighborName' is a chat model and cannot make embeddings. Please select '${active.name}' for them."
+      else "'$neighborName' is an embedding model and cannot chat. Send texts to /v1/embeddings, or select '${active.name}' to chat.",
+    )
   }
   return ModelLifecycle.ModelSelection.Error(
     400,

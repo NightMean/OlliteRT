@@ -16,9 +16,11 @@
 
 package com.ollitert.llm.server.service.inference
 
+import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.service.SecondModelSlot
 
 private const val RECOVERY_RETRY_SECONDS = 5
 
@@ -37,7 +39,18 @@ internal sealed interface EmbeddingModelAccess {
   class Refused(val error: ModelLifecycle.ModelSelection.Error) : EmbeddingModelAccess
 }
 
-/** Waits for the model if it must load again after its idle time, so not for the main thread. */
+/** Waits for a model that loads, so not for the main thread. An embedding model as main model runs alone. */
+internal fun acquireEmbeddingModel(
+  modelLifecycle: ModelLifecycle,
+  secondModel: SecondModelSlot,
+  requestedModel: String?,
+): EmbeddingModelAccess {
+  val hasSecondModel = ServerMetrics.secondModel.value != SecondModelState.None
+  return if (hasSecondModel && modelLifecycle.currentModel?.isEmbedding != true) secondModel.acquire(requestedModel)
+  else modelLifecycle.acquireEmbeddingModel(requestedModel)
+}
+
+/** Waits for the model if it must load again after its idle time. */
 internal fun ModelLifecycle.acquireEmbeddingModel(requestedModel: String?): EmbeddingModelAccess {
   // Before the admission, which would keep the chat model awake.
   if (currentModel?.isEmbedding == false) return EmbeddingModelAccess.Refused(noEmbeddingModelError())

@@ -78,7 +78,7 @@ class ServerControlHandler(
       ServerPrefs::isWarmupEnabled, ServerPrefs::setWarmupEnabled),
     BooleanToggle("keep_alive_enabled", "Keep Alive",
       ServerPrefs::isKeepAliveEnabled, ServerPrefs::setKeepAliveEnabled,
-      onChanged = { v -> if (v) modelLifecycle.resetKeepAliveTimer() else modelLifecycle.cancelKeepAliveTimer() }),
+      onChanged = { ServerService.resetKeepAliveTimer(serviceContext) }),
     BooleanToggle("custom_prompts_enabled", "Custom Prompts",
       ServerPrefs::isCustomPromptsEnabled, ServerPrefs::setCustomPromptsEnabled),
   )
@@ -381,7 +381,7 @@ class ServerControlHandler(
     (updates.defaultSeed as? DefaultSeedUpdate.Set)?.let { ServerPrefs.setDefaultSeed(serviceContext, it.value) }
     updates.keepAliveMinutes?.let { minutes ->
       ServerPrefs.setKeepAliveMinutes(serviceContext, minutes)
-      if (ServerPrefs.isKeepAliveEnabled(serviceContext)) modelLifecycle.resetKeepAliveTimer()
+      ServerService.resetKeepAliveTimer(serviceContext)
     }
     updates.systemPrompt?.let { ServerPrefs.setSystemPrompt(serviceContext, updates.modelPrefsKey, it) }
   }

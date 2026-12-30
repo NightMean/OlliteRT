@@ -26,9 +26,9 @@ import com.ollitert.llm.server.service.http.EmbeddingsHandler
 import com.ollitert.llm.server.service.http.EndpointHandlers
 import com.ollitert.llm.server.service.http.KtorServer
 import com.ollitert.llm.server.service.inference.AudioTranscriptionHandler
+import com.ollitert.llm.server.service.inference.EmbeddingModelAccess
 import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.inference.ModelLifecycle
-import com.ollitert.llm.server.service.inference.acquireEmbeddingModel
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -44,7 +44,7 @@ data class ServerPipeline(
  */
 object ServerServicePipelineFactory {
 
-  fun createPipeline(
+  internal fun createPipeline(
     thermalGuard: ThermalGuard,
     context: Context,
     port: Int,
@@ -57,6 +57,7 @@ object ServerServicePipelineFactory {
     logEvent: (String) -> Unit,
     emitDebugStackTrace: (Throwable, String, String?) -> Unit,
     buildSystemInstruction: (String) -> Contents?,
+    acquireEmbeddingModel: (requestedModel: String?) -> EmbeddingModelAccess,
   ): ServerPipeline {
     val executor = Executors.newSingleThreadExecutor()
     val runner = InferenceRunner(
@@ -92,7 +93,7 @@ object ServerServicePipelineFactory {
       context = context,
       json = json,
       thermalGuard = thermalGuard,
-      acquireModel = modelLifecycle::acquireEmbeddingModel,
+      acquireModel = acquireEmbeddingModel,
       nextRequestId = nextRequestId,
       logEvent = logEvent,
     )

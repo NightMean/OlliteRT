@@ -25,6 +25,7 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import com.ollitert.llm.server.BuildConfig
+import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.activeName
 import com.ollitert.llm.server.data.prefs.ServerPrefs
@@ -95,7 +96,10 @@ private fun serverFacts(): Map<String, String> = with(ServerMetrics) {
   mapOf(
     "status" to status.value.name,
     "model" to activeModelName.value.toString(),
-    "second_model" to secondModel.value.activeName.toString(),
+    "second_model" to when (val second = secondModel.value) {
+      is SecondModelState.Failed -> "${second.modelName} (failed)"
+      else -> second.activeName.toString()
+    },
     "backend" to activeAccelerator.value.toString(),
     "running_seconds" to if (startedAtElapsedMs.value > 0) secondsSince(startedAtElapsedMs.value) else "0",
     "model_load_ms" to modelLoadTimeMs.value.toString(),
