@@ -18,7 +18,6 @@ package com.ollitert.llm.server.common
 
 import android.app.ActivityManager
 import android.content.Context
-import android.os.Build
 import android.os.Debug
 
 /** Current memory use of the app and the device, in bytes. */
@@ -51,5 +50,15 @@ data class MemoryReading(
   }
 }
 
+/**
+ * The RAM that the phone is sold with. Android reports a little less in [ActivityManager.MemoryInfo.totalMem].
+ * Its advertisedMem can be much more, because some phones add the storage that they use as extra RAM.
+ */
 internal val ActivityManager.MemoryInfo.totalRamBytes: Long
-  get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) advertisedMem else totalMem
+  get() = soldRamBytes(totalMem)
+
+internal fun soldRamBytes(usableBytes: Long): Long =
+  SOLD_RAM_GB.map { it * BYTES_PER_GB }.firstOrNull { it >= usableBytes } ?: usableBytes
+
+private val SOLD_RAM_GB = listOf(2, 3, 4, 6, 8, 10, 12, 16, 18, 20, 24, 32)
+private const val BYTES_PER_GB = 1L shl 30

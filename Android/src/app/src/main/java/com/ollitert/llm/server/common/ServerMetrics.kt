@@ -306,7 +306,7 @@ object ServerMetrics {
   private val _deviceAvailRamBytes = sessionFlow(0L)
   val deviceAvailRamBytes: StateFlow<Long> = _deviceAvailRamBytes.asStateFlow()
 
-  /** Device total RAM from ActivityManager.MemoryInfo.totalMem (or advertisedMem on API 34+). */
+  /** The RAM that the phone is sold with, see [MemoryReading]. */
   private val _deviceTotalRamBytes = sessionFlow(0L)
   val deviceTotalRamBytes: StateFlow<Long> = _deviceTotalRamBytes.asStateFlow()
 
