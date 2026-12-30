@@ -21,7 +21,6 @@ import com.ollitert.llm.server.service.thermal.ThermalGuard
 
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.maxContextTokens
-import com.ollitert.llm.server.diagnostics.knownPartsOf
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -78,6 +77,7 @@ internal data class LlmRunResult(
   val generatedChunks: Int = 0,
   val ttfbMs: Long = 0L,
   val totalMs: Long = 0L,
+  val errorKind: ErrorKind? = null,
 ) {
   /** Adds the thinking in front of [answer] in the format that OpenAI-style clients get. */
   fun withThinking(answer: String): String =
@@ -274,8 +274,8 @@ class InferenceRunner(
 
     return if (result.error != null) {
       // Error counting is done by the caller after classifying the error via enrichLlmError()
-      logEvent("request_error id=$requestId endpoint=$endpoint error=${knownPartsOf(result.error)} totalMs=${result.totalMs} ttfbMs=${result.ttfbMs} outputChars=${result.output?.length ?: 0}")
-      LlmRunResult(text = null, error = result.error)
+      logEvent("request_error id=$requestId endpoint=$endpoint error=${InferenceMetricsCollector.loggableError(result.error, result.errorKind)} totalMs=${result.totalMs} ttfbMs=${result.ttfbMs} outputChars=${result.output?.length ?: 0}")
+      LlmRunResult(text = null, error = result.error, errorKind = result.errorKind)
     } else {
       val outputLen = result.output?.length ?: 0
       val thinkingLen = result.thinking?.length ?: 0
@@ -650,8 +650,8 @@ class InferenceRunner(
      *
      * Also returns the [ErrorKind] so callers can use it for metrics and API responses.
      */
-    fun enrichLlmError(error: String, context: Context): Pair<String, ErrorKind> =
-      InferenceMetricsCollector.enrichLlmError(error, context)
+    fun enrichLlmError(error: String, context: Context, kind: ErrorKind? = null): Pair<String, ErrorKind> =
+      InferenceMetricsCollector.enrichLlmError(error, context, kind)
 
     /**
      * Extract actual token counts from LiteRT error messages.

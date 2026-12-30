@@ -747,7 +747,9 @@ Open **Settings → General → Thermal Protection** to check the battery temper
 - With only one usable reading, protection uses that reading. The battery limit is disabled if the battery reading is unavailable. You need at least one usable reading to turn on protection. If both disappear while it is on, inference pauses until a reading returns.
 - Android can report zero when a battery read fails. The server ignores 0 °C, values below −50 °C and readings from an absent battery. None of these can clear a battery heat pause. A reading above 100 °C still triggers the limit.
 
-The server stays online. A new generation or an interrupted blocking request returns `503` with `Retry-After` in seconds. A stream that already started ends with an error event. Send a new request after cooling. Interrupted answers do not continue automatically. Token counting, health checks and server controls remain available.
+The server stays online. A new generation or an interrupted blocking request returns `503` with `Retry-After` in seconds. A stream that already started ends with an error event. The message explains what caused the pause and when to retry. For example, “Thermal protection paused inference. Battery at 36.1 °C (limit 35 °C). Retry when the battery is below 32 °C.”
+
+Check `thermal.accepting` before sending a new request. The retry interval does not predict how long cooling will take. Interrupted answers do not continue automatically. Token counting, health checks and server controls remain available.
 
 Both `/health` and `/v1/health` include the following object while protection is on. These endpoints require no bearer token. A server with `status: "ok"` can still have `thermal.accepting` set to `false`.
 

@@ -74,6 +74,30 @@ internal data class ThermalSnapshot(
   }
 }
 
+/** API text uses the same decimal point as the health response, regardless of phone locale. */
+internal fun ThermalSnapshot.refusalMessage(): String {
+  val reason = checkNotNull(pause)
+  return buildString {
+    append("Thermal protection paused inference. ")
+    if (reason == ThermalPause.UNAVAILABLE) {
+      append("No readings available. Retry when Android reports battery temperature or thermal status.")
+      return@buildString
+    }
+    if (batteryHot) {
+      if (batteryTenthsC == null) append("Battery temperature unavailable. ")
+      else append("Battery at ${batteryTenthsC / 10.0} °C (limit $limitC °C). ")
+    }
+    if (reason == ThermalPause.ANDROID) append("Android reports severe heat. ")
+    append("Retry when ")
+    if (reason == ThermalPause.ANDROID) {
+      append("the warning clears")
+      if (batteryHot) append(" and ")
+    }
+    if (batteryHot) append("the battery is below $resumeBelowC °C")
+    append('.')
+  }
+}
+
 // Track battery hysteresis independently. Android can lift throttling before the battery cools.
 internal fun evaluateThermalState(
   previous: ThermalSnapshot?,

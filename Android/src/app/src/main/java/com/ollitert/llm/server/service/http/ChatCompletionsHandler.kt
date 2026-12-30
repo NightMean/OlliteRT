@@ -444,7 +444,7 @@ internal class ChatCompletionsHandler(
       )
       if (result.text == null) {
         cachePublication.finish(isConversationReusable = false)
-        return ChatCompletionExecution(handleBlockingInferenceError(result.error, logId, context), requestId = requestId)
+        return ChatCompletionExecution(handleBlockingInferenceError(result, logId, context), requestId = requestId)
       }
       val (answer, stopSequenceTriggered, matchedStopSequence) = InferenceRunner.applyStopSequences(result.text, stopSeqs)
       // Never prepend <think> tags into JSON-formatted responses; clients expect valid JSON in content.

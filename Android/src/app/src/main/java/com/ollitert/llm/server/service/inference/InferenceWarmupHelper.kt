@@ -16,7 +16,7 @@
 
 package com.ollitert.llm.server.service.inference
 
-import com.ollitert.llm.server.service.thermal.THERMAL_REFUSED_ERROR
+import com.ollitert.llm.server.data.model.ErrorKind
 
 import android.content.Context
 import android.os.SystemClock
@@ -47,7 +47,7 @@ internal object InferenceWarmupHelper {
   ): Boolean {
     val startMs = SystemClock.elapsedRealtime()
     val eagerVision = ServerPrefs.isEagerVisionInit(context)
-    val (result, error) = kotlinx.coroutines.runBlocking {
+    val response = kotlinx.coroutines.runBlocking {
       runLlm(
         model,
         WARMUP_MESSAGE,
@@ -58,7 +58,8 @@ internal object InferenceWarmupHelper {
       )
     }
     val elapsedMs = SystemClock.elapsedRealtime() - startMs
-    if (error == THERMAL_REFUSED_ERROR) return false
+    if (response.errorKind == ErrorKind.THERMAL) return false
+    val (result, error) = response
     if (error != null && error.startsWith(MODEL_INIT_FAILED)) {
       throw RuntimeException(error.removePrefix("$MODEL_INIT_FAILED "))
     }

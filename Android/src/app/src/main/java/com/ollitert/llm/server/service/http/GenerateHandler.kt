@@ -77,7 +77,7 @@ internal class GenerateHandler(
       prefs = prefs,
       maxOutputToken = null,
     )
-    val answer = result.text ?: return handleBlockingInferenceError(result.error, logId, context)
+    val answer = result.text ?: return handleBlockingInferenceError(result, logId, context)
     val text = result.withThinking(answer)
     val promptTokens = estimateTokens(countedPrompt)
     val completionTokens = estimateTokens(text)

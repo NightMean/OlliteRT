@@ -31,7 +31,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
-import com.ollitert.llm.server.service.thermal.THERMAL_REFUSED_ERROR
+import com.ollitert.llm.server.data.model.ErrorKind
+import com.ollitert.llm.server.service.thermal.ThermalSnapshot
+import com.ollitert.llm.server.service.thermal.refusalMessage
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.ScheduledFuture
@@ -49,6 +51,7 @@ data class InferenceResult(
   val generatedChunks: Int = 0,
   /** Partial text/thinking accumulated before cancellation, when available. */
   val partialOutput: String? = null,
+  val errorKind: ErrorKind? = null,
 )
 
 typealias InferenceFn = (
@@ -89,10 +92,10 @@ object InferenceGateway {
       Thread(task, "OlliteRT-CancelSettlement").apply { isDaemon = true }
     }.apply { removeOnCancelPolicy = true }
 
-  internal enum class CancellationReason {
-    CALLER,
-    EXTERNAL,
-    THERMAL,
+  internal sealed interface CancellationReason {
+    data object CALLER : CancellationReason
+    data object EXTERNAL : CancellationReason
+    data class Thermal(val snapshot: ThermalSnapshot) : CancellationReason
   }
 
   internal interface InferenceControl {
@@ -253,6 +256,7 @@ object InferenceGateway {
     recoverConversation: (afterError: Boolean) -> Unit = { resetConversation() },
     onToken: (partial: String, done: Boolean, thought: String?) -> Unit,
     onError: (error: String) -> Unit,
+    onThermalPause: (ThermalSnapshot) -> Unit = { onError(it.refusalMessage()) },
     onInferenceFinished: () -> Unit = {},
     onCaughtThrowable: ((Throwable) -> Unit)? = null,
     onExecutionReady: ((InferenceControl) -> Unit)? = null,
@@ -274,19 +278,19 @@ object InferenceGateway {
         )
       },
     )
-    val admitted = runtimeHealth.thermalGuard.admit(runtimeOwner) {
+    val refusal = runtimeHealth.thermalGuard.admit(runtimeOwner) { snapshot ->
       // The writer must also hear about queued work, even if an earlier native call hangs.
-      if (execution.cancel(CancellationReason.THERMAL)) {
+      if (execution.cancel(CancellationReason.Thermal(snapshot))) {
         try {
-          onError(THERMAL_REFUSED_ERROR)
+          onThermalPause(snapshot)
         } catch (t: Throwable) {
           reportGatewayFailure(onCaughtThrowable, "Thermal cancellation callback failed", t)
         }
       }
     }
-    if (!admitted) {
+    if (refusal != null) {
       runtimeHealth.markSettled(runtimeOwner)
-      onError(THERMAL_REFUSED_ERROR)
+      onThermalPause(refusal)
       return
     }
     onExecutionReady?.invoke(execution)
@@ -328,7 +332,7 @@ object InferenceGateway {
               is ExecutionOutcome.Cancelled -> when (terminal.reason) {
                 CancellationReason.CALLER -> onError("client_disconnected")
                 CancellationReason.EXTERNAL -> onError("cancelled")
-                CancellationReason.THERMAL -> Unit // Already delivered by the listener.
+                is CancellationReason.Thermal -> Unit // Already delivered by the listener.
               }
               is ExecutionOutcome.Error -> onError(terminal.message)
             }
@@ -414,15 +418,16 @@ object InferenceGateway {
         )
       },
     )
-    val admitted = runtimeHealth.thermalGuard.admit(runtimeOwner) {
-      execution.cancel(CancellationReason.THERMAL)
+    val refusal = runtimeHealth.thermalGuard.admit(runtimeOwner) { snapshot ->
+      execution.cancel(CancellationReason.Thermal(snapshot))
     }
-    if (!admitted) {
+    if (refusal != null) {
       runtimeHealth.markSettled(runtimeOwner)
       return InferenceResult(
         output = null,
         thinking = null,
-        error = THERMAL_REFUSED_ERROR,
+        error = refusal.refusalMessage(),
+        errorKind = ErrorKind.THERMAL,
         totalMs = elapsedMs() - startMs,
         ttfbMs = -1,
       )
@@ -528,7 +533,7 @@ object InferenceGateway {
       is ExecutionOutcome.Cancelled -> when (outcome.reason) {
         CancellationReason.CALLER -> "client_disconnected"
         CancellationReason.EXTERNAL -> "cancelled"
-        CancellationReason.THERMAL -> THERMAL_REFUSED_ERROR
+        is CancellationReason.Thermal -> outcome.reason.snapshot.refusalMessage()
       }
       is ExecutionOutcome.Error -> outcome.message
     }
@@ -552,6 +557,8 @@ object InferenceGateway {
       output = if (finalError != null) null else capturedOutput,
       thinking = if (finalError != null) null else capturedThinking,
       error = finalError,
+      errorKind = if (outcome is ExecutionOutcome.Cancelled && outcome.reason is CancellationReason.Thermal)
+        ErrorKind.THERMAL else null,
       totalMs = totalMs,
       ttfbMs = capturedFirstTokenMs ?: -1,
       generatedChunks = capturedChunks,

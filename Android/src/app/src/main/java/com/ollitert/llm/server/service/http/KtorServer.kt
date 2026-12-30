@@ -18,6 +18,7 @@ package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.data.prefs.isHaIntegrationEnabled
 import com.ollitert.llm.server.service.thermal.ThermalGuard
+import com.ollitert.llm.server.service.thermal.refusalMessage
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.ServerNetworkMonitor
 import com.ollitert.llm.server.service.http.*
@@ -232,8 +233,9 @@ class KtorServer(
   }
 
   internal suspend fun refuseIfPaused(call: ApplicationCall, anthropic: Boolean = false): Boolean {
-    if (thermalGuard.state.value?.pause == null) return false
-    val error = httpThermalPause()
+    val snapshot = thermalGuard.state.value
+    if (snapshot?.pause == null) return false
+    val error = httpThermalPause(snapshot.refusalMessage())
     withGetLogging(call) { if (anthropic) toAnthropicError(json, error) else error }
     return true
   }

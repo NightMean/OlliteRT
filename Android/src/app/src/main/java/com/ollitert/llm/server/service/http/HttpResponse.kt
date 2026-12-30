@@ -22,7 +22,6 @@ import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
 import com.ollitert.llm.server.data.model.ErrorKind
-import com.ollitert.llm.server.service.thermal.THERMAL_REFUSED_ERROR
 
 sealed class HttpResponse {
   abstract val statusCode: Int
@@ -78,7 +77,7 @@ fun httpUnauthorized(error: String) = HttpResponse.Json(
 fun httpMethodNotAllowed() = httpJsonError(405, "method_not_allowed")
 fun httpPayloadTooLarge(error: String) = httpJsonError(413, error)
 fun httpInternalError(error: String, suggestion: String? = null, kind: ErrorKind? = null) = httpJsonError(500, error, suggestion, kind)
-internal fun httpThermalPause() = httpServiceUnavailable(THERMAL_REFUSED_ERROR).copy(errorKind = ErrorKind.THERMAL)
+internal fun httpThermalPause(message: String) = httpServiceUnavailable(message).copy(errorKind = ErrorKind.THERMAL)
 
 fun httpServiceUnavailable(error: String) = HttpResponse.Json(
   503, ResponseRenderer.renderJsonError(error, statusCode = 503),

@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.service.thermal
 
 import android.os.PowerManager
+import com.ollitert.llm.server.data.model.ErrorKind
 import com.ollitert.llm.server.data.prefs.THERMAL_LIMIT
 import com.ollitert.llm.server.data.prefs.THERMAL_RESUME_MARGIN_C
 import com.ollitert.llm.server.service.inference.InferenceGateway
@@ -52,9 +53,12 @@ class ThermalGuardTest {
     assertNull(update(threshold - 1, PowerManager.THERMAL_STATUS_MODERATE))
     assertEquals(ThermalPause.BATTERY, update(threshold, null))
     assertEquals(ThermalPause.ANDROID, update(resume + 1, PowerManager.THERMAL_STATUS_SEVERE))
+    val both = guard.state.value!!.refusalMessage()
+    assertTrue(both.contains("Android") && both.contains("below ${resume / 10} °C"))
     assertEquals(ThermalPause.BATTERY, update(resume, PowerManager.THERMAL_STATUS_NONE))
     assertNull(update(resume - 1, PowerManager.THERMAL_STATUS_NONE))
     assertEquals(ThermalPause.ANDROID, update(null, PowerManager.THERMAL_STATUS_CRITICAL))
+    assertFalse(guard.state.value!!.refusalMessage().contains("below"))
     assertNull(update(null, PowerManager.THERMAL_STATUS_LIGHT))
   }
 
@@ -81,9 +85,12 @@ class ThermalGuardTest {
     for (reading in listOf(0, -999, null)) {
       assertEquals(ThermalPause.BATTERY, update(reading, PowerManager.THERMAL_STATUS_NONE))
       assertNull(guard.state.value?.batteryTenthsC)
+      val message = guard.state.value!!.refusalMessage()
+      assertTrue(message.contains("unavailable") && message.contains("below ${resume / 10} °C"))
     }
     assertNull(update(resume - 1, null))
     assertEquals(ThermalPause.UNAVAILABLE, update(0, -1))
+    assertFalse(guard.state.value!!.refusalMessage().contains("°C"))
     assertNull(update(null, PowerManager.THERMAL_STATUS_NONE))
   }
 
@@ -113,7 +120,7 @@ class ThermalGuardTest {
       runtimeHealth = health,
     )
     update(threshold, null)
-    assertEquals(listOf(THERMAL_REFUSED_ERROR), errors)
+    assertTrue(errors.single().contains("below ${resume / 10} °C"))
     assertFalse(health.hasActiveWork())
     update(resume - 1, null)
     queued.run()
@@ -131,14 +138,18 @@ class ThermalGuardTest {
         executor = executor,
         inferenceLock = Any(),
         resetConversation = {},
-        runInference = { _, _, _ -> update(threshold, null) },
+        runInference = { _, _, _ ->
+          update(threshold, null)
+          update(resume - 1, null)
+        },
         cancelInference = {},
         onInferenceFinished = { settled.countDown() },
         elapsedMs = { 0L },
         isWarmup = true,
         runtimeHealth = health,
       )
-      assertEquals(THERMAL_REFUSED_ERROR, result.error)
+      assertEquals(ErrorKind.THERMAL, result.errorKind)
+      assertTrue(result.error!!.contains("$limit.0 °C"))
       assertEquals(0L, settled.count)
       assertFalse(health.hasActiveWork())
     } finally {
@@ -163,7 +174,7 @@ class ThermalGuardTest {
           runtimeHealth = health,
         )
       }
-      assertEquals(THERMAL_REFUSED_ERROR, result.error)
+      assertEquals(ErrorKind.THERMAL, result.errorKind)
       assertTrue(health.hasActiveWork())
     } finally {
       release.countDown()
@@ -195,8 +206,12 @@ class ThermalGuardTest {
       runtimeHealth = health,
     )
 
-    assertEquals(THERMAL_REFUSED_ERROR, generate().error)
-    assertEquals(THERMAL_REFUSED_ERROR, generate().error)
+    val interrupted = generate()
+    val refused = generate()
+    assertEquals(ErrorKind.THERMAL, interrupted.errorKind)
+    assertEquals(ErrorKind.THERMAL, refused.errorKind)
+    assertTrue(interrupted.error!!.contains("$limit.0 °C"))
+    assertTrue(refused.error!!.contains("$limit.1 °C"))
     assertEquals(1, starts)
     assertEquals(1, stops)
     update(resume - 1, null)

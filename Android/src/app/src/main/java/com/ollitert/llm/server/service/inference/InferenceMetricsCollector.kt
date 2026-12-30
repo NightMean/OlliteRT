@@ -17,8 +17,6 @@
 
 package com.ollitert.llm.server.service.inference
 
-import com.ollitert.llm.server.service.thermal.THERMAL_REFUSED_ERROR
-
 import android.content.Context
 import com.ollitert.llm.server.common.ErrorSuggestions
 import com.ollitert.llm.server.data.model.ErrorKind
@@ -29,6 +27,7 @@ import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.isVerboseDebugEnabled
 import com.ollitert.llm.server.diagnostics.ERROR_ORIGIN
+import com.ollitert.llm.server.diagnostics.knownPartsOf
 
 /**
  * Handles LLM error classification, token extraction, and verbose inference metrics logging.
@@ -53,15 +52,18 @@ object InferenceMetricsCollector {
    *
    * Also returns the [ErrorKind] so callers can use it for metrics and API responses.
    */
-  fun enrichLlmError(error: String, context: Context): Pair<String, ErrorKind> {
-    val kind = classifyLlmError(error)
+  fun enrichLlmError(error: String, context: Context, knownKind: ErrorKind? = null): Pair<String, ErrorKind> {
+    val kind = knownKind ?: classifyLlmError(error)
     val suggestion = ErrorSuggestions.suggest(kind, context)
     val enriched = if (suggestion != null) "$error — $suggestion" else error
     return enriched to kind
   }
 
+  /** The app writes the thermal text itself, so it cannot quote a request. */
+  fun loggableError(error: String, knownKind: ErrorKind?): String =
+    if (knownKind == ErrorKind.THERMAL) error else knownPartsOf(error)
+
   internal fun classifyLlmError(error: String): ErrorKind {
-    if (error == THERMAL_REFUSED_ERROR) return ErrorKind.THERMAL
     val origin = ERROR_ORIGIN.find(error) ?: return ErrorKind.UNKNOWN_LITERT
     val (statusCode, status) = origin.destructured
     fun startsWith(text: Regex) = text.matchesAt(error, origin.range.last + 1)

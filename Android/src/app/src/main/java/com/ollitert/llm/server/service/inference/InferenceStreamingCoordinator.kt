@@ -18,6 +18,7 @@
 package com.ollitert.llm.server.service.inference
 
 import com.ollitert.llm.server.service.http.httpThermalPause
+import com.ollitert.llm.server.service.thermal.refusalMessage
 
 import com.ollitert.llm.server.common.ServerMetrics
 import android.content.Context
@@ -25,6 +26,7 @@ import android.os.SystemClock
 import com.ollitert.llm.server.diagnostics.Log
 import com.google.ai.edge.litertlm.Contents
 import com.ollitert.llm.server.data.model.CancelSource
+import com.ollitert.llm.server.data.model.ErrorKind
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
@@ -91,7 +93,8 @@ internal class InferenceStreamingCoordinator(
     presencePenalty: Double?,
     maxOutputToken: Int?,
   ): HttpResponse {
-    if (runtimeHealth.thermalGuard.state.value?.pause != null) return httpThermalPause()
+    val thermal = runtimeHealth.thermalGuard.state.value
+    if (thermal?.pause != null) return httpThermalPause(thermal.refusalMessage())
     val streamStartMs = SystemClock.elapsedRealtime()
     ServerMetrics.addTokensIn(estimateTokensLong(countedPrompt))
     ServerMetrics.recordModality(hasImages = images.isNotEmpty(), hasAudio = audioClips.isNotEmpty())
@@ -228,6 +231,17 @@ internal class InferenceStreamingCoordinator(
           inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
         }
 
+        fun sendError(event: StreamEvent.Error) {
+          // A cancel closes the channel and has its own ending. Its error can arrive before the close.
+          if (cancellationBridge.cancellationWasAccepted()) return
+          val sendResult = channel.trySend(event)
+          if (sendResult.isFailure && !sendResult.isClosed) {
+            Log.w(TAG, "Stream error dropped due to full buffer for $requestId; closing stalled stream")
+            channel.close()
+            inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
+          }
+        }
+
         InferenceGateway.executeStreaming(
           prompt = prompt,
           timeoutSeconds = timeoutSeconds,
@@ -249,17 +263,8 @@ internal class InferenceStreamingCoordinator(
               inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
             }
           },
-          onError = { error ->
-            // A cancel closes the channel and has its own ending. Its error can arrive before the close.
-            if (!cancellationBridge.cancellationWasAccepted()) {
-              val sendResult = channel.trySend(StreamEvent.Error(error))
-              if (sendResult.isFailure && !sendResult.isClosed) {
-                Log.w(TAG, "Stream error dropped due to full buffer for $requestId; closing stalled stream")
-                channel.close()
-                inferenceControl.get()?.cancel(InferenceGateway.CancellationReason.CALLER)
-              }
-            }
-          },
+          onError = { sendError(StreamEvent.Error(it)) },
+          onThermalPause = { sendError(StreamEvent.Error(it.refusalMessage(), ErrorKind.THERMAL)) },
           onInferenceFinished = {
             state.markMetricsCompleted()
           },
@@ -296,7 +301,7 @@ internal class InferenceStreamingCoordinator(
             when (event) {
               is StreamEvent.Token ->
                 state.handleToken(event, format, writer, countedPrompt, maxOutputToken, prefs, streamPreview, channel, capturedNativeToolCalls)
-              is StreamEvent.Error -> state.handleError(event.error, writer, channel, format)
+              is StreamEvent.Error -> state.handleError(event.error, writer, channel, format, event.kind)
             }
           } catch (t: Throwable) {
             // Also an OutOfMemoryError, because the text of a long answer needs much memory.

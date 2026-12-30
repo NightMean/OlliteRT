@@ -21,14 +21,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
-internal const val THERMAL_REFUSED_ERROR = "Thermal protection paused inference. Retry later."
-
 /** One gate shared by the server, its replacement pipelines and the Status screen. */
 @Singleton
 class ThermalGuard @Inject constructor() {
   private val current = MutableStateFlow<ThermalSnapshot?>(null)
   internal val state = current.asStateFlow()
-  private val requests = mutableMapOf<Any, () -> Unit>()
+  private val requests = mutableMapOf<Any, (ThermalSnapshot) -> Unit>()
 
   // Admission and a change to paused must be ordered. Never run callbacks under this lock.
   internal fun update(snapshot: ThermalSnapshot?) {
@@ -37,15 +35,19 @@ class ThermalGuard @Inject constructor() {
       if (snapshot?.pause == null) return
       requests.values.toList().also { requests.clear() }
     }
-    cancel.forEach { it() }
+    val paused = checkNotNull(snapshot)
+    cancel.forEach { it(paused) }
   }
 
   // Also register while disabled, so enabling protection can stop an existing generation.
-  internal fun admit(owner: Any, onHeat: () -> Unit): Boolean = synchronized(requests) {
-    if (state.value?.pause != null) return false
-    requests[owner] = onHeat
-    true
-  }
+  // Return the reason under the same lock. The phone may recover before the caller replies.
+  internal fun admit(owner: Any, onHeat: (ThermalSnapshot) -> Unit): ThermalSnapshot? =
+    synchronized(requests) {
+      val snapshot = state.value
+      if (snapshot?.pause != null) return snapshot
+      requests[owner] = onHeat
+      null
+    }
 
   internal fun release(owner: Any) {
     synchronized(requests) { requests.remove(owner) }
