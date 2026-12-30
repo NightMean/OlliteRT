@@ -62,7 +62,7 @@ private const val REOPEN_STOP_TIMEOUT_MS = 500L
 private const val ANSWER_FLUSH_MS = 100L
 
 class KtorServer(
-  private val thermalGuard: ThermalGuard,
+  internal val thermalGuard: ThermalGuard,
   private val port: Int,
   private val bindHost: String,
   initialClientIpAccessPolicy: ClientIpAccessPolicy,

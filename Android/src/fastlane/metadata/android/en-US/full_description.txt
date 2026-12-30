@@ -10,7 +10,7 @@ Features:
 - Tool/function calling for smart home control and automations
 - Streaming responses (Server-Sent Events)
 - Built-in model benchmark to find the best fit for your hardware
-- Prometheus /metrics endpoint (22 metrics) for Grafana dashboards
+- Prometheus /metrics endpoint (up to 35 metrics) for Grafana dashboards
 - Home Assistant REST API for remote server monitoring and control
 - Configurable inference settings per model (temperature, top-k, top-p, max tokens)
 - Keep-alive with idle timeout — auto-unloads model to free RAM

@@ -21,6 +21,7 @@ import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
+import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 
 import java.util.Locale
 
@@ -43,8 +44,12 @@ object PrometheusRenderer {
    * Build the full `/metrics` response body from current [ServerMetrics] state.
    *
    * @param nowElapsedMs current [SystemClock.elapsedRealtime] (injectable for testing)
+   * @param thermal null while Thermal Protection is off
    */
-  fun render(nowElapsedMs: Long = SystemClock.elapsedRealtime()): String = buildString {
+  internal fun render(
+    nowElapsedMs: Long = SystemClock.elapsedRealtime(),
+    thermal: ThermalSnapshot? = null,
+  ): String = buildString {
     val m = ServerMetrics
     val uptimeSeconds = if (m.startedAtElapsedMs.value > 0L)
       (nowElapsedMs - m.startedAtElapsedMs.value) / 1000.0 else 0.0
@@ -214,6 +219,36 @@ object PrometheusRenderer {
       "Device total RAM in bytes.",
       m.deviceTotalRamBytes.value,
     )
+
+    // ── Thermal gauges ─────────────────────────────────────────────────────────────
+
+    gauge(
+      "ollitert_thermal_protection_enabled",
+      "Whether Thermal Protection is on (0 or 1).",
+      if (thermal != null) 1L else 0L,
+    )
+    gauge(
+      "ollitert_thermal_paused",
+      "Whether Thermal Protection has paused inference (0 or 1).",
+      if (thermal?.pause != null) 1L else 0L,
+    )
+    if (thermal == null) return@buildString
+    gauge(
+      "ollitert_thermal_battery_limit_celsius",
+      "Battery temperature that pauses inference.",
+      thermal.limitC,
+    )
+    // A missing reading has no line. A zero would look like a cold battery or a normal status.
+    thermal.batteryTenthsC?.let {
+      gauge("ollitert_thermal_battery_celsius", "Battery temperature.", it / 10.0)
+    }
+    thermal.androidStatus?.let {
+      gauge(
+        "ollitert_thermal_android_status",
+        "Android thermal status from 0 (none) to 6 (shutdown). 3 (severe) or higher pauses inference.",
+        it,
+      )
+    }
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────

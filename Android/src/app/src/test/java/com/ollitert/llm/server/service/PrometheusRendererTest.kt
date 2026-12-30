@@ -19,6 +19,7 @@ package com.ollitert.llm.server.service
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
+import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 
 import android.os.SystemClock
 import com.ollitert.llm.server.common.ErrorCategory
@@ -26,6 +27,7 @@ import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -294,5 +296,36 @@ class PrometheusRendererTest {
     ServerMetrics.onModelIdleUnloaded()
     val output = PrometheusRenderer.render()
     assertTrue("should show 1 when idle unloaded", output.contains("ollitert_model_idle_unloaded 1"))
+  }
+
+  // ── Thermal gauges ───────────────────────────────────────────────────────
+
+  @Test
+  fun renderShowsThermalStateWithoutInventingMissingReadings() {
+    fun thermalLines(snapshot: ThermalSnapshot?) =
+      PrometheusRenderer.render(thermal = snapshot).lines().filter { it.startsWith("ollitert_thermal_") }
+
+    assertEquals(
+      listOf("ollitert_thermal_protection_enabled 0", "ollitert_thermal_paused 0"),
+      thermalLines(null),
+    )
+    assertEquals(
+      listOf(
+        "ollitert_thermal_protection_enabled 1",
+        "ollitert_thermal_paused 1",
+        "ollitert_thermal_battery_limit_celsius 42",
+        "ollitert_thermal_battery_celsius 42.1000",
+        "ollitert_thermal_android_status 0",
+      ),
+      thermalLines(ThermalSnapshot(limitC = 42, batteryTenthsC = 421, androidStatus = 0, batteryHot = true)),
+    )
+    assertEquals(
+      listOf(
+        "ollitert_thermal_protection_enabled 1",
+        "ollitert_thermal_paused 1",
+        "ollitert_thermal_battery_limit_celsius 42",
+      ),
+      thermalLines(ThermalSnapshot(limitC = 42, batteryTenthsC = null, androidStatus = null, batteryHot = false)),
+    )
   }
 }

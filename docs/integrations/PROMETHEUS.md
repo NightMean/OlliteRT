@@ -1,6 +1,6 @@
 # Prometheus Metrics
 
-OlliteRT exposes a `GET /metrics` endpoint with 30 metrics (10 counters and 20 gauges) in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Always enabled, no authentication required.
+OlliteRT exposes a `GET /metrics` endpoint with up to 35 metrics (10 counters and 25 gauges) in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Always enabled, no authentication required.
 
 ## Table of Contents
 
@@ -50,7 +50,7 @@ Cumulative values that increase monotonically. Reset when the server stops.
 | `ollitert_request_image_total` | Image multimodal requests |
 | `ollitert_request_audio_total` | Audio multimodal requests |
 
-### Gauges (20)
+### Gauges (25)
 
 Point-in-time values that can go up or down.
 
@@ -76,6 +76,13 @@ Point-in-time values that can go up or down.
 | `ollitert_memory_app_total_pss_bytes` | Total process PSS (JVM + native + mmap'd pages) |
 | `ollitert_memory_device_available_bytes` | Device available RAM |
 | `ollitert_memory_device_total_bytes` | Device total RAM |
+| `ollitert_thermal_protection_enabled` | [Thermal Protection](../api/API.md#thermal-protection) is on (0 or 1) |
+| `ollitert_thermal_paused` | Thermal Protection has paused inference (0 or 1) |
+| `ollitert_thermal_battery_limit_celsius` | Battery temperature that pauses inference |
+| `ollitert_thermal_battery_celsius` | Battery temperature |
+| `ollitert_thermal_android_status` | [Android thermal status](https://developer.android.com/reference/android/os/PowerManager#THERMAL_STATUS_SEVERE) (0–6); 3 or higher pauses inference |
+
+The battery limit, battery temperature, and Android status are present only while Thermal Protection is on. A missing or unusable reading is left out instead of shown as 0.
 
 ## Example Queries
 
@@ -99,6 +106,11 @@ ollitert_request_audio_total
 **Native heap memory (model weights):**
 ```promql
 ollitert_memory_native_heap_bytes
+```
+
+**Share of the last hour in which Thermal Protection paused inference:**
+```promql
+avg_over_time(ollitert_thermal_paused[1h])
 ```
 
 **Error breakdown by category:**

@@ -734,7 +734,7 @@ See [Troubleshooting → Connection Issues](../TROUBLESHOOTING.md#connection-iss
 
 ## Prometheus Metrics — `GET /metrics`
 
-Returns server metrics in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Includes 30 metrics (10 counters and 20 gauges) covering throughput, latency, token counts, memory, and more.
+Returns server metrics in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Includes up to 35 metrics (10 counters and 25 gauges) covering throughput, latency, token counts, memory, thermal state, and more.
 
 For the full list of metrics and Grafana setup, see the [Prometheus Integration Guide](../integrations/PROMETHEUS.md).
 
@@ -749,7 +749,7 @@ Open **Settings → General → Thermal Protection** to check the battery temper
 
 The server stays online. A new generation or an interrupted blocking request returns `503` with `Retry-After` in seconds. A stream that already started ends with an error event. The message explains what caused the pause and when to retry. For example, “Thermal protection paused inference. Battery at 36.1 °C (limit 35 °C). Retry when the battery is below 32 °C.”
 
-Check `thermal.accepting` before sending a new request. The retry interval does not predict how long cooling will take. Interrupted answers do not continue automatically. Token counting, health checks and server controls remain available.
+Check `thermal.accepting` before sending a new request. The [Prometheus metrics](#prometheus-metrics--get-metrics) also show the pause. The retry interval does not predict how long cooling will take. Interrupted answers do not continue automatically. Token counting, health checks and server controls remain available.
 
 Both `/health` and `/v1/health` include the following object while protection is on. These endpoints require no bearer token. A server with `status: "ok"` can still have `thermal.accepting` set to `false`.
 

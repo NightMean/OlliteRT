@@ -101,7 +101,7 @@ Tap **+** on the Models screen to search [Hugging Face](https://huggingface.co/l
 
 ## Integrations
 
-- **[Prometheus metrics](docs/integrations/PROMETHEUS.md)** — `/metrics` endpoint with 30 metrics (10 counters and 20 gauges) for Grafana, Datadog, etc.
+- **[Prometheus metrics](docs/integrations/PROMETHEUS.md)** — `/metrics` endpoint with up to 35 metrics (10 counters and 25 gauges) for Grafana, Datadog, etc.
 - **[Home Assistant REST API](docs/integrations/HOME_ASSISTANT.md)** — monitor server status, control model, update settings remotely
 
 ## API Endpoints
