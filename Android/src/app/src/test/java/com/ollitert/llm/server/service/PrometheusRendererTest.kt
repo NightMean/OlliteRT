@@ -59,6 +59,9 @@ class PrometheusRendererTest {
       "ollitert_request_text_total",
       "ollitert_request_image_total",
       "ollitert_request_audio_total",
+      "ollitert_embedding_requests_total",
+      "ollitert_embedding_tokens_total",
+      "ollitert_embedding_seconds_total",
     )
     for (name in expectedCounters) {
       assertTrue("Missing HELP for $name", output.contains("# HELP $name "))
@@ -73,6 +76,7 @@ class PrometheusRendererTest {
     val expectedGauges = listOf(
       "ollitert_uptime_seconds",
       "ollitert_model_load_time_seconds",
+      "ollitert_embedding_model_available",
       "ollitert_prompt_tokens_per_second",
       "ollitert_generation_tokens_per_second",
       "ollitert_generation_tokens_per_second_peak",

@@ -18,6 +18,8 @@ package com.ollitert.llm.server.service.http
 
 import android.os.SystemClock
 import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.common.availableName
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -113,6 +115,22 @@ object PrometheusRenderer {
       "Total multimodal requests containing audio.",
       m.audioRequests.value,
     )
+    val embedding = m.embeddingMetrics.value
+    counter(
+      "ollitert_embedding_requests_total",
+      "Total embedding requests that gave vectors.",
+      embedding.requests,
+    )
+    counter(
+      "ollitert_embedding_tokens_total",
+      "Total number of tokens in embedding requests (estimated).",
+      embedding.tokensIn,
+    )
+    counter(
+      "ollitert_embedding_seconds_total",
+      "Total time spent on embedding requests (seconds).",
+      embedding.totalMs / 1000.0,
+    )
 
     // ── Gauges (point-in-time values) ────────────────────────────────────
 
@@ -192,6 +210,12 @@ object PrometheusRenderer {
       if (m.isIdleUnloaded.value) 1L else 0L,
     )
 
+    gauge(
+      "ollitert_embedding_model_available",
+      "Whether an embedding model can answer requests (0 or 1). An idle model loads again with the next request.",
+      if (isEmbeddingModelAvailable()) 1L else 0L,
+    )
+
     // ── Memory gauges (the /metrics route updates them before rendering) ───────────
 
     gauge(
@@ -250,6 +274,10 @@ object PrometheusRenderer {
       )
     }
   }
+
+  private fun isEmbeddingModelAvailable(): Boolean =
+    ServerMetrics.secondModel.value.availableName != null ||
+      (ServerMetrics.status.value == ServerStatus.RUNNING && ServerMetrics.mainEmbeddingSettings.value != null)
 
   // ── Helpers ────────────────────────────────────────────────────────────
 

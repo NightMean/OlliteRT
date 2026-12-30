@@ -19,16 +19,18 @@ package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 import com.ollitert.llm.server.service.thermal.toJson
+import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.common.availableName
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
 import android.content.Context
 import android.os.SystemClock
-import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.common.BuildInfo
+import com.ollitert.llm.server.data.model.EMBEDDINGS_PATH
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.allowlist.ModelCatalogMerger
@@ -41,6 +43,7 @@ import com.ollitert.llm.server.data.prefs.configThinkingEnabled
 import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import com.ollitert.llm.server.data.prefs.configTopK
 import com.ollitert.llm.server.data.prefs.configTopP
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.model.isThinkingEnabled
 import com.ollitert.llm.server.data.model.llmSupportAudio
@@ -90,9 +93,44 @@ private fun Model.toModelItem(): LlmHttpModelItem = LlmHttpModelItem(
     audio = llmSupportAudio,
     thinking = isThinkingEnabled,
     speculative_decoding = isSpeculativeDecodingEnabled,
+    embedding = isEmbedding,
   ),
   update_available = updatable && !downloadRefused,
 )
+
+/** The models that can answer requests, also if one must load again first. The main model comes first. */
+private fun modelItems(activeModel: Model?, idleUnloadedModelName: String?): List<LlmHttpModelItem> {
+  val main = activeModel?.toModelItem() ?: idleUnloadedModelName?.let {
+    LlmHttpModelItem(
+      id = it,
+      created = ServerMetrics.modelCreatedAtEpoch.value,
+      capabilities = LlmHttpModelCapabilities(embedding = isMainEmbedding()),
+    )
+  }
+  val secondState = ServerMetrics.secondModel.value
+  val second = secondState.availableName?.let {
+    LlmHttpModelItem(
+      id = it,
+      created = ServerMetrics.modelCreatedAtEpoch.value,
+      capabilities = LlmHttpModelCapabilities(embedding = true),
+      update_available = secondState.hasUpdate,
+    )
+  }
+  return listOfNotNull(main, second)
+}
+
+private val SecondModelState.hasUpdate get() = (this as? SecondModelState.Running)?.hasUpdate == true
+
+private fun isMainEmbedding() = ServerMetrics.mainEmbeddingSettings.value != null
+
+/** The embedding model and its state, in the words of the main "status" field. */
+private fun embeddingModelStatus(mainName: String?, mainStatus: String): Pair<String, String>? = when (val second = ServerMetrics.secondModel.value) {
+  SecondModelState.None -> mainName?.takeIf { isMainEmbedding() }?.let { it to mainStatus }
+  is SecondModelState.Waiting -> second.modelName to "loading"
+  is SecondModelState.Loading -> second.modelName to "loading"
+  is SecondModelState.Running -> second.modelName to if (second.isIdleUnloaded) "idle" else "ok"
+  is SecondModelState.Failed -> second.modelName to "error"
+}
 
 /**
  * Builds JSON payloads for informational and inference response endpoints.
@@ -103,8 +141,6 @@ private fun Model.toModelItem(): LlmHttpModelItem = LlmHttpModelItem(
  * service state (active model, idle model name) as parameters.
  */
 object PayloadBuilders {
-
-  private const val TAG = "OlliteRT.Payload"
 
   // ── Info & Health ──────────────────────────────────────────────────────────
 
@@ -146,7 +182,8 @@ object PayloadBuilders {
         put("allowlist_content_version", JsonPrimitive(modelCatalogMerger.lastContentVersion))
         put("allowlist_source", JsonPrimitive(modelCatalogMerger.lastSource))
       }
-      val modelUpdateAvailable = activeModel != null && activeModel.updatable && !activeModel.downloadRefused
+      val modelUpdateAvailable = (activeModel != null && activeModel.updatable && !activeModel.downloadRefused) ||
+        ServerMetrics.secondModel.value.hasUpdate
       put("model_update_available", JsonPrimitive(modelUpdateAvailable))
       put("compatibility", JsonPrimitive("openai"))
       put("endpoints", JsonArray(listOf(
@@ -156,6 +193,7 @@ object PayloadBuilders {
         JsonPrimitive("/v1/messages"),
         JsonPrimitive("/v1/messages/count_tokens"),
         JsonPrimitive("/v1/audio/transcriptions"),
+        JsonPrimitive(EMBEDDINGS_PATH),
         JsonPrimitive("/v1/models"),
         JsonPrimitive("/v1/models/{id}"),
         JsonPrimitive("/health"),
@@ -195,6 +233,10 @@ object PayloadBuilders {
       }
       put("status", JsonPrimitive(statusStr))
       snapshot.modelName?.let { put("model", JsonPrimitive(it)) }
+      embeddingModelStatus(snapshot.modelName, statusStr)?.let { (name, status) ->
+        put("embedding_model", JsonPrimitive(name))
+        put("embedding_model_status", JsonPrimitive(status))
+      }
       snapshot.uptimeSeconds?.let { put("uptime_seconds", JsonPrimitive(it)) }
       // Surface update availability in health response — lightweight boolean for monitoring dashboards
       put("update_available", JsonPrimitive(ServerMetrics.availableUpdateVersion.value != null))
@@ -214,6 +256,11 @@ object PayloadBuilders {
           put("requests_text", JsonPrimitive(ServerMetrics.textRequests.value))
           put("requests_image", JsonPrimitive(ServerMetrics.imageRequests.value))
           put("requests_audio", JsonPrimitive(ServerMetrics.audioRequests.value))
+          val embedding = ServerMetrics.embeddingMetrics.value
+          put("requests_embedding", JsonPrimitive(embedding.requests))
+          put("embedding_tokens_total", JsonPrimitive(embedding.tokensIn))
+          put("embedding_latency_last_ms", JsonPrimitive(embedding.lastMs))
+          put("embedding_latency_avg_ms", JsonPrimitive(embedding.avgMs))
           put("ttfb_last_ms", JsonPrimitive(ServerMetrics.lastTtfbMs.value))
           put("ttfb_avg_ms", JsonPrimitive(ServerMetrics.avgTtfbMs.value))
           put("decode_tokens_per_second", JsonPrimitive(ServerMetrics.lastDecodeSpeed.value))
@@ -256,6 +303,7 @@ object PayloadBuilders {
       put("top_p", JsonPrimitive(inferenceConfig.configTopP()?.toDouble() ?: 0.0))
       put("thinking_enabled", JsonPrimitive(inferenceConfig.configThinkingEnabled() ?: false))
       put("thinking_budget", JsonPrimitive(inferenceConfig.thinkingBudgetTokens() ?: 0))
+      ServerMetrics.mainEmbeddingSettings.value?.vectorSize?.let { put("vector_size", JsonPrimitive(it)) }
       // Keep the field present after a clear so clients can distinguish an
       // intentionally random seed from a server that lacks this setting.
       put("default_seed", ServerPrefs.getDefaultSeed(context)?.let(::JsonPrimitive) ?: JsonNull)
@@ -275,62 +323,43 @@ object PayloadBuilders {
 
   /**
    * Builds the JSON response for GET /v1/models/{id}.
-   * Returns null if the model ID doesn't match the active or idle-unloaded model.
+   * Returns null if no active or idle-unloaded model has this ID.
    */
   fun modelDetail(activeModel: Model?, modelId: String, json: Json, idleUnloadedModelName: String? = null): String? {
     if (modelId.isBlank()) return null
-    if (activeModel != null) {
-      // Match against the currently loaded model
-      if (!activeModel.name.equals(modelId, ignoreCase = true)) return null
-      return json.encodeToString(LlmHttpModelItem.serializer(), activeModel.toModelItem())
-    }
-    // Model is idle-unloaded by keep_alive — return basic info without capabilities
-    // (capabilities require the Model object which isn't available when unloaded)
-    val idleName = idleUnloadedModelName ?: return null
-    if (!idleName.equals(modelId, ignoreCase = true)) return null
-    val item = LlmHttpModelItem(id = idleName, created = ServerMetrics.modelCreatedAtEpoch.value)
+    val item = modelItems(activeModel, idleUnloadedModelName).firstOrNull { it.id.equals(modelId, ignoreCase = true) }
+      ?: return null
     return json.encodeToString(LlmHttpModelItem.serializer(), item)
   }
 
   /**
    * Builds the JSON response for GET /v1/models.
-   * Reports the active model, or the idle-unloaded model name if keep_alive has
-   * unloaded the model but the server is still running.
+   * Reports the main model and the embedding model next to it. A model that keep_alive has
+   * unloaded counts too, because it serves the next request.
    */
-  fun modelsList(activeModel: Model?, idleUnloadedModelName: String?, json: Json): String {
-    if (activeModel == null) {
-      // If model is idle-unloaded (keep_alive), still report it so clients know
-      // which model will serve their next request (after auto-reload).
-      val idleName = idleUnloadedModelName
-      if (idleName != null) {
-        Log.d(TAG, "Models list: model idle-unloaded (keep_alive), reporting $idleName")
-        val item = LlmHttpModelItem(id = idleName, created = ServerMetrics.modelCreatedAtEpoch.value)
-        return json.encodeToString(LlmHttpModelList(data = listOf(item)))
-      }
-      Log.d(TAG, "Models list: no model loaded")
-      return json.encodeToString(LlmHttpModelList(data = emptyList()))
-    }
-    Log.d(TAG, "Models list: active model=${activeModel.name}")
-    return json.encodeToString(LlmHttpModelList(data = listOf(activeModel.toModelItem())))
-  }
+  fun modelsList(activeModel: Model?, idleUnloadedModelName: String?, json: Json): String =
+    json.encodeToString(LlmHttpModelList(data = modelItems(activeModel, idleUnloadedModelName)))
 
   /**
    * Builds the JSON response for GET /v1/models when the client speaks the Anthropic
    * protocol (detected via the `anthropic-version` header — the path is shared with
-   * OpenAI clients). Same single-model reporting rule as [modelsList]: active model,
-   * else idle-unloaded model name, else an empty list.
+   * OpenAI clients). Reports only a chat model, because Anthropic has no API for embeddings:
+   * active model, else idle-unloaded model name, else an empty list.
    */
   fun anthropicModelsList(activeModel: Model?, idleUnloadedModelName: String?): String {
-    val modelId = activeModel?.name ?: idleUnloadedModelName
+    val modelId = chatModelName(activeModel, idleUnloadedModelName)
     return buildAnthropicModelsListJson(modelId, ServerMetrics.modelCreatedAtEpoch.value)
   }
 
   /** Like [modelDetail], in the shape that Anthropic clients read. Null when [modelId] is not the current model. */
   fun anthropicModelDetail(activeModel: Model?, modelId: String, idleUnloadedModelName: String?): String? {
-    val currentId = activeModel?.name ?: idleUnloadedModelName
+    val currentId = chatModelName(activeModel, idleUnloadedModelName)
     if (currentId == null || !currentId.equals(modelId, ignoreCase = true)) return null
     return buildAnthropicModelJson(currentId, ServerMetrics.modelCreatedAtEpoch.value)
   }
+
+  private fun chatModelName(activeModel: Model?, idleUnloadedModelName: String?): String? =
+    if (isMainEmbedding()) null else activeModel?.name ?: idleUnloadedModelName
 
   private fun buildAnthropicModelJson(modelId: String, createdAtEpochSeconds: Long): String {
     val escapedId = BridgeUtils.escapeSseText(modelId)

@@ -216,4 +216,20 @@ class ServerConfigParsingTest {
     assertTrue(ex != null)
     assertEquals("default_seed", ex!!.fieldName)
   }
+
+  /** Another size would stop the next load of the model, and nobody may be at the phone. */
+  @Test
+  fun anEmbeddingModelTakesOnlyItsOwnSizes() {
+    fun rejected(body: String, sizes: List<Int> = listOf(512, 2048)): String? {
+      val obj = Json.parseToJsonElement(body).jsonObject
+      return try {
+        rejectSettingsOfEmbeddingModel(obj, sizes, parseConfigInt(obj, "max_tokens"))
+        null
+      } catch (e: ConfigFieldException) { e.fieldName }
+    }
+    assertNull(rejected("""{"max_tokens":512,"keep_alive_minutes":5}"""))
+    assertEquals("max_tokens", rejected("""{"max_tokens":1000}"""))
+    assertEquals("max_tokens", rejected("""{"max_tokens":512}""", sizes = emptyList()))
+    assertEquals("temperature", rejected("""{"temperature":0.5}"""))
+  }
 }

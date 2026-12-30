@@ -16,6 +16,10 @@
 
 package com.ollitert.llm.server.service
 
+import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.common.EmbeddingSettings
+import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
@@ -393,5 +397,53 @@ class PayloadBuildersTest {
     assertEquals(JsonNull, obj["first_id"])
     assertEquals(JsonNull, obj["last_id"])
     assertEquals(false, obj["has_more"]!!.jsonPrimitive.content.toBooleanStrict())
+  }
+
+  // ── Models next to each other ──────────────────────────────────────────
+
+  @Test
+  fun modelEndpointsShowTheEmbeddingModelNextToTheChatModel() {
+    val json = Json { encodeDefaults = true }
+    fun list(second: SecondModelState): List<Pair<String, Boolean>> {
+      ServerMetrics.setSecondModel(second)
+      val body = PayloadBuilders.modelsList(Model(name = "Chat"), idleUnloadedModelName = null, json)
+      return Json.decodeFromString<LlmHttpModelList>(body).data.map { it.id to it.capabilities.embedding }
+    }
+    try {
+      assertEquals(listOf("Chat" to false), list(SecondModelState.Loading("Embed")))
+      assertEquals(listOf("Chat" to false, "Embed" to true), list(SecondModelState.Loading("Embed", isReload = true)))
+      val running = SecondModelState.Running("Embed")
+      assertEquals(listOf("Chat" to false, "Embed" to true), list(running))
+      // An idle model loads again with the next request.
+      assertEquals(listOf("Chat" to false, "Embed" to true), list(running.copy(isIdleUnloaded = true)))
+      assertNotNull(PayloadBuilders.modelDetail(null, "embed", json, idleUnloadedModelName = "Chat"))
+      assertNotNull(PayloadBuilders.modelDetail(null, "chat", json, idleUnloadedModelName = "Chat"))
+      assertNull(PayloadBuilders.modelDetail(null, "other", json, idleUnloadedModelName = "Chat"))
+    } finally {
+      ServerMetrics.resetForTesting()
+    }
+  }
+
+  @Test
+  fun healthShowsTheEmbeddingModelInEachSetup() {
+    fun embedding(mainName: String? = "Chat"): Pair<String?, String?> {
+      val health = Json.parseToJsonElement(PayloadBuilders.health(null, idleUnloadedModelName = mainName)).jsonObject
+      return health["embedding_model"]?.jsonPrimitive?.content to health["embedding_model_status"]?.jsonPrimitive?.content
+    }
+    try {
+      assertEquals(null to null, embedding())
+      ServerMetrics.setSecondModel(SecondModelState.Running("Embed"))
+      assertEquals("Embed" to "ok", embedding())
+      ServerMetrics.setSecondModel(SecondModelState.Failed("Embed", "text"))
+      assertEquals("Embed" to "error", embedding())
+
+      ServerMetrics.setSecondModel(SecondModelState.None)
+      ServerMetrics.setMainEmbeddingSettings(EmbeddingSettings())
+      assertEquals("Main" to "stopped", embedding(mainName = "Main"))
+      // Anthropic clients can only chat.
+      assertNull(PayloadBuilders.anthropicModelDetail(null, "Main", idleUnloadedModelName = "Main"))
+    } finally {
+      ServerMetrics.resetForTesting()
+    }
   }
 }

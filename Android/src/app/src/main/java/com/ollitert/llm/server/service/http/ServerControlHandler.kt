@@ -39,6 +39,7 @@ import com.ollitert.llm.server.data.prefs.configTemperature
 import com.ollitert.llm.server.data.prefs.configThinkingEnabled
 import com.ollitert.llm.server.data.prefs.configTopK
 import com.ollitert.llm.server.data.prefs.configTopP
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.llmSupportThinking
 import com.ollitert.llm.server.data.prefs.maxTokensInt
 import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
@@ -144,6 +145,7 @@ class ServerControlHandler(
     if (model != null && !model.llmSupportThinking) {
       return httpBadRequest("Model does not support thinking")
     }
+    if (modelLifecycle.keepAliveUnloadedModel?.isEmbedding == true) return httpBadRequest("Model does not support thinking")
     val currentState: Boolean
     val requestedState: Boolean
     val updatedConfig: Map<String, Any>
@@ -212,8 +214,10 @@ class ServerControlHandler(
           knownModel?.configValues.orEmpty() + base, knownModel?.fixedContextTokens,
           reqTemperature, reqMaxTokens, reqTopK, reqTopP,
         )
+        if (knownModel?.isEmbedding == true) rejectSettingsOfEmbeddingModel(obj, knownModel.embeddingSizes.maxTokens, reqMaxTokens)
         val configUpdate = mergeInferenceConfig(
           base, model, reqTemperature, reqMaxTokens, reqTopK, reqTopP, reqThinking, reqThinkingBudget,
+          isMaxTokensChecked = knownModel?.isEmbedding == true,
         )
         val changes = configUpdate.changes.toMutableList()
         val behaviorUpdates = parseBehaviorToggleUpdates(obj, changes)
@@ -260,6 +264,7 @@ class ServerControlHandler(
     reqTopP: Double?,
     reqThinking: Boolean?,
     reqThinkingBudget: Int? = null,
+    isMaxTokensChecked: Boolean = false,
   ): InferenceConfigUpdate {
     val updated = currentConfig.toMutableMap()
     val changes = mutableListOf<String>()
@@ -272,7 +277,7 @@ class ServerControlHandler(
     }
     reqMaxTokens?.let { raw ->
       val old = currentConfig.maxTokensInt()
-      val v = model?.fixedContextTokens ?: clampMaxTokens(raw)
+      val v = model?.fixedContextTokens ?: if (isMaxTokensChecked) raw else clampMaxTokens(raw)
       updated[ConfigKeys.MAX_TOKENS.id] = v
       changes.add("Max Tokens: ${old ?: "unset"} → $v")
     }
@@ -459,6 +464,21 @@ internal fun rejectSettingsOfNpuModel(
     throw ConfigFieldException(it.first, "no value, because the NPU does not use this setting")
   }
 }
+
+/** Throws for a value that an embedding model does not use, or that would stop its next load. */
+internal fun rejectSettingsOfEmbeddingModel(obj: JsonObject, supportedMaxTokens: List<Int>, maxTokens: Int?) {
+  CHAT_ONLY_FIELDS.firstOrNull(obj::containsKey)?.let {
+    throw ConfigFieldException(it, "no value, because an embedding model does not use this setting")
+  }
+  if (maxTokens != null && maxTokens !in supportedMaxTokens) {
+    val expected = if (supportedMaxTokens.isEmpty()) "no value, because the model file does not show its sizes"
+      else "one of the sizes of this model: ${supportedMaxTokens.joinToString()}"
+    throw ConfigFieldException("max_tokens", expected)
+  }
+}
+
+private val CHAT_ONLY_FIELDS =
+  listOf("temperature", "top_k", "top_p", "thinking_enabled", "thinking_budget", "system_prompt")
 
 fun parseConfigDouble(obj: JsonObject, field: String): Double? {
   if (!obj.containsKey(field)) return null
