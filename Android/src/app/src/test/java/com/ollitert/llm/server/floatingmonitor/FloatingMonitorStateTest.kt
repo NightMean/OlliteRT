@@ -102,13 +102,39 @@ class FloatingMonitorStateTest {
     assertEquals(placement.yFraction, restored.yFraction, 0.001f)
   }
 
-  @Test fun `bottom footer taps expand model details`() {
-    assertFalse(isFloatingMonitorFooterTap(tapY = 149f, monitorHeightPx = 188, footerHeightPx = 38))
-    assertTrue(isFloatingMonitorFooterTap(tapY = 150f, monitorHeightPx = 188, footerHeightPx = 38))
+  @Test fun `model cards stay inside the box and never overlap`() {
+    val settings = FloatingInferenceSettings(temperature = 0.7, topP = 0.95, topK = 64, maxTokens = 4096)
+    val withBudget = settings.copy(thinkingBudget = 1024)
+    val model = { details: FloatingInferenceSettings -> MonitorModel("Model", "CHAT", monitorDetails(details)) }
+    val sections = listOf(
+      listOf(model(FloatingInferenceSettings())),
+      listOf(model(settings)),
+      listOf(model(withBudget)),
+      listOf(model(withBudget), model(settings)),
+    )
+
+    for (models in sections) {
+      val section = layoutModelSection(models, expanded = true)
+      val boxBottom = ModelSectionLayout.BOX_TOP + section.boxHeight
+      val cards = section.models.flatMap { it.cards }
+
+      assertEquals(models.sumOf { it.details.size }, cards.size)
+      assertTrue(cards.all { it.x >= 12f && it.x + it.width <= 236f && it.y + ModelSectionLayout.CARD_HEIGHT <= boxBottom })
+      cards.zipWithNext { first, second ->
+        assertTrue(second.y >= first.y + ModelSectionLayout.CARD_HEIGHT || second.x >= first.x + first.width)
+      }
+      section.models.zipWithNext { above, below ->
+        val lastCard = above.cards.last()
+        assertTrue(checkNotNull(below.separatorY) > lastCard.y + ModelSectionLayout.CARD_HEIGHT)
+        assertTrue(below.nameBaseline > below.separatorY)
+      }
+    }
+    assertEquals(218, layoutModelSection(sections[2], expanded = false).monitorHeight)
+    assertEquals(314, layoutModelSection(sections[2], expanded = true).monitorHeight)
   }
 
   @Test fun `details exclude inference settings already shown as badges`() {
-    val details = floatingMonitorDetails(
+    val details = monitorDetails(
       FloatingInferenceSettings(
         temperature = 0.75,
         maxTokens = 32_000,
@@ -121,10 +147,10 @@ class FloatingMonitorStateTest {
 
     assertEquals(
       listOf("TEMPERATURE", "TOP P", "TOP K", "MAX TOKENS", "THINKING BUDGET"),
-      details.map(AdditionalMonitorDetail::label),
+      details.map(MonitorDetail::label),
     )
     assertFalse(details.any { it.label == "THINKING" })
-    assertEquals(listOf(1, 1, 1, 1, 2), details.map(AdditionalMonitorDetail::columnSpan))
+    assertEquals(listOf(1, 1, 1, 1, 2), details.map(MonitorDetail::columnSpan))
   }
 
   @Test fun `formats decode speed with its unit`() {

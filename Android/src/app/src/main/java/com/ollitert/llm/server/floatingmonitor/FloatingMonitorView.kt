@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -51,7 +52,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import com.ollitert.llm.server.common.FloatingInferenceSettings
+import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 import com.ollitert.llm.server.ui.common.StatusPill
@@ -72,12 +73,14 @@ internal class FloatingMonitorView(
 ) : FrameLayout(context), LifecycleOwner {
   private val density = resources.displayMetrics.density
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val modelIcon = ContextCompat.getDrawable(context, R.drawable.ic_model)?.mutate()?.apply { setTint(ACCENT_COLOR) }
   private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
   private val overlayViewTreeOwner = OverlayViewTreeOwner()
   private var snapshot = FloatingMonitorSnapshot()
   private var headerSnapshot by mutableStateOf(snapshot)
   private var nowElapsedMs = 0L
   private var expanded = false
+  private var modelSection = layoutModelSection(listOf(chatModel()), expanded)
   private var downRawX = 0f
   private var downRawY = 0f
   private var startWindowX = 0
@@ -85,7 +88,7 @@ internal class FloatingMonitorView(
   private var dragging = false
 
   val desiredWidthPx = dp(248)
-  val desiredHeightPx get() = dp(if (expanded) expandedFooterYDp() + 16 else 188)
+  val desiredHeightPx get() = dp(modelSection.monitorHeight)
 
   init {
     setLayerType(LAYER_TYPE_SOFTWARE, null)
@@ -109,17 +112,28 @@ internal class FloatingMonitorView(
   override val lifecycle: Lifecycle get() = overlayViewTreeOwner.lifecycle
 
   fun render(snapshot: FloatingMonitorSnapshot, nowElapsedMs: Long) {
-    val previousHeightPx = desiredHeightPx
     this.snapshot = snapshot
     headerSnapshot = snapshot
     this.nowElapsedMs = nowElapsedMs
-    // The number of model details changes with the model.
+    updateModelSection()
+    invalidate()
+  }
+
+  /** The number of model details changes with the model, and so does the height. */
+  private fun updateModelSection() {
+    val previousHeightPx = desiredHeightPx
+    modelSection = layoutModelSection(listOf(chatModel()), expanded)
     if (desiredHeightPx != previousHeightPx) {
       requestLayout()
       onSizeChanged()
     }
-    invalidate()
   }
+
+  private fun chatModel() = MonitorModel(
+    name = snapshot.modelName ?: "No model",
+    role = "CHAT",
+    details = monitorDetails(snapshot.inferenceSettings),
+  )
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
     super.onMeasure(
@@ -149,13 +163,12 @@ internal class FloatingMonitorView(
     paint.clearShadowLayer()
     paint.style = Paint.Style.STROKE
     paint.strokeWidth = dp(1).toFloat()
-    paint.color = Color.rgb(68, 71, 70)
+    paint.color = OUTLINE_COLOR
     canvas.drawRoundRect(RectF(.5f, .5f, width - .5f, height - .5f), dp(22).toFloat(), dp(22).toFloat(), paint)
     paint.style = Paint.Style.FILL
 
     drawMetrics(canvas)
-    if (expanded) drawAdditionalMetrics(canvas)
-    drawFooter(canvas)
+    drawModelSection(canvas)
   }
 
   private fun drawMetrics(canvas: Canvas) {
@@ -188,74 +201,95 @@ internal class FloatingMonitorView(
     )
   }
 
-  private fun metric(canvas: Canvas, x: Float, y: Float, width: Float, height: Float, value: String, label: String) {
-    paint.color = Color.rgb(40, 42, 44)
-    canvas.drawRoundRect(RectF(x, y, x + width, y + height), dp(16).toFloat(), dp(16).toFloat(), paint)
-    paint.color = Color.rgb(229, 226, 227)
-    val contentLeft = x + dp(10)
-    val contentRight = x + width - dp(10)
-    val fittedValue = fitMonitorMetricText(
-      value = value,
-      availableWidthPx = contentRight - contentLeft,
-      measureWidth = { text, sizeDp ->
-        paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        paint.textSize = dp(sizeDp).toFloat()
-        paint.measureText(text)
-      },
-    )
+  private fun metric(
+    canvas: Canvas,
+    x: Float,
+    y: Float,
+    width: Float,
+    height: Float,
+    value: String,
+    label: String,
+    style: CardStyle = CardStyle.METRIC,
+  ) {
+    paint.color = style.color
+    canvas.drawRoundRect(RectF(x, y, x + width, y + height), dp(style.cornerRadius).toFloat(), dp(style.cornerRadius).toFloat(), paint)
+    paint.color = VALUE_COLOR
+    val contentLeft = x + dp(style.padding)
+    val contentRight = x + width - dp(style.padding)
+    val fittedValue = fitText(value, contentRight - contentLeft, maxSizeDp = style.valueSize)
     canvas.save()
-    canvas.clipRect(contentLeft, y + dp(4), contentRight, y + dp(29))
-    drawText(canvas, fittedValue.value, contentLeft, y + dp(23), fittedValue.sizeDp, true)
+    canvas.clipRect(contentLeft, y + dp(4), contentRight, y + dp(style.valueBaseline + 6))
+    drawText(canvas, fittedValue.value, contentLeft, y + dp(style.valueBaseline), fittedValue.sizeDp, true)
     canvas.restore()
-    paint.color = Color.rgb(194, 198, 216)
-    drawText(canvas, label, x + dp(10), y + dp(40), 7, false)
+    paint.color = LABEL_COLOR
+    drawText(canvas, label, contentLeft, y + dp(style.labelBaseline), 7, false)
   }
 
-  private fun drawAdditionalMetrics(canvas: Canvas) {
-    val values = floatingMonitorDetails(snapshot.inferenceSettings)
-    val gap = dp(6)
+  private fun fitText(text: String, availableWidthPx: Float, maxSizeDp: Int): MonitorMetricText = fitMonitorMetricText(
+    value = text,
+    availableWidthPx = availableWidthPx,
+    measureWidth = { candidate, sizeDp ->
+      paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+      paint.textSize = dp(sizeDp).toFloat()
+      paint.measureText(candidate)
+    },
+    maxSizeDp = maxSizeDp,
+  )
+
+  private fun drawModelSection(canvas: Canvas) {
+    val section = modelSection
     val left = dp(12).toFloat()
-    val top = dp(170).toFloat()
-    val cellWidth = (width - dp(24) - gap * 2) / 3f
-    var row = 0
-    var column = 0
-    values.forEach { metric ->
-      if (column + metric.columnSpan > 3) {
-        row++
-        column = 0
+    val right = width - dp(12).toFloat()
+    val top = px(ModelSectionLayout.BOX_TOP)
+    val radius = px(section.cornerRadius)
+    paint.color = CARD_COLOR
+    canvas.drawRoundRect(RectF(left, top, right, top + px(section.boxHeight)), radius, radius, paint)
+
+    section.models.forEach { placed ->
+      placed.separatorY?.let { y ->
+        paint.color = OUTLINE_COLOR
+        canvas.drawRect(left + dp(8), px(y), right - dp(8), px(y) + dp(1), paint)
       }
-      val x = left + column * (cellWidth + gap)
-      val y = top + row * dp(54)
-      val metricWidth = cellWidth * metric.columnSpan + gap * (metric.columnSpan - 1)
-      metric(canvas, x, y, metricWidth, dp(48).toFloat(), metric.value, metric.label)
-      column += metric.columnSpan
-      if (column == 3) {
-        row++
-        column = 0
+      drawModelName(canvas, placed, right - dp(10))
+      placed.cards.forEach { card ->
+        metric(
+          canvas, px(card.x), px(card.y), px(card.width), px(ModelSectionLayout.CARD_HEIGHT),
+          card.detail.value, card.detail.label, CardStyle.MODEL_DETAIL,
+        )
       }
     }
+    drawCaption(canvas, px(section.captionBaseline))
   }
 
-  private fun drawFooter(canvas: Canvas) {
-    val footerY = if (expanded) dp(expandedFooterYDp()) else dp(172)
-    paint.color = Color.rgb(194, 198, 216)
-    drawDisclosureChevron(canvas, dp(14).toFloat(), footerY - dp(3), expanded)
-    drawText(canvas, "MODEL DETAILS", dp(21).toFloat(), footerY.toFloat(), 8, true)
-    val model = snapshot.modelName ?: "No model"
-    paint.textSize = dp(8).toFloat()
+  private fun drawModelName(canvas: Canvas, placed: ModelSectionLayout.PlacedModel, right: Float) {
+    val baseline = px(placed.nameBaseline)
+    modelIcon?.let { icon ->
+      val iconTop = (baseline - px(9.6f)).toInt()
+      icon.setBounds(dp(21), iconTop, dp(21) + dp(12), iconTop + dp(12))
+      icon.draw(canvas)
+    }
+    paint.typeface = android.graphics.Typeface.DEFAULT
+    paint.textSize = dp(7).toFloat()
+    val roleX = right - paint.measureText(placed.model.role)
+    paint.color = LABEL_COLOR
+    drawText(canvas, placed.model.role, roleX, baseline - px(0.8f), 7, false)
+
+    val nameX = dp(38).toFloat()
+    val name = fitText(placed.model.name, roleX - dp(8) - nameX, maxSizeDp = 10)
+    paint.color = VALUE_COLOR
+    drawText(canvas, name.value, nameX, baseline, name.sizeDp, true)
+  }
+
+  private fun drawCaption(canvas: Canvas, baseline: Float) {
+    val caption = "MODEL DETAILS"
+    val captionOffset = dp(10)
     paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
-    val modelX = width - dp(14) - paint.measureText(model)
-    paint.color = Color.rgb(229, 226, 227)
-    drawText(canvas, model, modelX, footerY, 8, true)
+    paint.textSize = dp(8).toFloat()
+    val left = (width - captionOffset - paint.measureText(caption)) / 2f
+    paint.color = LABEL_COLOR
+    drawDisclosureChevron(canvas, left + dp(3), baseline - dp(3), expanded)
+    drawText(canvas, caption, left + captionOffset, baseline, 8, true)
   }
-
-  private fun expandedFooterYDp(): Int {
-    val rows = additionalMetricRowCount(floatingMonitorDetails(snapshot.inferenceSettings))
-    return 170 + rows * 54 + 16
-  }
-
-  private fun drawText(canvas: Canvas, text: String, x: Float, baseline: Int, size: Int, bold: Boolean) =
-    drawText(canvas, text, x, baseline.toFloat(), size, bold)
 
   private fun drawText(canvas: Canvas, text: String, x: Float, baseline: Float, size: Int, bold: Boolean) {
     paint.textSize = dp(size).toFloat()
@@ -263,7 +297,7 @@ internal class FloatingMonitorView(
     canvas.drawText(text, x, baseline, paint)
   }
 
-  private fun drawDisclosureChevron(canvas: Canvas, x: Float, centerY: Int, expanded: Boolean) {
+  private fun drawDisclosureChevron(canvas: Canvas, x: Float, centerY: Float, expanded: Boolean) {
     paint.style = Paint.Style.STROKE
     paint.strokeCap = Paint.Cap.ROUND
     paint.strokeWidth = dp(1).toFloat()
@@ -302,14 +336,10 @@ internal class FloatingMonitorView(
       MotionEvent.ACTION_UP -> {
         if (dragging) {
           persistPlacement(params)
-        } else if (isFloatingMonitorFooterTap(
-            tapY = event.y,
-            monitorHeightPx = height,
-            footerHeightPx = dp(38),
-          )) {
+        } else if (event.y >= px(ModelSectionLayout.BOX_TOP)) {
           expanded = !expanded
-          requestLayout()
-          onSizeChanged()
+          updateModelSection()
+          invalidate()
         } else {
           onOpenApp()
         }
@@ -324,47 +354,28 @@ internal class FloatingMonitorView(
   }
 
   private fun dp(value: Int): Int = (value * density).toInt()
+
+  private fun px(valueDp: Float): Float = valueDp * density
 }
 
-internal data class AdditionalMonitorDetail(
-  val label: String,
-  val value: String,
-  val columnSpan: Int = 1,
-)
+private val CARD_COLOR = Color.rgb(40, 42, 44)
+private val OUTLINE_COLOR = Color.rgb(68, 71, 70)
+private val VALUE_COLOR = Color.rgb(229, 226, 227)
+private val LABEL_COLOR = Color.rgb(194, 198, 216)
+private val ACCENT_COLOR = Color.rgb(175, 198, 255)
 
-private fun additionalMetricRowCount(metrics: List<AdditionalMonitorDetail>): Int {
-  if (metrics.isEmpty()) return 1
-  var rows = 0
-  var columnsUsed = 0
-  metrics.forEach { metric ->
-    if (columnsUsed + metric.columnSpan > 3) {
-      rows++
-      columnsUsed = 0
-    }
-    columnsUsed += metric.columnSpan
-    if (columnsUsed == 3) {
-      rows++
-      columnsUsed = 0
-    }
-  }
-  return if (columnsUsed == 0) rows else rows + 1
+/** All sizes are dp. A card inside the model box is lighter and smaller than a card on the monitor. */
+private enum class CardStyle(
+  val color: Int,
+  val cornerRadius: Int,
+  val padding: Int,
+  val valueSize: Int,
+  val valueBaseline: Int,
+  val labelBaseline: Int,
+) {
+  METRIC(CARD_COLOR, cornerRadius = 16, padding = 10, valueSize = 16, valueBaseline = 23, labelBaseline = 40),
+  MODEL_DETAIL(Color.rgb(53, 52, 54), cornerRadius = 11, padding = 8, valueSize = 14, valueBaseline = 20, labelBaseline = 33),
 }
-
-internal fun floatingMonitorDetails(settings: FloatingInferenceSettings): List<AdditionalMonitorDetail> =
-  listOfNotNull(
-    settings.temperature?.let { AdditionalMonitorDetail("TEMPERATURE", "%.2f".format(java.util.Locale.US, it)) },
-    settings.topP?.let { AdditionalMonitorDetail("TOP P", "%.2f".format(java.util.Locale.US, it)) },
-    settings.topK?.let { AdditionalMonitorDetail("TOP K", it.toString()) },
-    settings.maxTokens?.let { AdditionalMonitorDetail("MAX TOKENS", it.toString()) },
-    settings.thinkingBudget?.let { AdditionalMonitorDetail("THINKING BUDGET", it.toString(), columnSpan = 2) },
-  )
-
-/** The bottom footer is the model-details control, preserving its broad original tap target. */
-internal fun isFloatingMonitorFooterTap(
-  tapY: Float,
-  monitorHeightPx: Int,
-  footerHeightPx: Int,
-): Boolean = tapY >= monitorHeightPx - footerHeightPx
 
 /**
  * An application overlay is not attached to an Activity, so it must provide the

@@ -47,8 +47,8 @@ internal data class MonitorMetricText(
 )
 
 /**
- * Keeps metric values inside their cards without making normal values smaller.
- * The ellipsis branch is only for unusually long values on a very narrow display.
+ * Keeps a value or a model name inside its space without making a normal one smaller.
+ * A text that does not fit in the smallest size ends with an ellipsis.
  */
 internal fun fitMonitorMetricText(
   value: String,

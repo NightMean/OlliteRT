@@ -67,7 +67,7 @@ com.ollitert.llm.server/
 │   ├── repository/     # Repository-facing interfaces + Default implementations, RequestLogStore
 │   └── storage/        # Local model file management, DownloadConstants, storage utils
 ├── di/                 # Hilt dependency injection modules + dispatcher qualifiers
-├── floatingmonitor/    # Optional movable overlay monitor (controller, permission, state, view)
+├── floatingmonitor/    # Optional movable overlay monitor (controller, model section, permission, state, view)
 ├── runtime/            # LiteRT SDK bridge (ServerLlmModelHelper, LiteRtEngineFactory, GPU probe)
 ├── service/            # Foreground service, HTTP server, request handling, inference
 │   ├── formats/        # Streaming & protocol format encoders
