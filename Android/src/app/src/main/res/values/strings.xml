@@ -291,6 +291,10 @@
   <string name="notif_thermal_waiting">Waiting for thermal readings</string>
   <string name="notif_thermal_waiting_battery">Waiting for a battery reading below %1$d °C</string>
   <string name="notif_server_body_model">Model: %1$s</string>
+  <string name="notif_server_body_embedding">Embedding: %1$s</string>
+  <string name="notif_server_body_embedding_loading">Embedding: %1$s (loading…)</string>
+  <string name="notif_server_body_embedding_failed">Embedding model could not load. Open the app for details</string>
+  <string name="notif_server_body_two_models">Models: %1$s + %2$s</string>
   <plurals name="notif_server_body_requests">
     <item quantity="one">Requests: %1$d request</item>
     <item quantity="other">Requests: %1$d requests</item>

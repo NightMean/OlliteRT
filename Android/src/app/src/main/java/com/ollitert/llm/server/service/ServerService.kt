@@ -227,6 +227,7 @@ class ServerService : Service() {
       thermalProtection.configure()
       // Capture the initial reading before the model load can publish its notification.
       serviceScope.launch(start = CoroutineStart.UNDISPATCHED) { notificationManager.observeThermalChanges() }
+      serviceScope.launch { notificationManager.observeSecondModelChanges() }
     } catch (e: Exception) {
       Log.e(TAG, "Service initialization failed — stopping immediately", e)
       stopSelf()

@@ -19,6 +19,7 @@ package com.ollitert.llm.server.service
 import android.content.Context
 import android.content.res.Resources
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.isNotifShowRequestCount
@@ -47,6 +48,13 @@ class NotificationHelperTest {
     every { context.getString(R.string.notif_server_body_model, any<String>()) } answers {
       "Model: ${secondArg<Array<out Any>>().single()}"
     }
+    every { context.getString(R.string.notif_server_body_embedding, any<String>()) } answers {
+      "Embedding: ${secondArg<Array<out Any>>().single()}"
+    }
+    every { context.getString(R.string.notif_server_body_two_models, any<String>(), any<String>()) } answers {
+      "Models: ${secondArg<Array<out Any>>().joinToString(" + ")}"
+    }
+    every { context.getString(R.string.notif_server_body_embedding_failed) } returns "Embedding failed"
     every { context.getString(R.string.notif_server_body_url, any<String>()) } answers {
       "URL: ${secondArg<Array<out Any>>().single()}"
     }
@@ -94,5 +102,27 @@ class NotificationHelperTest {
     )
 
     assertEquals("4 requests\nModel: Gemma-3\nURL: http://127.0.0.1:8000/v1\nUpdate: 1.2.0", text)
+  }
+
+  @Test
+  fun secondModelHasItsOwnLineOnlyWhenExpanded() {
+    var showCount = false
+    every { ServerPrefs.isNotifShowRequestCount(context) } answers { showCount }
+    fun text(second: SecondModelState, collapsed: Boolean) = NotificationHelper.buildRunningNotificationText(
+      context = context,
+      modelName = "Gemma-3",
+      endpointUrl = "http://127.0.0.1:8000/v1",
+      cachedUpdateVersion = null,
+      secondModel = second,
+      collapsed = collapsed,
+    )
+
+    val running = SecondModelState.Running("Embedder")
+    assertEquals("Model: Gemma-3\nEmbedding: Embedder\nURL: http://127.0.0.1:8000/v1", text(running, collapsed = false))
+    assertEquals("Models: Gemma-3 + Embedder", text(running, collapsed = true))
+    assertEquals("Model: Gemma-3\nURL: http://127.0.0.1:8000/v1", text(SecondModelState.None, collapsed = true))
+    showCount = true
+    assertEquals("0 requests · Models: Gemma-3 + Embedder", text(running, collapsed = true))
+    assertEquals("Embedding failed", text(SecondModelState.Failed("Embedder", "Not enough memory"), collapsed = true))
   }
 }

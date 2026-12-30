@@ -17,6 +17,7 @@
 
 package com.ollitert.llm.server.service
 
+import com.ollitert.llm.server.common.SecondModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.service.thermal.ThermalPause
 import com.ollitert.llm.server.service.thermal.ThermalSnapshot
@@ -66,6 +67,8 @@ object NotificationHelper {
   /**
    * Builds a foreground notification. Does not post it — the caller must
    * pass it to [android.app.Service.startForeground] or [NotificationManager.notify].
+   *
+   * @param collapsedText Shown until the user expands the notification. Android puts it in one line and cuts the end.
    */
   fun build(
     context: Context,
@@ -77,10 +80,11 @@ object NotificationHelper {
     resetPositionIntent: PendingIntent? = null,
     showProgress: Boolean = false,
     onlyAlertOnce: Boolean = false,
+    collapsedText: String = text,
   ): Notification {
     val builder = NotificationCompat.Builder(context, CHANNEL_ID)
       .setContentTitle(title)
-      .setContentText(text)
+      .setContentText(collapsedText)
       .setStyle(NotificationCompat.BigTextStyle().bigText(text))
       .setSmallIcon(R.mipmap.ic_launcher_monochrome)
       .setContentIntent(contentIntent)
@@ -116,8 +120,11 @@ object NotificationHelper {
     resetPositionIntent: PendingIntent? = null,
     showProgress: Boolean = false,
     onlyAlertOnce: Boolean = false,
+    collapsedText: String = text,
   ) {
-    val notification = build(context, title, text, contentIntent, stopIntent, copyIntent, resetPositionIntent, showProgress, onlyAlertOnce)
+    val notification = build(
+      context, title, text, contentIntent, stopIntent, copyIntent, resetPositionIntent, showProgress, onlyAlertOnce, collapsedText,
+    )
     val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
     if (mgr == null) {
       Log.e(TAG, "NotificationManager unavailable — cannot update notification")
@@ -141,6 +148,8 @@ object NotificationHelper {
   internal fun refreshRunning(
     context: Context,
     modelName: String,
+    isEmbedding: Boolean,
+    secondModel: SecondModelState,
     endpointUrl: String,
     contentIntent: PendingIntent,
     stopIntent: PendingIntent?,
@@ -149,12 +158,15 @@ object NotificationHelper {
     cachedUpdateVersion: String?,
     thermal: ThermalSnapshot?,
   ) {
-    val text = buildRunningNotificationText(
+    fun text(collapsed: Boolean) = buildRunningNotificationText(
       context = context,
       modelName = modelName,
+      isEmbedding = isEmbedding,
+      secondModel = secondModel,
       endpointUrl = endpointUrl,
       cachedUpdateVersion = cachedUpdateVersion,
       thermal = thermal,
+      collapsed = collapsed,
     )
     val title = when {
       thermal?.waitingForReading == true -> R.string.notif_server_paused_title
@@ -164,7 +176,8 @@ object NotificationHelper {
     update(
       context = context,
       title = context.getString(title),
-      text = text,
+      text = text(collapsed = false),
+      collapsedText = text(collapsed = true),
       contentIntent = contentIntent,
       stopIntent = stopIntent,
       copyIntent = copyIntent,
@@ -173,37 +186,56 @@ object NotificationHelper {
     )
   }
 
+  /** @param collapsed With two models, leaves out what Android would cut from its single line. */
   internal fun buildRunningNotificationText(
     context: Context,
     modelName: String,
     endpointUrl: String,
     cachedUpdateVersion: String?,
     thermal: ThermalSnapshot? = null,
-  ): String = buildString {
-    // Android usually shows only the first line when the notification is collapsed.
-    if (thermal?.pause == ThermalPause.ANDROID) {
-      appendLine(context.getString(R.string.notif_thermal_android))
-    }
-    if (thermal?.batteryHot == true) {
-      val battery = thermal.batteryTenthsC
-      appendLine(
-        if (battery == null) context.getString(R.string.notif_thermal_waiting_battery, thermal.resumeBelowC)
-        else context.getString(R.string.notif_thermal_battery, battery / 10.0, thermal.resumeBelowC),
-      )
-    } else if (thermal?.pause == ThermalPause.UNAVAILABLE) {
-      appendLine(context.getString(R.string.notif_thermal_waiting))
-    }
-    if (ServerPrefs.isNotifShowRequestCount(context)) {
-      val count = ServerMetrics.requestCount.value
-      append(context.resources.getQuantityString(R.plurals.notif_server_body_requests, count.toInt(), count))
-      append("\n")
-    }
-    append(context.getString(R.string.notif_server_body_model, modelName))
-    append("\n")
-    append(context.getString(R.string.notif_server_body_url, endpointUrl))
-    if (cachedUpdateVersion != null) {
-      append("\n")
-      append(context.getString(R.string.notif_server_body_update, cachedUpdateVersion.removePrefix("v")))
-    }
+    isEmbedding: Boolean = false,
+    secondModel: SecondModelState = SecondModelState.None,
+    collapsed: Boolean = false,
+  ): String {
+    val short = collapsed && secondModel != SecondModelState.None
+    return buildList {
+      // Problems come first, because Android cuts the end when the notification is collapsed.
+      if (thermal?.pause == ThermalPause.ANDROID) {
+        add(context.getString(R.string.notif_thermal_android))
+      }
+      if (thermal?.batteryHot == true) {
+        val battery = thermal.batteryTenthsC
+        add(
+          if (battery == null) context.getString(R.string.notif_thermal_waiting_battery, thermal.resumeBelowC)
+          else context.getString(R.string.notif_thermal_battery, battery / 10.0, thermal.resumeBelowC),
+        )
+      } else if (thermal?.pause == ThermalPause.UNAVAILABLE) {
+        add(context.getString(R.string.notif_thermal_waiting))
+      }
+      if (secondModel is SecondModelState.Failed) {
+        add(context.getString(R.string.notif_server_body_embedding_failed))
+        if (short) return@buildList
+      }
+      if (ServerPrefs.isNotifShowRequestCount(context)) {
+        val count = ServerMetrics.requestCount.value
+        add(context.resources.getQuantityString(R.plurals.notif_server_body_requests, count.toInt(), count))
+      }
+      if (short && secondModel is SecondModelState.Running) {
+        add(context.getString(R.string.notif_server_body_two_models, modelName, secondModel.modelName))
+      } else {
+        add(context.getString(if (isEmbedding) R.string.notif_server_body_embedding else R.string.notif_server_body_model, modelName))
+      }
+      if (short) return@buildList
+      when (secondModel) {
+        is SecondModelState.Running -> add(context.getString(R.string.notif_server_body_embedding, secondModel.modelName))
+        is SecondModelState.Loading -> add(context.getString(R.string.notif_server_body_embedding_loading, secondModel.modelName))
+        is SecondModelState.Waiting -> add(context.getString(R.string.notif_server_body_embedding_loading, secondModel.modelName))
+        is SecondModelState.Failed, SecondModelState.None -> Unit
+      }
+      add(context.getString(R.string.notif_server_body_url, endpointUrl))
+      if (cachedUpdateVersion != null) {
+        add(context.getString(R.string.notif_server_body_update, cachedUpdateVersion.removePrefix("v")))
+      }
+    }.joinToString(if (short) " · " else "\n")
   }
 }
