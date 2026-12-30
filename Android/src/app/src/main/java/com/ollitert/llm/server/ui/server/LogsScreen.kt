@@ -391,13 +391,15 @@ fun LogsScreen(
         var autoScrollEnabled by remember { mutableStateOf(true) }
 
         LaunchedEffect(Unit) {
+          // Not the index of the first card: that card can be higher than the screen, and a new
+          // request must not pull the list away while the user reads inside it.
           snapshotFlow {
-            listState.isScrollInProgress to listState.firstVisibleItemIndex
-          }.collect { (scrolling, firstIndex) ->
-            if (scrolling && firstIndex > 0 && !isProgrammaticScroll) {
+            listState.isScrollInProgress to listState.canScrollBackward
+          }.collect { (scrolling, isBelowTop) ->
+            if (scrolling && isBelowTop && !isProgrammaticScroll) {
               autoScrollEnabled = false
             }
-            if (firstIndex == 0 && !scrolling) {
+            if (!isBelowTop && !scrolling) {
               unseenCount = 0
               autoScrollEnabled = true
             }
