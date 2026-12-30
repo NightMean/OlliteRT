@@ -188,7 +188,9 @@ class ServerControlHandler(
       val currentConfig = if (model != null) {
         model.configValues
       } else {
-        ServerPrefs.getInferenceConfig(serviceContext, modelPrefsKey) ?: emptyMap()
+        // Without changes by the user, nothing is saved, and the model still uses its own values.
+        modelLifecycle.keepAliveUnloadedModel?.configValues.orEmpty() +
+          ServerPrefs.getInferenceConfig(serviceContext, modelPrefsKey).orEmpty()
       }
       return httpOkJson(
         PayloadBuilders.serverConfig(currentConfig, modelName, !isIdle, modelPrefsKey, serviceContext),
