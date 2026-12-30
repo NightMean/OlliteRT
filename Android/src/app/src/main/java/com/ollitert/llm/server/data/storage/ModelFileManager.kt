@@ -103,7 +103,8 @@ class ModelFileManager(
       } ?: arrayOf()
     for (file in filesToDelete) {
       Log.d(TAG, "Deleting file: ${file.name}")
-      file.delete()
+      // The caches of an embedding model are in a directory.
+      file.deleteRecursively()
     }
   }
 

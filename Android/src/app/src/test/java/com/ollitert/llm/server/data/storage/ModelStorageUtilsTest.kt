@@ -107,10 +107,13 @@ class ModelStorageUtilsTest {
     val used = File(importsDir, "model.litertlm_1798262849_4.xnnpack_cache").also { it.writeText("cache") }
     val replaced = File(importsDir, "model.litertlm_1700000000_4.xnnpack_cache").also { it.writeText("cache") }
     val deleted = File(importsDir, "gone.litertlm_1798262849_4.xnnpack_cache").also { it.writeText("cache") }
+    // An embedding model has a directory for its caches.
+    val deletedDirectory = File(importsDir, "gone2.litertlm_1798262849_4.embedding_512").also { it.mkdirs() }
+    File(deletedDirectory, "cache").writeText("cache")
 
     cleanupStaleImportTmpFiles(tempDir)
 
     assertTrue(model.exists() && model2.exists() && used.exists())
-    assertFalse(replaced.exists() || deleted.exists())
+    assertFalse(replaced.exists() || deleted.exists() || deletedDirectory.exists())
   }
 }

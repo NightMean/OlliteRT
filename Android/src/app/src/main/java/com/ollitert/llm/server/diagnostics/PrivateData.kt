@@ -55,7 +55,7 @@ internal fun removeSecrets(text: String): String = text
  * another error. So only the text directly after these parts is certainly from the runtime.
  */
 internal val ERROR_ORIGIN = Regex(
-  "^(?:model_init_failed: )?(?:Error: )?(?:Status Code: (\\d+)\\. Message: |Failed to (?:start nativeSendMessageAsync|create conversation): )?" +
+  "^(?:model_init_failed: )?(?:Error: )?(?:Status Code: (\\d+)\\. Message: |Failed to (?:start nativeSendMessageAsync|create conversation): |ComputeEmbedding failed: )?" +
     "(?:(DEADLINE_EXCEEDED|[A-Z_]{5,}): (?!\\[))?(?:ERROR: \\[[^\\]\n]*\\]\n└ )*",
 )
 
@@ -84,6 +84,7 @@ internal val KNOWN_PARTS = Regex(
     """\bPrefill input length exceeds available state entries\b(?: \(remaining capacity: \d+\))?""",
     """\bNot enough space left in the context window for the input\b(?:: \d+ tokens in the context \+ \d+ input tokens >= \d+)?""",
     """\b(?:Required tokens|(?:Padded p|P)refill length) \(\d+\)(?: plus current step \(\d+\))? exceeds (?:max_num_tokens|max sequence length|(?:maximum supported )?NPU context size) \(\d+\)""",
+    """\bInput sequence length \(\d+\) exceeds maximum supported signature length \(\d+\)""",
     // Images, audio, and the abilities of a model.
     """\b(?:Audio|Vision) executor is not available for (?:audio|image) input\b""",
     """\b(?:Audio|Image) preprocessor is not available\b""",
@@ -98,7 +99,7 @@ internal val KNOWN_PARTS = Regex(
     """\bFailed to (?:decode image|read image header|resize image)\b""",
     // The state of the runtime.
     """\bThe sampled token is negative\b""",
-    """\b(?:Conversation|Session|Engine) is not (?:alive|initialized)\b""",
+    """\b(?:Conversation|Session|(?:Embedding)?Engine) is not (?:alive|initialized)\b""",
     """\bLlmModelInstance is not initialized\b""",
     """\b(?i:out of memory|Can(?:not|'t) allocate memory|Failed to allocate)\b""",
     """\bProcess cancelled\b|\bTask cancelled\b""",

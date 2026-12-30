@@ -35,7 +35,10 @@ internal fun File.deleteModelDirectory(
   return !target.exists() || (deleteDirectory(target) && !target.exists())
 }
 
-/** `<model file>_<modified, seconds>_<size>`, then a suffix of the runtime. */
+/** The start of the name of each cache that the runtime writes for [modelFile]. */
+internal fun runtimeCachePrefix(modelFile: File) = "${modelFile.name}_${modelFile.lastModified() / 1000}_${modelFile.length()}"
+
+/** [runtimeCachePrefix], then a suffix of the runtime. */
 private val RUNTIME_CACHE_NAME = Regex("""(.+\.litertlm)_(\d+)_(\d+)\D.*""")
 
 /**
@@ -48,8 +51,9 @@ internal fun deleteOrphanedCaches(importsDir: File) {
     if (file.name.endsWith(".litertlm")) return@forEach
     val model = File(importsDir, modelName)
     if (model.length().toString() == size && (model.lastModified() / 1000).toString() == modified) return@forEach
-    Log.i(TAG, "Deleting orphaned model cache: ${file.name} (${file.length().bytesToMb()}MB)")
-    if (!file.delete()) Log.w(TAG, "Failed to delete orphaned model cache: ${file.name}")
+    val bytes = file.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    Log.i(TAG, "Deleting orphaned model cache: ${file.name} (${bytes.bytesToMb()}MB)")
+    if (!file.deleteRecursively()) Log.w(TAG, "Failed to delete orphaned model cache: ${file.name}")
   }
 }
 

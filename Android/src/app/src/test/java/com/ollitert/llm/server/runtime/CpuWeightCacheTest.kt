@@ -59,6 +59,27 @@ class CpuWeightCacheTest {
   }
 
   @Test
+  fun readsMainPartOfAnEmbeddingModel() {
+    val model = File(folder.root, "model.litertlm").apply {
+      writeBytes(QWEN_HEADER.withTextEncoder())
+      setLastModified(1_798_262_849_000)
+    }
+    File(folder.root, "model.litertlm_1798262849_656.text_encoder.xnnpack_cache").writeBytes(ByteArray(288))
+
+    assertEquals(505_406_000L, CpuWeightCache.missingBytes(model, folder.root))
+  }
+
+  /** The main part gets the name that it has in an embedding model. */
+  private fun ByteArray.withTextEncoder(): ByteArray {
+    val name = "tf_lite_text_encoder"
+    val start = String(this, Charsets.ISO_8859_1).indexOf("tf_lite_prefill_decode")
+    return copyOf().also {
+      name.toByteArray().copyInto(it, start)
+      it[start - Int.SIZE_BYTES] = name.length.toByte()
+    }
+  }
+
+  @Test
   fun returnsNullForDamagedOrOtherFiles() {
     assertNull(CpuWeightCache.mainPartBytes(ByteArray(656)))
     for (size in 8 until QWEN_HEADER.size step 8) CpuWeightCache.mainPartBytes(QWEN_HEADER.copyOf(size))

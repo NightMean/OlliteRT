@@ -143,8 +143,11 @@ object LiteRtEngineFactory {
     }
 
 
+  /** Two models must not load at the same time, because this can use all the memory of the phone. */
+  internal val engineLoadLock = Any()
+
   /** Validates model file integrity before native engine instantiation. */
-  private fun validateModelFile(context: Context, model: Model): String? {
+  internal fun validateModelFile(context: Context, model: Model): String? {
     val modelPath = model.getPath(context = context)
     val modelFile = File(modelPath)
     if (!modelFile.exists()) {
@@ -171,7 +174,7 @@ object LiteRtEngineFactory {
   }
 
   /** The runtime stores its caches next to the model by default. */
-  private fun cacheDirFor(context: Context, modelPath: String): File? =
+  internal fun cacheDirFor(context: Context, modelPath: String): File? =
     if (modelPath.startsWith("/data/local/tmp")) context.getExternalFilesDir(null) else null
 
   data class BackendResolution(
@@ -182,18 +185,9 @@ object LiteRtEngineFactory {
     val canFallbackToCpu: Boolean,
   )
 
-  private fun resolveBackends(
-    context: Context,
-    model: Model,
-    npuLibraryDir: String,
-  ): BackendResolution {
+  /** The accelerator for the main part of [model]: its setting, or the CPU if the app cannot use the GPU. */
+  internal fun resolveAccelerator(context: Context, model: Model): String {
     val accelerator = model.getStringConfigValue(key = ConfigKeys.ACCELERATOR, defaultValue = Accelerator.GPU.label)
-
-    val visionAccelerator = model.getStringConfigValue(
-      key = ConfigKeys.VISION_ACCELERATOR,
-      defaultValue = DEFAULT_VISION_ACCELERATOR.label,
-    )
-
     val gpuAccessible = GpuAvailability.isOpenClAccessible
     val canFallbackToCpu = model.accelerators.contains(Accelerator.CPU)
 
@@ -209,7 +203,7 @@ object LiteRtEngineFactory {
       )
     }
 
-    val effectiveAccelerator = if (accelerator == Accelerator.GPU.label && !gpuAccessible && canFallbackToCpu) {
+    return if (accelerator == Accelerator.GPU.label && !gpuAccessible && canFallbackToCpu) {
       Log.w(TAG, "GPU requested but OpenCL not accessible — falling back to CPU")
       RequestLogStore.addEvent(
         "GPU unavailable (OpenCL not accessible), using CPU",
@@ -221,20 +215,33 @@ object LiteRtEngineFactory {
     } else {
       accelerator
     }
+  }
 
-    val effectiveVisionAccelerator = if (visionAccelerator == Accelerator.GPU.label && !gpuAccessible) {
+  internal fun backendFor(accelerator: String, npuLibraryDir: String): Backend = when (accelerator) {
+    Accelerator.GPU.label -> Backend.GPU()
+    Accelerator.NPU.label,
+    Accelerator.TPU.label -> Backend.NPU(nativeLibraryDir = npuLibraryDir)
+    else -> Backend.CPU()
+  }
+
+  private fun resolveBackends(
+    context: Context,
+    model: Model,
+    npuLibraryDir: String,
+  ): BackendResolution {
+    val visionAccelerator = model.getStringConfigValue(
+      key = ConfigKeys.VISION_ACCELERATOR,
+      defaultValue = DEFAULT_VISION_ACCELERATOR.label,
+    )
+
+    val effectiveAccelerator = resolveAccelerator(context, model)
+    val effectiveVisionAccelerator = if (visionAccelerator == Accelerator.GPU.label && !GpuAvailability.isOpenClAccessible) {
       Accelerator.CPU.label
     } else {
       visionAccelerator
     }
 
-    val preferredBackend = when (effectiveAccelerator) {
-      Accelerator.CPU.label -> Backend.CPU()
-      Accelerator.GPU.label -> Backend.GPU()
-      Accelerator.NPU.label,
-      Accelerator.TPU.label -> Backend.NPU(nativeLibraryDir = npuLibraryDir)
-      else -> Backend.CPU()
-    }
+    val preferredBackend = backendFor(effectiveAccelerator, npuLibraryDir)
 
     val modelFile = File(model.getPath(context = context))
     fun isCompiled(partType: String) =
@@ -256,7 +263,7 @@ object LiteRtEngineFactory {
       visionBackend = visionBackend,
       isAudioCompiledForNpu = isAudioCompiledForNpu,
       effectiveAccelerator = effectiveAccelerator,
-      canFallbackToCpu = canFallbackToCpu,
+      canFallbackToCpu = model.accelerators.contains(Accelerator.CPU),
     )
   }
 
@@ -477,7 +484,7 @@ object LiteRtEngineFactory {
     systemInstruction: Contents?,
     tools: List<ToolProvider>,
     initialMessages: List<Message>,
-  ): LlmModelInstance = withNativeFlagScope(engineConfig.backend) {
+  ): LlmModelInstance = synchronized(engineLoadLock) { withNativeFlagScope(engineConfig.backend) {
     var engine: Engine? = null
     // Before the native calls, because they can end the app without an error.
     val setup = "${describe(engineConfig)}, MTP=$speculativeDecodingEnabled"
@@ -534,7 +541,7 @@ object LiteRtEngineFactory {
       recordIncident(incidentKind, "Could not create the engine: $setup", failure)
       throw failure
     }
-  }
+  } }
 
   private fun describe(config: EngineConfig): String {
     val file = File(config.modelPath)

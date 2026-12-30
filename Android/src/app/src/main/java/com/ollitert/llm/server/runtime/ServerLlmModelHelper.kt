@@ -244,6 +244,16 @@ object ServerLlmModelHelper {
   }
 
   fun cleanUp(model: Model, onDone: () -> Unit) {
+    (model.instance as? EmbeddingModelInstance)?.let { embeddingModel ->
+      try {
+        embeddingModel.close()
+      } catch (e: Exception) {
+        Log.e(TAG, "Failed to close the embedding engine", e)
+      }
+      model.instance = null
+      onDone()
+      return
+    }
     val instance = model.instance as? LlmModelInstance ?: return
 
     try {

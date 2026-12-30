@@ -24,6 +24,7 @@ import com.google.ai.edge.litertlm.Backend
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.prefs.MIN_STORAGE_FOR_MODEL_INIT_BYTES
 import com.ollitert.llm.server.data.prefs.bytesToMb
+import com.ollitert.llm.server.data.storage.runtimeCachePrefix
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -35,7 +36,9 @@ import java.io.RandomAccessFile
  */
 object CpuWeightCache {
   private const val TAG = "OlliteRT.WeightCache"
-  private const val MAIN_PART_TYPE = "tf_lite_prefill_decode"
+
+  /** The main part of a chat model and of an embedding model, with the start of the cache suffix. */
+  private val MAIN_PARTS = listOf("tf_lite_prefill_decode" to "", "tf_lite_text_encoder" to ".text_encoder")
 
   /**
    * Returns an error text when the free storage is too small to load the model on [backend].
@@ -73,17 +76,20 @@ object CpuWeightCache {
    * runtime overwrites an incomplete or outdated cache, so the space of that file counts as free.
    */
   internal fun missingBytes(modelFile: File, cacheDir: File?): Long? {
-    val mainPart = try {
-      RandomAccessFile(modelFile, "r").use(ModelFileHeader::read)?.let(::mainPartBytes)
+    val (mainPart, cacheSuffix) = try {
+      RandomAccessFile(modelFile, "r").use(ModelFileHeader::read)?.let(::mainPart)
     } catch (e: IOException) {
       Log.w(TAG, "Failed to read the header of ${modelFile.name}", e)
       null
     } ?: return null
-    val cacheName = "${modelFile.name}_${modelFile.lastModified() / 1000}_${modelFile.length()}.xnnpack_cache"
+    val cacheName = "${runtimeCachePrefix(modelFile)}$cacheSuffix.xnnpack_cache"
     return (mainPart - File(cacheDir, cacheName).length()).coerceAtLeast(0)
   }
 
-  /** The size of the main model part, or null for other formats. */
-  internal fun mainPartBytes(header: ByteArray): Long? =
-    ModelFileHeader.partRange(header, MAIN_PART_TYPE)?.let { it.last + 1 - it.first }
+  /** The size of the main model part and its cache suffix, or null for other formats. */
+  private fun mainPart(header: ByteArray): Pair<Long, String>? = MAIN_PARTS.firstNotNullOfOrNull { (type, suffix) ->
+    ModelFileHeader.partRange(header, type)?.let { it.last + 1 - it.first to suffix }
+  }
+
+  internal fun mainPartBytes(header: ByteArray): Long? = mainPart(header)?.first
 }
