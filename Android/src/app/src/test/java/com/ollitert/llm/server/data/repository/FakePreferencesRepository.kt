@@ -35,6 +35,7 @@ class FakePreferencesRepository : PreferencesRepository {
   private var _corsAllowedOrigins: String = "*"
   private var _bearerToken: String = ""
   private var _defaultModelName: String? = null
+  private var _secondModelName: String? = null
   private var _autoStartOnBoot: Boolean = false
   private var _keepScreenOn: Boolean = true
   private var _autoExpandLogs: Boolean = false
@@ -102,6 +103,9 @@ class FakePreferencesRepository : PreferencesRepository {
   override fun getDefaultModelName(): String? = _defaultModelName
   override fun setDefaultModelName(name: String?): Boolean =
     com.ollitert.llm.server.data.prefs.DefaultModelGuard.assign(name) { this._defaultModelName = name }
+  override fun getSecondModelName(): String? = _secondModelName
+  override fun setSecondModelName(name: String?): Boolean =
+    com.ollitert.llm.server.data.prefs.DefaultModelGuard.assign(name) { this._secondModelName = name }
   override fun isAutoStartOnBoot(): Boolean = _autoStartOnBoot
   override fun setAutoStartOnBoot(enabled: Boolean) { this._autoStartOnBoot = enabled }
   override fun isKeepScreenOn(): Boolean = _keepScreenOn
@@ -140,6 +144,7 @@ class FakePreferencesRepository : PreferencesRepository {
   override fun setHfToken(token: String) { this._hfToken = token }
   override fun clearDiscoveredModelReferences(name: String) {
     if (_defaultModelName.equals(name, ignoreCase = true)) _defaultModelName = null
+    if (_secondModelName.equals(name, ignoreCase = true)) _secondModelName = null
     favoriteModels = favoriteModels - name
   }
   override fun getModelScopeToken(international: Boolean): String = if (international) _modelScopeAiToken else _modelScopeCnToken
@@ -238,6 +243,7 @@ class FakePreferencesRepository : PreferencesRepository {
     _corsAllowedOrigins = "*"
     _bearerToken = ""
     _defaultModelName = null
+    _secondModelName = null
     _autoStartOnBoot = false
     _keepScreenOn = false
     _autoExpandLogs = false

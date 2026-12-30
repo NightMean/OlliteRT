@@ -457,6 +457,11 @@ class ServerService : Service() {
         ServerMetrics.setActiveModelSize(model.totalBytes)
         RequestLogStore.addEvent("Loading model: ${model.name}", modelName = model.name, category = EventCategory.MODEL)
 
+        // Read this only here, because the recovery of a rename above can change the saved name.
+        if (isAutoStartSource(startSource)) {
+          preferencesRepository.getSecondModelName()?.let(secondModelSlot::loadAfterMainModel)
+        }
+
         loadModelOnThread(model, thisGeneration, notifState, previousCleanup)
       } catch (e: ImportedModelRecoveryException) {
         currentCoroutineContext().ensureActive()

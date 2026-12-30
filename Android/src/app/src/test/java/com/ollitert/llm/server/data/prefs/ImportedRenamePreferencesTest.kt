@@ -28,6 +28,7 @@ class ImportedRenamePreferencesTest {
     val memory = mutableMapOf<String, Any>(
       "favorite_models" to setOf("old"),
       "default_model_name" to "old",
+      "second_model_name" to "old",
       "system_prompt_old.litertlm" to "prompt",
     )
     val disk = memory.toMutableMap()
@@ -61,6 +62,7 @@ class ImportedRenamePreferencesTest {
     assertEquals(2, commits)
     assertEquals(setOf("new"), disk["favorite_models"])
     assertEquals("new", disk["default_model_name"])
+    assertEquals("new", disk["second_model_name"])
     assertEquals("prompt", disk["system_prompt_new.litertlm"])
     assertFalse(disk.containsKey("system_prompt_old.litertlm"))
   }

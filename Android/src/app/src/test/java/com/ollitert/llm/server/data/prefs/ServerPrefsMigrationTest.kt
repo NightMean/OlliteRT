@@ -70,13 +70,14 @@ class ServerPrefsMigrationTest {
     assertEquals(7200, ServerPrefs.getKeepAliveMinutes(context))
   }
 
-  @Test fun clearDefaultOnlyWhenItStillMatchesTheRemovedModel() {
-    every { prefs.getString(any(), null) } returns "Model-A"
-    ServerPrefs.clearDiscoveredModelReferences(context, "model-a")
-    verify(exactly = 1) { editor.remove(any()) }
-    every { prefs.getString(any(), null) } returns "Model-B"
-    ServerPrefs.clearDiscoveredModelReferences(context, "model-a")
-    verify(exactly = 1) { editor.remove(any()) }
+  @Test fun clearDefaultAndSecondOnlyWhenTheyStillMatchTheRemovedModel() {
+    for (key in listOf("default_model_name", "second_model_name")) {
+      every { prefs.getString(any(), null) } returns "Model-B"
+      every { prefs.getString(key, null) } returns "Model-A"
+      ServerPrefs.clearDiscoveredModelReferences(context, "model-a")
+      verify(exactly = 1) { editor.remove(key) }
+    }
+    verify(exactly = 2) { editor.remove(any()) }
   }
 
   @Test fun failedReferenceClearRestoresMemorySoRetryWritesAgain() {

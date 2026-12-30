@@ -65,6 +65,7 @@ import com.ollitert.llm.server.R
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.ollitert.llm.server.OlliteRTApplication
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.floatingmonitor.FloatingMonitorPermissionCoordinator
 import com.ollitert.llm.server.service.ServerService
 import com.ollitert.llm.server.service.refreshRunningNotification
@@ -102,7 +103,7 @@ fun SettingsScreen(
   onStopServer: () -> Unit = {},
   onNavigateToModels: () -> Unit = {},
   onSourcesReset: () -> Unit = {},
-  downloadedModelNames: List<String> = emptyList(),
+  downloadedModels: List<Model> = emptyList(),
   onSetTopBarTrailingContent: ((@Composable () -> Unit)?) -> Unit = {},
   onSettingsSaved: () -> Unit = {},
   onNavigateToRepositories: () -> Unit = {},
@@ -270,7 +271,7 @@ fun SettingsScreen(
       ServerConfigCard(vm, context)
     }
     AnimatedVisibility(visible = vm.cardVisible(CardId.AUTO_LAUNCH), enter = expandVertically(), exit = shrinkVertically()) {
-      AutoLaunchCard(vm, downloadedModelNames)
+      AutoLaunchCard(vm, downloadedModels)
     }
     AnimatedVisibility(visible = vm.cardVisible(CardId.MODEL_BEHAVIOUR), enter = expandVertically(), exit = shrinkVertically()) {
       ModelBehaviourCard(vm)

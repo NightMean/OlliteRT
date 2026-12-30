@@ -41,14 +41,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.ui.common.highlightSearchMatches
 import com.ollitert.llm.server.ui.common.openLink
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
 @Composable
-internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModelNames: List<String>) {
+internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>) {
   val context = LocalContext.current
+  val embeddingModels = downloadedModels.filter { it.isEmbedding }
+  val defaultModel = vm.defaultModelEntry.current
+  // An embedding model runs alone or next to a chat model.
+  val isDefaultEmbedding = embeddingModels.any { it.name == defaultModel }
+  val isSecondModelEnabled = defaultModel != null && !isDefaultEmbedding
+  val secondModel = vm.secondModelEntry.current
+  // A saved model can be missing here, for example after its source was turned off. Show it, so that the user can remove it.
+  val secondModelNames = (embeddingModels.map { it.name } + listOfNotNull(secondModel)).distinct()
+  fun isAnyVisible(vararg settings: SettingDef) = settings.any { vm.settingVisible(it.key) }
 
   SettingsCard(
     icon = Icons.Outlined.PlayArrow,
@@ -62,13 +73,14 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModelNames: List<St
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       Spacer(modifier = Modifier.height(4.dp))
-      if (downloadedModelNames.isEmpty()) {
+      if (downloadedModels.isEmpty()) {
         Text(
           text = stringResource(R.string.settings_no_downloaded_models),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         )
       } else {
+        val embeddingLabel = stringResource(R.string.capability_embedding)
         val manualStartLabel = stringResource(R.string.settings_none_manual_start)
         SettingsDropdown(
           selectedValue = vm.defaultModelEntry.current,
@@ -80,8 +92,8 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModelNames: List<St
                 dividerAfter = true,
               ),
             )
-            downloadedModelNames.forEach { modelName ->
-              add(SettingsDropdownOption(value = modelName, label = modelName))
+            downloadedModels.forEach { model ->
+              add(SettingsDropdownOption(value = model.name, label = model.name, tag = embeddingLabel.takeIf { model.isEmbedding }))
             }
           },
           onSelected = { modelName ->
@@ -99,7 +111,56 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModelNames: List<St
       )
     }
 
-    if (vm.settingVisible(DEFAULT_MODEL.key) && vm.settingVisible(START_ON_BOOT.key)) {
+    if (isAnyVisible(DEFAULT_MODEL) && isAnyVisible(SECOND_MODEL)) {
+      SettingDivider()
+    }
+
+    if (vm.settingVisible(SECOND_MODEL.key)) {
+      Column(modifier = Modifier.alpha(if (isSecondModelEnabled) 1f else 0.4f)) {
+        Text(
+          text = highlightSearchMatches(stringResource(R.string.settings_second_model_label), vm.searchQuery, OlliteRTPrimary),
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        if (secondModelNames.isEmpty()) {
+          Text(
+            text = stringResource(R.string.settings_no_downloaded_embedding_models),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+          )
+        } else {
+          SettingsDropdown(
+            // The saved choice comes back when the user selects a chat model again.
+            selectedValue = secondModel.takeIf { isSecondModelEnabled },
+            options = listOf(
+              SettingsDropdownOption<String?>(
+                value = null,
+                label = stringResource(R.string.settings_second_model_none),
+                dividerAfter = true,
+              ),
+            ) + secondModelNames.map { SettingsDropdownOption(value = it, label = it) },
+            onSelected = { vm.secondModelEntry.update(it) },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = isSecondModelEnabled,
+          )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = stringResource(
+            when {
+              defaultModel == null -> R.string.settings_second_model_needs_default
+              isDefaultEmbedding -> R.string.settings_second_model_needs_chat
+              else -> R.string.settings_second_model_desc
+            },
+          ),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+
+    if (isAnyVisible(DEFAULT_MODEL, SECOND_MODEL) && isAnyVisible(START_ON_BOOT)) {
       SettingDivider()
     }
 
@@ -118,7 +179,7 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModelNames: List<St
       )
     }
 
-    if (vm.settingVisible(START_ON_BOOT.key) && vm.settingVisible(KEEP_ALIVE.key)) {
+    if (isAnyVisible(DEFAULT_MODEL, SECOND_MODEL, START_ON_BOOT) && isAnyVisible(KEEP_ALIVE)) {
       SettingDivider()
     }
 
@@ -145,7 +206,7 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModelNames: List<St
       )
     }
 
-    if (vm.settingVisible(KEEP_ALIVE.key) && vm.settingVisible(DONTKILLMYAPP.key)) {
+    if (isAnyVisible(DEFAULT_MODEL, SECOND_MODEL, START_ON_BOOT, KEEP_ALIVE) && isAnyVisible(DONTKILLMYAPP)) {
       SettingDivider()
     }
 

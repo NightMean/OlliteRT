@@ -167,6 +167,7 @@ class SettingsViewModel @Inject constructor(
   val clientIpRulesEntry get() = entry<String>("client_ip_rules")
   val bearerTokenEntry get() = entry<String>("bearer_token")
   val defaultModelEntry get() = entry<String?>("default_model")
+  val secondModelEntry get() = entry<String?>("second_model")
   val corsAllowedOriginsEntry get() = entry<String>("cors_origins")
   val keepScreenOnEntry get() = entry<Boolean>("keep_screen_awake")
   val floatingMonitorEntry get() = entry<Boolean>("floating_monitor")
@@ -401,6 +402,10 @@ class SettingsViewModel @Inject constructor(
       return SaveResult.ValidationError(context.getString(R.string.settings_default_model_unavailable))
     }
     if (!defaultModelEntry.isChanged) defaultModelEntry.reset(preferencesRepository.getDefaultModelName())
+    if (secondModelEntry.isChanged && !preferencesRepository.setSecondModelName(secondModelEntry.current)) {
+      return SaveResult.ValidationError(context.getString(R.string.settings_second_model_unavailable))
+    }
+    if (!secondModelEntry.isChanged) secondModelEntry.reset(preferencesRepository.getSecondModelName())
     customBindAddressEntry.update(config.bindConfig.customAddress)
     clientIpRulesEntry.update(config.compiledPolicy.normalizedRulesText)
 
@@ -431,7 +436,7 @@ class SettingsViewModel @Inject constructor(
     preferencesRepository.setClientIpPolicyConfig(config.policyConfig)
     // All non-Custom settings: persist via the definition's write lambda
     for (def in allSettingDefs) {
-      if (def.key in networkPolicy.settingKeys || def.key == "bearer_token" || def.key == "default_model" || def.card == CardId.HF_TOKEN) continue // managed separately
+      if (def.key in networkPolicy.settingKeys || def.key == "bearer_token" || def.key == DEFAULT_MODEL.key || def.key == SECOND_MODEL.key || def.card == CardId.HF_TOKEN) continue // managed separately
       val entry = entryByKey[def.key] ?: continue
       // The REST API can change a setting while this screen is open. Keep that value
       // when the user did not edit the setting here, and show it.

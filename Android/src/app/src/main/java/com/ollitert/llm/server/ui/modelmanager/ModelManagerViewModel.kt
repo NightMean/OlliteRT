@@ -58,6 +58,7 @@ import com.ollitert.llm.server.data.allowlist.probeModelUrl
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
 import com.ollitert.llm.server.data.allowlist.LoadResult
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.pendingUpdateFile
 import com.ollitert.llm.server.data.allowlist.ModelAllowlist
 import com.ollitert.llm.server.data.allowlist.ModelAllowlistJson
@@ -344,7 +345,7 @@ internal constructor(
   fun getAllDownloadedModels(): List<Model> {
     return getAllModels().filter {
       uiState.value.modelDownloadStatus[it.name]?.status == ModelDownloadStatusType.SUCCEEDED &&
-        it.isLlm
+        (it.isLlm || it.isEmbedding)
     }
   }
 
@@ -922,6 +923,8 @@ internal constructor(
         }
 
         logModelDeleted(model)
+        // The default model has a fallback at the next start. The second model has none, so its start would fail.
+        if (preferencesRepository.getSecondModelName() == model.name) preferencesRepository.setSecondModelName(null)
         invalidateDownloadObservation(model.name)
         if (model.imported) {
           allowlistLoadJob?.cancel()

@@ -177,6 +177,8 @@ interface PreferencesRepository {
   fun setModelScopeToken(international: Boolean, token: String)
   fun getDefaultModelName(): String?
   fun setDefaultModelName(name: String?): Boolean
+  fun getSecondModelName(): String?
+  fun setSecondModelName(name: String?): Boolean
   fun clearDiscoveredModelReferences(name: String)
   fun isAutoStartOnBoot(): Boolean
   fun setAutoStartOnBoot(enabled: Boolean)
@@ -324,6 +326,8 @@ class DefaultPreferencesRepository @Inject constructor(
   override fun setModelScopeToken(international: Boolean, token: String) = ServerPrefs.setModelScopeToken(context, international, token)
   override fun getDefaultModelName(): String? = ServerPrefs.getDefaultModelName(context)
   override fun setDefaultModelName(name: String?) = ServerPrefs.setDefaultModelName(context, name)
+  override fun getSecondModelName(): String? = ServerPrefs.getSecondModelName(context)
+  override fun setSecondModelName(name: String?) = ServerPrefs.setSecondModelName(context, name)
   override fun clearDiscoveredModelReferences(name: String) = ServerPrefs.clearDiscoveredModelReferences(context, name)
   override fun isAutoStartOnBoot(): Boolean = ServerPrefs.isAutoStartOnBoot(context)
   override fun setAutoStartOnBoot(enabled: Boolean) = ServerPrefs.setAutoStartOnBoot(context, enabled)

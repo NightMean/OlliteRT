@@ -17,6 +17,8 @@
 package com.ollitert.llm.server.ui.common
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -27,16 +29,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ollitert.llm.server.ui.modelmanager.components.ModelFeatureChip
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
 internal data class MenuOption<T>(
   val value: T,
   val label: String,
   val dividerAfter: Boolean = false,
+  val tag: String? = null,
 )
 
 /** The open list of a dropdown. It marks the selected option. */
@@ -61,14 +66,21 @@ internal fun <T> OptionsMenu(
             overflow = TextOverflow.Ellipsis,
           )
         },
-        trailingIcon = if (selected) {
+        trailingIcon = if (selected || option.tag != null) {
           {
-            Icon(
-              imageVector = Icons.Outlined.Check,
-              contentDescription = null,
-              tint = OlliteRTPrimary,
-              modifier = Modifier.size(20.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              if (option.tag != null) {
+                ModelFeatureChip(option.tag, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
+              }
+              if (selected) {
+                Icon(
+                  imageVector = Icons.Outlined.Check,
+                  contentDescription = null,
+                  tint = OlliteRTPrimary,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+            }
           }
         } else {
           null

@@ -74,6 +74,7 @@ class ImportedRenameRestartTest {
         check(imports.mkdirs())
         check(prefs.edit().putStringSet("favorite_models", setOf("old"))
           .putString("default_model_name", "old")
+          .putString("second_model_name", "old")
           .putString("system_prompt_old.litertlm", "original prompt")
           .putString("system_prompt_new.litertlm", "stale prompt")
           .putString("inference_config_new.litertlm", "stale config").commit())
@@ -92,6 +93,7 @@ class ImportedRenameRestartTest {
         val expectedId = if (checkpoint == "prepared") "old" else "new"
         assertEquals(setOf(expectedId), prefs.getStringSet("favorite_models", emptySet()))
         assertEquals(expectedId, prefs.getString("default_model_name", null))
+        assertEquals(expectedId, prefs.getString("second_model_name", null))
         if (checkpoint == "prepared") {
           assertEquals("original prompt", prefs.getString("system_prompt_old.litertlm", null))
           assertEquals("stale prompt", prefs.getString("system_prompt_new.litertlm", null))

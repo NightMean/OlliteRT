@@ -73,23 +73,29 @@ class SettingsViewModelTest {
     assertEquals("new-cn", fakePreferences.getModelScopeToken(false))
   }
 
-  @Test fun staleChangedDefaultCannotRestoreRemovedModel() {
+  @Test fun staleChoiceCannotRestoreRemovedModel() {
     val name = "removed-${java.util.UUID.randomUUID()}"
-    vm.defaultModelEntry.update(name)
     com.ollitert.llm.server.data.prefs.DefaultModelGuard.beginRemoval(name)
     try {
-      assertTrue(vm.save(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.ValidationError)
-      assertEquals(null, fakePreferences.getDefaultModelName())
+      for (entry in listOf(vm.defaultModelEntry, vm.secondModelEntry)) {
+        entry.update(name)
+        assertTrue(vm.save(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.ValidationError)
+        entry.reset(null)
+      }
+      assertNull(fakePreferences.getDefaultModelName())
+      assertNull(fakePreferences.getSecondModelName())
     } finally {
       com.ollitert.llm.server.data.prefs.DefaultModelGuard.finishRemoval(name, true)
     }
   }
 
-  @Test fun unrelatedSettingsSavePreservesNewerDefault() {
+  @Test fun saveKeepsNewerDefaultThatTheUserDidNotEdit() {
     fakePreferences.setDefaultModelName("newer")
+    vm.secondModelEntry.update("second")
     assertTrue(vm.save(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.Success)
     assertEquals("newer", fakePreferences.getDefaultModelName())
     assertEquals("newer", vm.defaultModelEntry.current)
+    assertEquals("second", fakePreferences.getSecondModelName())
   }
 
   @Test fun savingOneSettingKeepsAndShowsOtherSettingsChangedByTheApi() {
