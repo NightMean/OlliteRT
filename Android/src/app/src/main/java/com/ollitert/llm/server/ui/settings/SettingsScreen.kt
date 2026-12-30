@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.ollitert.llm.server.OlliteRTApplication
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.floatingmonitor.FloatingMonitorPermissionCoordinator
@@ -105,6 +106,11 @@ fun SettingsScreen(
   val context = LocalContext.current
 
   val vm: SettingsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+  // Save is still available when a search hides the thermal controls.
+  LifecycleStartEffect(vm) {
+    val unsubscribe = vm.observeThermalReadings()
+    onStopOrDispose { unsubscribe() }
+  }
   androidx.compose.runtime.LaunchedEffect(context, LocalConfiguration.current.locales) {
     vm.updateSearchResources(context)
   }

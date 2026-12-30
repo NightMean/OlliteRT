@@ -31,6 +31,8 @@ import com.ollitert.llm.server.data.repository.RequestLogRepository
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.repository.DefaultServerStateRepository
 import com.ollitert.llm.server.service.ServerService
+import com.ollitert.llm.server.service.thermal.AndroidThermalSensors
+import com.ollitert.llm.server.service.thermal.ThermalReadings
 import com.ollitert.llm.server.data.repository.FakeProtoDataStoreRepository
 import com.ollitert.llm.server.worker.UpdateCheckWorker
 import io.mockk.every
@@ -105,6 +107,8 @@ class SettingsViewModelTest {
   private val mockPersistence: RequestLogRepository = mockk(relaxed = true)
   private lateinit var fakePreferences: FakePreferencesRepository
   private lateinit var vm: SettingsViewModel
+  private val sensors = mockk<AndroidThermalSensors>()
+  private val report = slot<(ThermalReadings) -> Unit>()
 
   @Before
   fun setUp() {
@@ -139,6 +143,7 @@ class SettingsViewModelTest {
       LogRetentionCoordinator(mockPersistence, fakePreferences),
       NetworkPolicyCoordinator(mockContext),
       testDispatcher,
+      sensors,
     )
   }
 
@@ -498,6 +503,9 @@ class SettingsViewModelTest {
 
   @Test
   fun thermalProtectionAppliesBothSettingsLiveAndResetsTogether() {
+    every { sensors.subscribe(capture(report)) } returns {}
+    vm.observeThermalReadings()
+    report.captured(ThermalReadings(310))
     val enabled = checkNotNull(vm.getToggleEntry(THERMAL_PROTECTION.key))
     enabled.update(true)
     vm.batteryLimitEntry.update(BATTERY_LIMIT.min)
@@ -507,6 +515,32 @@ class SettingsViewModelTest {
     vm.resetToDefaults()
     assertFalse(fakePreferences.isThermalProtectionEnabled())
     assertEquals(BATTERY_LIMIT.default, vm.batteryLimitEntry.current)
+  }
+
+  @Test
+  fun signalLossPreventsNewActivationButAllowsDisablingAndUnrelatedSaves() {
+    every { sensors.subscribe(capture(report)) } returns {}
+    vm.observeThermalReadings()
+    val enabled = checkNotNull(vm.getToggleEntry(THERMAL_PROTECTION.key))
+    assertFalse(vm.isSettingEnabled(THERMAL_PROTECTION.key))
+    report.captured(ThermalReadings(310))
+    assertTrue(vm.isSettingEnabled(THERMAL_PROTECTION.key))
+    enabled.update(true)
+    assertTrue(vm.isSettingEnabled(BATTERY_LIMIT.key))
+    report.captured(ThermalReadings())
+    assertTrue(vm.trySave(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.ValidationError)
+    assertFalse(fakePreferences.isThermalProtectionEnabled())
+    report.captured(ThermalReadings(null, android.os.PowerManager.THERMAL_STATUS_NONE))
+    assertFalse(vm.isSettingEnabled(BATTERY_LIMIT.key))
+    assertEquals(SettingsViewModel.SaveResult.Success, vm.save(ServerStatus.STOPPED))
+    report.captured(ThermalReadings())
+    vm.verboseDebugEnabledEntry.update(!vm.verboseDebugEnabledEntry.saved)
+    assertEquals(SettingsViewModel.SaveResult.Success, vm.save(ServerStatus.STOPPED))
+    assertTrue(fakePreferences.isThermalProtectionEnabled())
+    assertTrue(vm.isSettingEnabled(THERMAL_PROTECTION.key))
+    enabled.update(false)
+    assertEquals(SettingsViewModel.SaveResult.Success, vm.save(ServerStatus.STOPPED))
+    assertFalse(fakePreferences.isThermalProtectionEnabled())
   }
 
   @Test

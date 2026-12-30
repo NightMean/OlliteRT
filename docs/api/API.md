@@ -740,11 +740,12 @@ For the full list of metrics and Grafana setup, see the [Prometheus Integration 
 
 ## Thermal protection
 
-Turn on **Settings → Model Behaviour → Thermal Protection** to stop generation when the phone gets hot. It is off by default. Saving applies the change to the running server.
+Open **Settings → Model Behaviour → Thermal Protection** to check the battery temperature and Android thermal status. These readings update while Settings is open, even when the server is stopped. Protection is off by default. Turn it on and save to apply it to a running server.
 
 - Choose a battery limit from 35 to 45 °C. The default is 42 °C. After reaching the limit, the battery must cool to **below** the limit minus 3 °C. With the default limit, 39 °C still counts as paused.
 - Android can also pause inference at severe thermal throttling or higher. Inference becomes available again when Android reports a lower level and the battery condition has cleared.
-- The server uses the readings the device provides. If neither is available, inference pauses until a reading arrives. If a hot battery stops reporting, the server waits for a new battery reading.
+- With only one usable reading, protection uses that reading. The battery limit is disabled if the battery reading is unavailable. You need at least one usable reading to turn on protection. If both disappear while it is on, inference pauses until a reading returns.
+- Android can report zero when a battery read fails. The server ignores 0 °C, values below −50 °C and readings from an absent battery. None of these can clear a battery heat pause. A reading above 100 °C still triggers the limit.
 
 The server stays online. A new generation or an interrupted blocking request returns `503` with `Retry-After` in seconds. A stream that already started ends with an error event. Send a new request after cooling. Interrupted answers do not continue automatically. Token counting, health checks and server controls remain available.
 

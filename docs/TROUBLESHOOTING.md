@@ -45,6 +45,8 @@ The model was unloaded by [keep-alive](FAQ.md#what-is-keep-alive--idle-unload) a
 
 Check **Status** for the reason or read `thermal.reason` in `/health`. Wait for the phone to cool or for missing readings to return. The server accepts new requests automatically. See [Thermal protection](api/API.md#thermal-protection) for the limits and retry behavior.
 
+Open **Settings → Model Behaviour → Thermal Protection** to see what Android reports. The temperature is for the battery. Android reports throttling separately. Some phones always report a normal thermal status. If the battery temperature looks wrong, compare it before and after generation. Settings warns when Android repeatedly reports the same temperature for at least 30 minutes of monitoring. A steady reading can be genuine, so this warning alone does not stop generation.
+
 ### "503 No model is currently loaded"
 
 The server is running but no model is available. This can happen in rare edge cases (e.g. model failed to load). Check the Logs screen for details and try reloading the model from the Models screen.

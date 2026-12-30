@@ -42,7 +42,7 @@ class ThermalGuardTest {
   private val health = InferenceRuntimeHealth(guard)
 
   private fun update(battery: Int?, status: Int?, limitC: Int = limit): ThermalPause? {
-    val state = evaluateThermalState(guard.state.value, limitC, battery, status)
+    val state = evaluateThermalState(guard.state.value, limitC, ThermalReadings(battery, status))
     guard.update(state)
     return state.pause
   }
@@ -56,6 +56,35 @@ class ThermalGuardTest {
     assertNull(update(resume - 1, PowerManager.THERMAL_STATUS_NONE))
     assertEquals(ThermalPause.ANDROID, update(null, PowerManager.THERMAL_STATUS_CRITICAL))
     assertNull(update(null, PowerManager.THERMAL_STATUS_LIGHT))
+  }
+
+  @Test
+  fun repeatedReportsWarnWithoutInvalidatingAStableTemperature() {
+    val history = BatteryHistory()
+    val interval = TimeUnit.MINUTES.toMillis(30)
+    history.record(threshold, 0)
+    history.record(threshold, interval - 1)
+    assertFalse(history.unchanged)
+    history.record(threshold, interval)
+    assertTrue(history.unchanged)
+    assertEquals(ThermalPause.BATTERY, update(history.value, null))
+    history.record(null, interval + 1)
+    history.record(threshold, interval + 2)
+    assertFalse(history.unchanged)
+    history.record(resume - 1, interval * 3)
+    assertFalse(history.unchanged)
+  }
+
+  @Test
+  fun suspectColdReadingsCannotReleaseAHotBattery() {
+    assertEquals(ThermalPause.BATTERY, update(threshold, null))
+    for (reading in listOf(0, -999, null)) {
+      assertEquals(ThermalPause.BATTERY, update(reading, PowerManager.THERMAL_STATUS_NONE))
+      assertNull(guard.state.value?.batteryTenthsC)
+    }
+    assertNull(update(resume - 1, null))
+    assertEquals(ThermalPause.UNAVAILABLE, update(0, -1))
+    assertNull(update(null, PowerManager.THERMAL_STATUS_NONE))
   }
 
   @Test

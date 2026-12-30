@@ -42,6 +42,8 @@ import com.ollitert.llm.server.data.repository.DefaultServerStateRepository
 import com.ollitert.llm.server.data.repository.ServerStateRepository
 import com.ollitert.llm.server.service.ServerService
 import com.ollitert.llm.server.service.inference.BridgeUtils
+import com.ollitert.llm.server.service.thermal.AndroidThermalSensors
+import com.ollitert.llm.server.service.thermal.ThermalReadings
 import com.ollitert.llm.server.ui.common.matchesSearchQuery
 import com.ollitert.llm.server.ui.settings.CardId
 import com.ollitert.llm.server.ui.settings.SettingDef
@@ -93,7 +95,13 @@ class SettingsViewModel @Inject constructor(
     LogRetentionCoordinator(persistence, preferencesRepository),
   private val networkPolicy: NetworkPolicyCoordinator = NetworkPolicyCoordinator(context),
   @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+  private val thermalSensors: AndroidThermalSensors,
 ) : ViewModel() {
+
+  internal var thermalReadings by mutableStateOf(ThermalReadings())
+    private set
+
+  internal fun observeThermalReadings() = thermalSensors.subscribe { thermalReadings = it }
 
   val availableUpdateVersion = serverStateRepository.availableUpdateVersion
   val availableUpdateUrl = serverStateRepository.availableUpdateUrl
@@ -257,7 +265,11 @@ class SettingsViewModel @Inject constructor(
       for (def in card.settings) {
         val label = resourcesContext.getString(def.labelRes)
         val desc = resourcesContext.getString(def.descriptionRes)
-        put(def.key, "$label $desc $cardTitle")
+        val readings = if (def == THERMAL_PROTECTION) {
+          " " + resourcesContext.getString(R.string.settings_battery_temperature) +
+            " " + resourcesContext.getString(R.string.settings_thermal_status)
+        } else ""
+        put(def.key, "$label $desc $cardTitle$readings")
       }
     }
   }
@@ -305,7 +317,8 @@ class SettingsViewModel @Inject constructor(
     "client_ip_rules" -> ClientIpPolicyMode.fromPreference(clientIpPolicyModeEntry.current) != ClientIpPolicyMode.ALLOW_ALL
     "start_on_boot" -> defaultModelEntry.current != null
     "keep_alive_timeout" -> keepAliveEnabledEntry.current
-    BATTERY_LIMIT.key -> thermalProtectionEntry.current
+    THERMAL_PROTECTION.key -> thermalProtectionEntry.current || thermalReadings.available
+    BATTERY_LIMIT.key -> thermalProtectionEntry.current && thermalReadings.batteryTenthsC != null
     "check_frequency" -> updateCheckEnabledEntry.current && UpdateCheckWorker.canPostUpdateNotification(context)
     "auto_update_check" -> true
     "log_max_entries", "log_auto_delete", "clear_all_logs" -> logPersistenceEnabledEntry.current
@@ -639,6 +652,10 @@ class SettingsViewModel @Inject constructor(
   private fun validateAll(): SaveResult.ValidationError? {
     restoreDisabledNumbers()
     validationErrors.clear()
+    // Both signals can disappear between switching protection on and saving.
+    if (thermalProtectionEntry.current && !thermalProtectionEntry.saved && !thermalReadings.available) {
+      validationErrors[THERMAL_PROTECTION.key] = context.getString(R.string.settings_thermal_no_readings)
+    }
     for (def in allSettingDefs) {
       val entry = entryByKey[def.key] ?: continue
       validateSetting(def, entry)?.let { validationErrors[def.key] = it }

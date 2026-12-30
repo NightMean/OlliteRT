@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.service
 
 import com.ollitert.llm.server.service.thermal.AndroidThermalSensors
+import com.ollitert.llm.server.service.thermal.ServerThermalProtection
 import com.ollitert.llm.server.service.thermal.ThermalGuard
 
 import com.ollitert.llm.server.common.ServerMetrics
@@ -102,7 +103,8 @@ class ServerService : Service() {
   @Inject lateinit var preferencesRepository: PreferencesRepository
   @Inject lateinit var serverStateRepository: ServerStateRepository
   @Inject lateinit var thermalGuard: ThermalGuard
-  private val thermalSensors by lazy { AndroidThermalSensors(applicationContext, thermalGuard) }
+  @Inject lateinit var thermalSensors: AndroidThermalSensors
+  private val thermalProtection by lazy { ServerThermalProtection(applicationContext, thermalGuard, thermalSensors) }
 
   @Volatile internal var server: KtorServer? = null
   private var inferenceRunner: InferenceRunner? = null
@@ -212,7 +214,7 @@ class ServerService : Service() {
       }
       NotificationHelper.createChannel(this)
       notificationManager.checkCorruptedDataStores()
-      thermalSensors.configure()
+      thermalProtection.configure()
     } catch (e: Exception) {
       Log.e(TAG, "Service initialization failed — stopping immediately", e)
       stopSelf()
@@ -695,7 +697,7 @@ class ServerService : Service() {
   override fun onDestroy() {
     Log.noteWithState(TAG, "Service ends with status ${ServerMetrics.status.value}")
     activeInstance = null
-    thermalSensors.stop()
+    thermalProtection.stop()
     // First, so that the load thread and running requests cannot start the server again or
     // show its notification after the stop.
     pendingReloadAfterLoad.set(null)
@@ -847,7 +849,7 @@ class ServerService : Service() {
 
 
     fun refreshThermalProtection() {
-      activeInstance?.thermalSensors?.configure()
+      activeInstance?.thermalProtection?.configure()
     }
 
     fun updateConfigValues(configValues: Map<String, Any>) {

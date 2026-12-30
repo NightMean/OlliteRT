@@ -18,8 +18,41 @@ package com.ollitert.llm.server.service.thermal
 
 import android.os.PowerManager
 import com.ollitert.llm.server.data.prefs.THERMAL_RESUME_MARGIN_C
+import java.util.concurrent.TimeUnit
 
 internal enum class ThermalPause { BATTERY, ANDROID, UNAVAILABLE }
+
+private val expectedBatteryRange = -500..1000 // tenths of a degree Celsius
+
+internal class BatteryHistory {
+  var value: Int? = null
+    private set
+  private var lastChangeMs = 0L
+  var unchanged = false
+    private set
+
+  fun record(reading: Int?, nowMs: Long) {
+    if (value != reading) lastChangeMs = nowMs
+    // Only repeated reports count. Silence is normal for change callbacks.
+    unchanged = reading != null && nowMs - lastChangeMs >= TimeUnit.MINUTES.toMillis(30)
+    value = reading
+  }
+}
+
+internal data class ThermalReadings(
+  val reportedTenthsC: Int? = null,
+  private val reportedStatus: Int? = null,
+  val unchanged: Boolean = false,
+) {
+  // Android can return zero on read failure. Keep the report for the UI, but never
+  // use it or an implausibly low value to clear a heat pause. High values still trip it.
+  val unusual get() = reportedTenthsC != null && reportedTenthsC !in expectedBatteryRange
+  val batteryTenthsC = reportedTenthsC?.takeIf { it != 0 && it >= expectedBatteryRange.first }
+  val androidStatus = reportedStatus?.takeIf {
+    it in PowerManager.THERMAL_STATUS_NONE..PowerManager.THERMAL_STATUS_SHUTDOWN
+  }
+  val available get() = batteryTenthsC != null || androidStatus != null
+}
 
 internal data class ThermalSnapshot(
   val limitC: Int,
@@ -40,11 +73,10 @@ internal data class ThermalSnapshot(
 internal fun evaluateThermalState(
   previous: ThermalSnapshot?,
   limitC: Int,
-  batteryTenthsC: Int?,
-  androidStatus: Int?,
+  readings: ThermalReadings,
 ): ThermalSnapshot {
   val wasHot = previous?.batteryHot == true
   val threshold = if (wasHot) limitC - THERMAL_RESUME_MARGIN_C else limitC
-  val hot = batteryTenthsC?.let { it >= threshold * 10 } ?: wasHot
-  return ThermalSnapshot(limitC, batteryTenthsC, androidStatus, hot)
+  val hot = readings.batteryTenthsC?.let { it >= threshold * 10 } ?: wasHot
+  return ThermalSnapshot(limitC, readings.batteryTenthsC, readings.androidStatus, hot)
 }
