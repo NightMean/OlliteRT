@@ -278,6 +278,12 @@ class SecondaryModelSlotTest {
     assertEquals(types.map { it.name }, runtime.inMemory.map { it.name })
 
     // Only one model of each type can run.
+    slots.retryAfterMainModel("another listener")
+    val cleanup = slots.prepareForMainModel(ModelType.SPEECH_TO_TEXT)
+    assertTrue(ServerCleanupCoordinator.awaitCleanup(cleanup))
+    assertEquals(listOf("EMBEDDING", "TEXT_TO_SPEECH"), runtime.inMemory.map { it.name })
+
+    slots[ModelType.SPEECH_TO_TEXT].loadAfterMainModel("late listener")
     slots.onMainModelLoaded(ModelType.SPEECH_TO_TEXT)
     awaitUnload()
     assertEquals(listOf("EMBEDDING", "TEXT_TO_SPEECH"), runtime.inMemory.map { it.name })

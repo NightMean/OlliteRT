@@ -384,7 +384,6 @@ class ServerService : Service() {
 
     // ── Model resolution + initialization (off main thread) ─────────────────
     val thisGeneration = loadGeneration.incrementAndGet()
-    val previousCleanup = ServerCleanupCoordinator.lastCleanup()
     loadJob?.cancel()
     loadJob = serviceScope.launch {
       try {
@@ -470,17 +469,23 @@ class ServerService : Service() {
           }
         }
 
-        ServerMetrics.setActiveModelSize(model.totalBytes)
-        ServerMetrics.setMainModel(model.type, model.nonChatSettings)
-        RequestLogStore.addEvent("Loading model: ${model.name}", modelName = model.name, category = EventCategory.MODEL)
-
-        // Read this only here, because the recovery of a rename above can change the saved name.
-        if (isAutoStartSource(startSource)) {
-          for (type in ModelType.entries - ModelType.CHAT - model.type) {
-            preferencesRepository.getSecondaryModelName(type)?.let { secondaryModels[type].loadAfterMainModel(it, isAutoStart = true) }
+        // A recovered rename above can change the saved names.
+        val autoStart = if (isAutoStartSource(startSource)) {
+          (ModelType.entries - ModelType.CHAT - model.type).mapNotNull { type ->
+            preferencesRepository.getSecondaryModelName(type)?.let { type to it }
           }
-        }
+        } else emptyList()
 
+        // Serialize with Stop and Reload. Their cleanup waits for this job, so it must never
+        // become the cleanup this job waits for.
+        val previousCleanup = withContext(Dispatchers.Main.immediate) {
+          if (loadGeneration.get() != thisGeneration) throw CancellationException("Start superseded")
+          ServerMetrics.setActiveModelSize(model.totalBytes)
+          ServerMetrics.setMainModel(model.type, model.nonChatSettings)
+          for ((type, name) in autoStart) secondaryModels[type].loadAfterMainModel(name, isAutoStart = true)
+          secondaryModels.prepareForMainModel(model.type)
+        }
+        RequestLogStore.addEvent("Loading model: ${model.name}", modelName = model.name, category = EventCategory.MODEL)
         loadModelOnThread(model, thisGeneration, notifState, previousCleanup)
       } catch (e: ImportedModelRecoveryException) {
         currentCoroutineContext().ensureActive()

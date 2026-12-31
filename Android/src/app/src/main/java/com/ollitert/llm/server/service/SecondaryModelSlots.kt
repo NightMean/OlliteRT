@@ -18,6 +18,7 @@ package com.ollitert.llm.server.service
 
 import android.content.Context
 import com.ollitert.llm.server.data.model.ModelType
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,7 +39,13 @@ internal class SecondaryModelSlots(
   /** Call before each load of a main model, see [SecondaryModelSlot.retryAfterMainModel]. */
   fun retryAfterMainModel(mainModelName: String) = slots.values.forEach { it.retryAfterMainModel(mainModelName) }
 
-  /** Call when a main model runs. Only one model of each type can run, so another model of its type makes room. */
+  /** Release the old engine before the new one needs its RAM. The load must wait for this cleanup. */
+  fun prepareForMainModel(mainType: ModelType): CountDownLatch? {
+    slots[mainType]?.unload()
+    return ServerCleanupCoordinator.lastCleanup()
+  }
+
+  /** A request for another model of the same type can arrive while the main model loads. */
   fun onMainModelLoaded(mainType: ModelType) {
     slots[mainType]?.unload()
     slots.values.forEach { it.loadWaitingModel() }

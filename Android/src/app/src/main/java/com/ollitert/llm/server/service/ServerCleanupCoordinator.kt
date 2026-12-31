@@ -94,8 +94,9 @@ internal object ServerCleanupCoordinator {
 
   /**
    * Waits until [cleanup] and all cleanups before it have finished, bounded by [timeoutMs].
-   * Read [lastCleanup] before the load job starts: a later cleanup waits for that job, so the
-   * job must not wait for it.
+   * A cleanup that is queued after a load job was replaced waits for that job, so the job must
+   * not wait for it. Read [lastCleanup] before the job starts, or on the main thread after a check
+   * that the job is still the current one.
    *
    * @return `true` if cleanup completed within [timeoutMs] (or was already finished), `false` if
    *   the wait timed out before cleanup finished. The old model can still be in memory then, so
