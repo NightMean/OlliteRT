@@ -22,6 +22,7 @@ import com.ollitert.llm.server.data.allowlist.correctedBy
 import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.diagnostics.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -922,7 +923,9 @@ internal constructor(
 
         logModelDeleted(model)
         // The default model has a fallback at the next start. The secondary model has none, so its start would fail.
-        if (preferencesRepository.getSecondaryModelName() == model.name) preferencesRepository.setSecondaryModelName(null)
+        for (type in ModelType.entries - ModelType.CHAT) {
+          if (preferencesRepository.getSecondaryModelName(type) == model.name) preferencesRepository.setSecondaryModelName(type, null)
+        }
         invalidateDownloadObservation(model.name)
         if (model.imported) {
           allowlistLoadJob?.cancel()

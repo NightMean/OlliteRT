@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.repository
 
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.prefs.isThermalProtectionEnabled
 import com.ollitert.llm.server.data.prefs.setThermalProtectionEnabled
 import com.ollitert.llm.server.data.prefs.getThermalLimit
@@ -177,8 +178,8 @@ interface PreferencesRepository {
   fun setModelScopeToken(international: Boolean, token: String)
   fun getDefaultModelName(): String?
   fun setDefaultModelName(name: String?): Boolean
-  fun getSecondaryModelName(): String?
-  fun setSecondaryModelName(name: String?): Boolean
+  fun getSecondaryModelName(type: ModelType): String?
+  fun setSecondaryModelName(type: ModelType, name: String?): Boolean
   fun isLowRamAllowed(modelName: String): Boolean
   fun allowLowRam(modelName: String)
   fun clearDiscoveredModelReferences(name: String)
@@ -328,8 +329,8 @@ class DefaultPreferencesRepository @Inject constructor(
   override fun setModelScopeToken(international: Boolean, token: String) = ServerPrefs.setModelScopeToken(context, international, token)
   override fun getDefaultModelName(): String? = ServerPrefs.getDefaultModelName(context)
   override fun setDefaultModelName(name: String?) = ServerPrefs.setDefaultModelName(context, name)
-  override fun getSecondaryModelName(): String? = ServerPrefs.getSecondaryModelName(context)
-  override fun setSecondaryModelName(name: String?) = ServerPrefs.setSecondaryModelName(context, name)
+  override fun getSecondaryModelName(type: ModelType): String? = ServerPrefs.getSecondaryModelName(context, type)
+  override fun setSecondaryModelName(type: ModelType, name: String?) = ServerPrefs.setSecondaryModelName(context, type, name)
   override fun isLowRamAllowed(modelName: String) = ServerPrefs.isLowRamAllowed(context, modelName)
   override fun allowLowRam(modelName: String) = ServerPrefs.allowLowRam(context, modelName)
   override fun clearDiscoveredModelReferences(name: String) = ServerPrefs.clearDiscoveredModelReferences(context, name)

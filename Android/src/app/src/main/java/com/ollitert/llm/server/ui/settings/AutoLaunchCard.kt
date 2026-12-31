@@ -45,40 +45,41 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
-import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.common.SharedRam
 import com.ollitert.llm.server.common.readPhoneRam
 import com.ollitert.llm.server.common.sharedRamOfPhone
-import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.ui.common.SharedRamWarningAlert
 import com.ollitert.llm.server.ui.common.highlightSearchMatches
+import com.ollitert.llm.server.ui.common.icon
+import com.ollitert.llm.server.ui.common.labelResId
 import com.ollitert.llm.server.ui.common.openLink
+import com.ollitert.llm.server.ui.common.shortLabelResId
 import com.ollitert.llm.server.ui.settings.SettingsViewModel
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
-private class AutoStartRamQuestion(val ram: SharedRam, val main: Model, val second: Model, val apply: () -> Unit)
+private const val DISABLED_ALPHA = 0.4f
+
+private class AutoStartRamQuestion(val ram: SharedRam, val added: Model, val kept: List<Model>, val apply: () -> Unit)
 
 @Composable
 internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>) {
   val context = LocalContext.current
-  val embeddingModels = downloadedModels.filter { it.isEmbedding }
-  val defaultModel = vm.defaultModelEntry.current
-  // An embedding model runs alone or next to a chat model.
-  val isDefaultEmbedding = embeddingModels.any { it.name == defaultModel }
-  val isSecondaryModelEnabled = defaultModel != null && !isDefaultEmbedding
-  val secondaryModel = vm.secondaryModelEntry.current
-  // A saved model can be missing here, for example after its source was turned off. Show it, so that the user can remove it.
-  val secondaryModelNames = (embeddingModels.map { it.name } + listOfNotNull(secondaryModel)).distinct()
+  val defaultModel = downloadedModels.find { it.name == vm.defaultModelEntry.current }
   var ramQuestion by remember { mutableStateOf<AutoStartRamQuestion?>(null) }
 
-  // Nobody can answer a question at an auto start, so it comes here.
-  fun choose(mainName: String?, secondName: String?, apply: () -> Unit) {
-    val main = downloadedModels.find { it.name == mainName }?.takeUnless { it.isEmbedding }
-    val second = embeddingModels.find { it.name == secondName }
+  /** Nobody can answer a question at an auto start, so it comes here. [added] is the new default model, or a new secondary one. */
+  fun choose(added: Model?, isDefault: Boolean, apply: () -> Unit) {
+    val main = if (isDefault) added else defaultModel
+    val secondary = SECONDARY_MODELS.keys.filter { it != main?.type && (isDefault || it != added?.type) }
+      .mapNotNull { type -> downloadedModels.find { it.type == type && it.name == vm.secondaryModelEntry(type).current } }
+    val kept = if (isDefault) secondary else listOfNotNull(main) + secondary
     val phoneRam = readPhoneRam(context)
-    if (main == null || second == null || phoneRam == null) return apply()
-    val ram = sharedRamOfPhone(phoneRam, listOf(main, second))
-    if (ram.isEnough) apply() else ramQuestion = AutoStartRamQuestion(ram, main, second, apply)
+    if (added == null || kept.isEmpty() || phoneRam == null) return apply()
+    val ram = sharedRamOfPhone(phoneRam, kept + added)
+    if (ram.isEnough) apply() else ramQuestion = AutoStartRamQuestion(ram, added, kept, apply)
   }
 
   fun isAnyVisible(vararg settings: SettingDef) = settings.any { vm.settingVisible(it.key) }
@@ -102,8 +103,8 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
           color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         )
       } else {
-        val embeddingLabel = stringResource(R.string.capability_embedding)
         val manualStartLabel = stringResource(R.string.settings_none_manual_start)
+        val typeTags = ModelType.entries.associateWith { stringResource(it.shortLabelResId) }
         SettingsDropdown(
           selectedValue = vm.defaultModelEntry.current,
           options = buildList {
@@ -115,11 +116,11 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
               ),
             )
             downloadedModels.forEach { model ->
-              add(SettingsDropdownOption(value = model.name, label = model.name, tag = embeddingLabel.takeIf { model.isEmbedding }))
+              add(SettingsDropdownOption(value = model.name, label = model.name, tag = typeTags[model.type], icon = model.type.icon))
             }
           },
           onSelected = { modelName ->
-            choose(mainName = modelName, secondName = secondaryModel) {
+            choose(added = downloadedModels.find { it.name == modelName }, isDefault = true) {
               vm.defaultModelEntry.update(modelName)
               if (modelName == null) vm.autoStartOnBootEntry.update(false)
             }
@@ -135,56 +136,23 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
       )
     }
 
-    if (isAnyVisible(DEFAULT_MODEL) && isAnyVisible(SECONDARY_MODEL)) {
+    val secondarySettings = SECONDARY_MODELS.values.toTypedArray()
+    if (isAnyVisible(DEFAULT_MODEL) && isAnyVisible(*secondarySettings)) {
       SettingDivider()
     }
 
-    if (vm.settingVisible(SECONDARY_MODEL.key)) {
-      Column(modifier = Modifier.alpha(if (isSecondaryModelEnabled) 1f else 0.4f)) {
-        Text(
-          text = highlightSearchMatches(stringResource(R.string.settings_secondary_model_label), vm.searchQuery, OlliteRTPrimary),
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        if (secondaryModelNames.isEmpty()) {
-          Text(
-            text = stringResource(R.string.settings_no_downloaded_embedding_models),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-          )
-        } else {
-          SettingsDropdown(
-            // The saved choice comes back when the user selects a chat model again.
-            selectedValue = secondaryModel.takeIf { isSecondaryModelEnabled },
-            options = listOf(
-              SettingsDropdownOption<String?>(
-                value = null,
-                label = stringResource(R.string.settings_secondary_model_none),
-                dividerAfter = true,
-              ),
-            ) + secondaryModelNames.map { SettingsDropdownOption(value = it, label = it) },
-            onSelected = { choose(mainName = defaultModel, secondName = it) { vm.secondaryModelEntry.update(it) } },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = isSecondaryModelEnabled,
-          )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-          text = stringResource(
-            when {
-              defaultModel == null -> R.string.settings_secondary_model_needs_default
-              isDefaultEmbedding -> R.string.settings_secondary_model_needs_chat
-              else -> R.string.settings_secondary_model_desc
-            },
-          ),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
+    if (isAnyVisible(*secondarySettings)) {
+      SecondaryModelFields(
+        vm = vm,
+        downloadedModels = downloadedModels,
+        defaultModel = defaultModel,
+        onSelected = { type, name ->
+          choose(added = downloadedModels.find { it.name == name }, isDefault = false) { vm.secondaryModelEntry(type).update(name) }
+        },
+      )
     }
 
-    if (isAnyVisible(DEFAULT_MODEL, SECONDARY_MODEL) && isAnyVisible(START_ON_BOOT)) {
+    if (isAnyVisible(DEFAULT_MODEL, *secondarySettings) && isAnyVisible(START_ON_BOOT)) {
       SettingDivider()
     }
 
@@ -203,7 +171,7 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
       )
     }
 
-    if (isAnyVisible(DEFAULT_MODEL, SECONDARY_MODEL, START_ON_BOOT) && isAnyVisible(KEEP_ALIVE)) {
+    if (isAnyVisible(DEFAULT_MODEL, *secondarySettings, START_ON_BOOT) && isAnyVisible(KEEP_ALIVE)) {
       SettingDivider()
     }
 
@@ -230,7 +198,7 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
       )
     }
 
-    if (isAnyVisible(DEFAULT_MODEL, SECONDARY_MODEL, START_ON_BOOT, KEEP_ALIVE) && isAnyVisible(DONTKILLMYAPP)) {
+    if (isAnyVisible(DEFAULT_MODEL, *secondarySettings, START_ON_BOOT, KEEP_ALIVE) && isAnyVisible(DONTKILLMYAPP)) {
       SettingDivider()
     }
 
@@ -269,15 +237,74 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
   ramQuestion?.let { question ->
     SharedRamWarningAlert(
       ram = question.ram,
-      added = question.second,
-      kept = listOf(question.main),
+      added = question.added,
+      kept = question.kept,
       canStopAsking = false,
       onProceeded = {
-        vm.allowLowRam(question.second.name)
+        // The answer is for all of them, because an auto start skips the last ones and not the new one.
+        (question.kept + question.added).forEach { vm.allowLowRam(it.name) }
         question.apply()
         ramQuestion = null
       },
       onDismissed = { ramQuestion = null },
+    )
+  }
+}
+
+/** One field for each type, because only one model of each type can run. */
+@Composable
+private fun SecondaryModelFields(
+  vm: SettingsViewModel,
+  downloadedModels: List<Model>,
+  defaultModel: Model?,
+  onSelected: (type: ModelType, modelName: String?) -> Unit,
+) {
+  val hasDefaultModel = vm.defaultModelEntry.current != null
+  Column(modifier = Modifier.alpha(if (hasDefaultModel) 1f else DISABLED_ALPHA)) {
+    Text(
+      text = highlightSearchMatches(stringResource(R.string.settings_secondary_models_label), vm.searchQuery, OlliteRTPrimary),
+      style = MaterialTheme.typography.labelMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    for ((type, setting) in SECONDARY_MODELS) {
+      if (!vm.settingVisible(setting.key)) continue
+      val selected = vm.secondaryModelEntry(type).current
+      // A saved model can be missing here, for example after its source was turned off. Show it, so that the user can remove it.
+      val names = (downloadedModels.filter { it.type == type }.map { it.name } + listOfNotNull(selected)).distinct()
+      val isUsedByDefaultModel = defaultModel?.type == type
+      val isEnabled = hasDefaultModel && !isUsedByDefaultModel && names.isNotEmpty()
+      Spacer(modifier = Modifier.height(8.dp))
+      SettingsDropdown(
+        // The saved choice comes back when the user selects a default model of another type.
+        selectedValue = selected.takeIf { isEnabled },
+        options = listOf(
+          SettingsDropdownOption<String?>(
+            value = null,
+            label = stringResource(
+              when {
+                isUsedByDefaultModel -> R.string.settings_secondary_model_is_default
+                names.isEmpty() -> R.string.settings_secondary_model_not_downloaded
+                else -> R.string.settings_secondary_model_none
+              },
+            ),
+            dividerAfter = true,
+          ),
+        ) + names.map { SettingsDropdownOption(value = it, label = it) },
+        onSelected = { onSelected(type, it) },
+        modifier = Modifier.fillMaxWidth().alpha(if (isEnabled || !hasDefaultModel) 1f else DISABLED_ALPHA),
+        enabled = isEnabled,
+        icon = type.icon,
+        iconDescription = stringResource(type.labelResId),
+        tag = stringResource(type.shortLabelResId),
+      )
+    }
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+      text = stringResource(
+        if (hasDefaultModel) R.string.settings_secondary_models_desc else R.string.settings_secondary_model_needs_default,
+      ),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
   }
 }

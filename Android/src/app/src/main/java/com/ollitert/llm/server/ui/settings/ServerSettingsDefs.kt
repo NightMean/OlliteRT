@@ -16,7 +16,9 @@
 
 package com.ollitert.llm.server.ui.settings
 
+import androidx.annotation.StringRes
 import com.ollitert.llm.server.R
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.prefs.BindAddressResult
 import com.ollitert.llm.server.data.prefs.CLEANUP_AWAIT_TIMEOUT_SECONDS
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyMode
@@ -143,16 +145,23 @@ val DEFAULT_MODEL = SettingDef.Dropdown(
   write = { repo, v -> repo.setDefaultModelName(v); Unit },
 )
 
-val SECONDARY_MODEL = SettingDef.Dropdown(
-  key = "secondary_model",
-  labelRes = R.string.settings_secondary_model_label,
-  descriptionRes = R.string.settings_secondary_model_desc,
+/** One model of each type can start next to the default model. */
+val SECONDARY_MODELS: Map<ModelType, SettingDef.Dropdown> = mapOf(
+  ModelType.EMBEDDING to secondaryModel(ModelType.EMBEDDING, "secondary_model", "second_model_name", R.string.settings_secondary_embedding_model),
+  ModelType.SPEECH_TO_TEXT to secondaryModel(ModelType.SPEECH_TO_TEXT, "secondary_stt_model", "secondary_stt_model_name", R.string.settings_secondary_stt_model),
+  ModelType.TEXT_TO_SPEECH to secondaryModel(ModelType.TEXT_TO_SPEECH, "secondary_tts_model", "secondary_tts_model_name", R.string.settings_secondary_tts_model),
+)
+
+private fun secondaryModel(type: ModelType, key: String, prefsKey: String, @StringRes labelRes: Int) = SettingDef.Dropdown(
+  key = key,
+  labelRes = labelRes,
+  descriptionRes = R.string.settings_secondary_models_desc,
   card = CardId.AUTO_LAUNCH,
   default = null,
   resetDefault = null,
-  prefsKey = "second_model_name",
-  read = { it.getSecondaryModelName() },
-  write = { repo, v -> repo.setSecondaryModelName(v); Unit },
+  prefsKey = prefsKey,
+  read = { it.getSecondaryModelName(type) },
+  write = { repo, v -> repo.setSecondaryModelName(type, v); Unit },
 )
 
 val START_ON_BOOT = SettingDef.Toggle(

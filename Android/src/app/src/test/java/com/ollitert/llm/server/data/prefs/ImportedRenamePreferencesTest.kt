@@ -29,6 +29,7 @@ class ImportedRenamePreferencesTest {
       "favorite_models" to setOf("old"),
       "default_model_name" to "old",
       "second_model_name" to "old",
+      "secondary_tts_model_name" to "old",
       "low_ram_allowed_models" to setOf("old"),
       "system_prompt_old.litertlm" to "prompt",
     )
@@ -64,6 +65,7 @@ class ImportedRenamePreferencesTest {
     assertEquals(setOf("new"), disk["favorite_models"])
     assertEquals("new", disk["default_model_name"])
     assertEquals("new", disk["second_model_name"])
+    assertEquals("new", disk["secondary_tts_model_name"])
     assertEquals(setOf("new"), disk["low_ram_allowed_models"])
     assertEquals("prompt", disk["system_prompt_new.litertlm"])
     assertFalse(disk.containsKey("system_prompt_old.litertlm"))

@@ -26,8 +26,9 @@ internal object DefaultModelGuard {
   @Synchronized fun finishRemoval(name: String, remainsUsable: Boolean) {
     if (remainsUsable) unavailable.remove(name.lowercase(Locale.ROOT))
   }
+  @Synchronized fun isRemoved(name: String?): Boolean = name != null && name.lowercase(Locale.ROOT) in unavailable
   @Synchronized fun assign(name: String?, write: () -> Unit): Boolean {
-    if (name != null && name.lowercase(Locale.ROOT) in unavailable) return false
+    if (isRemoved(name)) return false
     write()
     return true
   }

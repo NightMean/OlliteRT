@@ -204,7 +204,7 @@ fun NumericWithUnitRow(
           selectedUnit = unit
           recompute()
         },
-        modifier = Modifier.widthIn(min = 90.dp, max = 120.dp),
+        modifier = Modifier.widthIn(min = 90.dp, max = 140.dp),
         enabled = enabled,
         onOpen = { focusManager.clearFocus() },
       )

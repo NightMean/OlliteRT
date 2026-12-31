@@ -20,6 +20,7 @@ import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.common.ServerMetrics
 import android.content.Context
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.prefs.DEFAULT_PORT
 import com.ollitert.llm.server.data.prefs.ClientIpAccessPolicy
 import com.ollitert.llm.server.data.prefs.ClientIpPolicyConfig
@@ -77,13 +78,17 @@ class SettingsViewModelTest {
     val name = "removed-${java.util.UUID.randomUUID()}"
     com.ollitert.llm.server.data.prefs.DefaultModelGuard.beginRemoval(name)
     try {
-      for (entry in listOf(vm.defaultModelEntry, vm.secondaryModelEntry)) {
+      vm.defaultModelEntry.update("other")
+      vm.secondaryModelEntry(ModelType.TEXT_TO_SPEECH).update(name)
+      assertTrue(vm.save(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.ValidationError)
+      assertNull("An error must save nothing", fakePreferences.getDefaultModelName())
+      for (entry in listOf(vm.defaultModelEntry) + SECONDARY_MODELS.keys.map(vm::secondaryModelEntry)) {
         entry.update(name)
         assertTrue(vm.save(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.ValidationError)
         entry.reset(null)
       }
       assertNull(fakePreferences.getDefaultModelName())
-      assertNull(fakePreferences.getSecondaryModelName())
+      for (type in SECONDARY_MODELS.keys) assertNull(fakePreferences.getSecondaryModelName(type))
     } finally {
       com.ollitert.llm.server.data.prefs.DefaultModelGuard.finishRemoval(name, true)
     }
@@ -91,11 +96,12 @@ class SettingsViewModelTest {
 
   @Test fun saveKeepsNewerDefaultThatTheUserDidNotEdit() {
     fakePreferences.setDefaultModelName("newer")
-    vm.secondaryModelEntry.update("second")
+    vm.secondaryModelEntry(ModelType.TEXT_TO_SPEECH).update("second")
     assertTrue(vm.save(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.Success)
     assertEquals("newer", fakePreferences.getDefaultModelName())
     assertEquals("newer", vm.defaultModelEntry.current)
-    assertEquals("second", fakePreferences.getSecondaryModelName())
+    assertEquals("second", fakePreferences.getSecondaryModelName(ModelType.TEXT_TO_SPEECH))
+    assertNull(fakePreferences.getSecondaryModelName(ModelType.EMBEDDING))
   }
 
   @Test fun savingOneSettingKeepsAndShowsOtherSettingsChangedByTheApi() {

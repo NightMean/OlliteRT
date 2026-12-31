@@ -17,6 +17,8 @@
 package com.ollitert.llm.server.ui.settings
 
 import android.content.Context
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.prefs.DefaultModelGuard
 import com.ollitert.llm.server.diagnostics.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -167,7 +169,7 @@ class SettingsViewModel @Inject constructor(
   val clientIpRulesEntry get() = entry<String>("client_ip_rules")
   val bearerTokenEntry get() = entry<String>("bearer_token")
   val defaultModelEntry get() = entry<String?>("default_model")
-  val secondaryModelEntry get() = entry<String?>("secondary_model")
+  fun secondaryModelEntry(type: ModelType) = entry<String?>(SECONDARY_MODELS.getValue(type).key)
   val corsAllowedOriginsEntry get() = entry<String>("cors_origins")
   val keepScreenOnEntry get() = entry<Boolean>("keep_screen_awake")
   val floatingMonitorEntry get() = entry<Boolean>("floating_monitor")
@@ -401,14 +403,21 @@ class SettingsViewModel @Inject constructor(
       is NetworkPolicyCoordinator.BuildResult.Success -> network.config
       is NetworkPolicyCoordinator.BuildResult.Invalid -> return SaveResult.ValidationError(network.message)
     }
+    // Before the first write, so that an error saves nothing.
+    if (SECONDARY_MODELS.keys.map(::secondaryModelEntry).any { it.isChanged && DefaultModelGuard.isRemoved(it.current) }) {
+      return SaveResult.ValidationError(context.getString(R.string.settings_secondary_model_unavailable))
+    }
     if (defaultModelEntry.isChanged && !preferencesRepository.setDefaultModelName(defaultModelEntry.current)) {
       return SaveResult.ValidationError(context.getString(R.string.settings_default_model_unavailable))
     }
     if (!defaultModelEntry.isChanged) defaultModelEntry.reset(preferencesRepository.getDefaultModelName())
-    if (secondaryModelEntry.isChanged && !preferencesRepository.setSecondaryModelName(secondaryModelEntry.current)) {
-      return SaveResult.ValidationError(context.getString(R.string.settings_secondary_model_unavailable))
+    for (type in SECONDARY_MODELS.keys) {
+      val entry = secondaryModelEntry(type)
+      if (!entry.isChanged) entry.reset(preferencesRepository.getSecondaryModelName(type))
+      else if (!preferencesRepository.setSecondaryModelName(type, entry.current)) {
+        return SaveResult.ValidationError(context.getString(R.string.settings_secondary_model_unavailable))
+      }
     }
-    if (!secondaryModelEntry.isChanged) secondaryModelEntry.reset(preferencesRepository.getSecondaryModelName())
     customBindAddressEntry.update(config.bindConfig.customAddress)
     clientIpRulesEntry.update(config.compiledPolicy.normalizedRulesText)
 
@@ -439,7 +448,7 @@ class SettingsViewModel @Inject constructor(
     preferencesRepository.setClientIpPolicyConfig(config.policyConfig)
     // All non-Custom settings: persist via the definition's write lambda
     for (def in allSettingDefs) {
-      if (def.key in networkPolicy.settingKeys || def.key == "bearer_token" || def.key == DEFAULT_MODEL.key || def.key == SECONDARY_MODEL.key || def.card == CardId.HF_TOKEN) continue // managed separately
+      if (def.key in networkPolicy.settingKeys || def.key == "bearer_token" || def == DEFAULT_MODEL || def in SECONDARY_MODELS.values || def.card == CardId.HF_TOKEN) continue // managed separately
       val entry = entryByKey[def.key] ?: continue
       // The REST API can change a setting while this screen is open. Keep that value
       // when the user did not edit the setting here, and show it.

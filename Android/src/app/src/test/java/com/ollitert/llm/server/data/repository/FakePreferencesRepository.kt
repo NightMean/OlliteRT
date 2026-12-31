@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.data.repository
 
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.prefs.THERMAL_LIMIT
 
 import com.ollitert.llm.server.BuildConfig
@@ -35,7 +36,7 @@ class FakePreferencesRepository : PreferencesRepository {
   private var _corsAllowedOrigins: String = "*"
   private var _bearerToken: String = ""
   private var _defaultModelName: String? = null
-  private var _secondaryModelName: String? = null
+  private val secondaryModelNames = mutableMapOf<ModelType, String?>()
   private var _autoStartOnBoot: Boolean = false
   private var _keepScreenOn: Boolean = true
   private var _autoExpandLogs: Boolean = false
@@ -106,9 +107,9 @@ class FakePreferencesRepository : PreferencesRepository {
   private val lowRamModels = mutableSetOf<String>()
   override fun isLowRamAllowed(modelName: String) = modelName in lowRamModels
   override fun allowLowRam(modelName: String) { lowRamModels += modelName }
-  override fun getSecondaryModelName(): String? = _secondaryModelName
-  override fun setSecondaryModelName(name: String?): Boolean =
-    com.ollitert.llm.server.data.prefs.DefaultModelGuard.assign(name) { this._secondaryModelName = name }
+  override fun getSecondaryModelName(type: ModelType): String? = secondaryModelNames[type]
+  override fun setSecondaryModelName(type: ModelType, name: String?): Boolean =
+    com.ollitert.llm.server.data.prefs.DefaultModelGuard.assign(name) { secondaryModelNames[type] = name }
   override fun isAutoStartOnBoot(): Boolean = _autoStartOnBoot
   override fun setAutoStartOnBoot(enabled: Boolean) { this._autoStartOnBoot = enabled }
   override fun isKeepScreenOn(): Boolean = _keepScreenOn
@@ -147,7 +148,7 @@ class FakePreferencesRepository : PreferencesRepository {
   override fun setHfToken(token: String) { this._hfToken = token }
   override fun clearDiscoveredModelReferences(name: String) {
     if (_defaultModelName.equals(name, ignoreCase = true)) _defaultModelName = null
-    if (_secondaryModelName.equals(name, ignoreCase = true)) _secondaryModelName = null
+    secondaryModelNames.values.removeAll { it.equals(name, ignoreCase = true) }
     favoriteModels = favoriteModels - name
   }
   override fun getModelScopeToken(international: Boolean): String = if (international) _modelScopeAiToken else _modelScopeCnToken
@@ -246,7 +247,7 @@ class FakePreferencesRepository : PreferencesRepository {
     _corsAllowedOrigins = "*"
     _bearerToken = ""
     _defaultModelName = null
-    _secondaryModelName = null
+    secondaryModelNames.clear()
     _autoStartOnBoot = false
     _keepScreenOn = false
     _autoExpandLogs = false

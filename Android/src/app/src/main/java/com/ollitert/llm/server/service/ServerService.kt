@@ -475,7 +475,9 @@ class ServerService : Service() {
 
         // Read this only here, because the recovery of a rename above can change the saved name.
         if (isAutoStartSource(startSource)) {
-          preferencesRepository.getSecondaryModelName()?.let { secondaryModels[ModelType.EMBEDDING].loadAfterMainModel(it, isAutoStart = true) }
+          for (type in ModelType.entries - ModelType.CHAT - model.type) {
+            preferencesRepository.getSecondaryModelName(type)?.let { secondaryModels[type].loadAfterMainModel(it, isAutoStart = true) }
+          }
         }
 
         loadModelOnThread(model, thisGeneration, notifState, previousCleanup)

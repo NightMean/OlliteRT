@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.ui.modelmanager.components.ModelFeatureChip
@@ -42,6 +43,7 @@ internal data class MenuOption<T>(
   val label: String,
   val dividerAfter: Boolean = false,
   val tag: String? = null,
+  val icon: ImageVector? = null,
 )
 
 /** The open list of a dropdown. It marks the selected option. */
@@ -66,6 +68,7 @@ internal fun <T> OptionsMenu(
             overflow = TextOverflow.Ellipsis,
           )
         },
+        leadingIcon = option.icon?.let { { Icon(it, contentDescription = null, modifier = Modifier.size(20.dp)) } },
         trailingIcon = if (selected || option.tag != null) {
           {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

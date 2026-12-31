@@ -71,32 +71,34 @@ class ServerPrefsMigrationTest {
   }
 
   @Test fun clearDefaultAndSecondOnlyWhenTheyStillMatchTheRemovedModel() {
-    for (key in listOf("default_model_name", "second_model_name")) {
+    val keys = listOf("default_model_name", "second_model_name", "secondary_stt_model_name", "secondary_tts_model_name")
+    for (key in keys) {
       every { prefs.getString(any(), null) } returns "Model-B"
       every { prefs.getString(key, null) } returns "Model-A"
       ServerPrefs.clearDiscoveredModelReferences(context, "model-a")
       verify(exactly = 1) { editor.remove(key) }
     }
-    verify(exactly = 2) { editor.remove(any()) }
+    verify(exactly = keys.size) { editor.remove(any()) }
   }
 
   @Test fun failedReferenceClearRestoresMemorySoRetryWritesAgain() {
-    var current: String? = "model-a"
+    val saved = mapOf("default_model_name" to "model-a", "second_model_name" to "model-a", "secondary_tts_model_name" to "other")
+    val current = saved.toMutableMap()
     var favorites = setOf("model-a", "other")
     var commits = 0
-    every { prefs.getString(any(), null) } answers { current }
+    every { prefs.getString(any(), null) } answers { current[firstArg()] }
     every { prefs.getStringSet("favorite_models", emptySet()) } answers { favorites }
-    every { editor.remove(any()) } answers { current = null; editor }
-    every { editor.putString(any(), any()) } answers { current = secondArg(); editor }
+    every { editor.remove(any()) } answers { current -= firstArg<String>(); editor }
+    every { editor.putString(any(), any()) } answers { current[firstArg()] = secondArg(); editor }
     every { editor.putStringSet("favorite_models", any()) } answers { favorites = secondArg(); editor }
     every { editor.commit() } answers { ++commits != 1 }
     org.junit.Assert.assertThrows(java.io.IOException::class.java) {
       ServerPrefs.clearDiscoveredModelReferences(context, "model-a")
     }
-    assertEquals("model-a", current)
+    assertEquals(saved, current)
     assertEquals(setOf("model-a", "other"), favorites)
     ServerPrefs.clearDiscoveredModelReferences(context, "model-a")
-    assertEquals(null, current)
+    assertEquals(mapOf("secondary_tts_model_name" to "other"), current)
     assertEquals(setOf("other"), favorites)
     assertEquals(3, commits)
   }
