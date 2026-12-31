@@ -16,7 +16,7 @@
 
 package com.ollitert.llm.server.ui.modelmanager
 
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
@@ -59,45 +59,45 @@ class ModelCardStateTest {
 
   @Test
   fun bothRun() = assertCards(
-    RunningModels(ServerStatus.RUNNING, "chat", second = SecondModelState.Running("embedding")),
+    RunningModels(ServerStatus.RUNNING, "chat", second = SecondaryModelState.Running("embedding")),
     ModelCardState.StopServer(alsoStops = "embedding"),
     ModelCardState.Start,
-    ModelCardState.StopSecond(keepsRunning = "chat"),
+    ModelCardState.StopSecondary(keepsRunning = "chat"),
     ModelCardState.ReplaceSecond("embedding"),
   )
 
   @Test
-  fun secondModelLoads() = assertCards(
-    RunningModels(ServerStatus.RUNNING, "chat", second = SecondModelState.Loading("embedding")),
+  fun secondaryModelLoads() = assertCards(
+    RunningModels(ServerStatus.RUNNING, "chat", second = SecondaryModelState.Loading("embedding")),
     ModelCardState.StopServer(alsoStops = "embedding"),
     ModelCardState.Start,
-    ModelCardState.LoadingSecond,
+    ModelCardState.LoadingSecondary,
     ModelCardState.ReplaceSecond("embedding"),
   )
 
   @Test
-  fun secondModelWaitsForTheMainModel() {
-    val running = RunningModels(ServerStatus.LOADING, "chat", second = SecondModelState.Waiting("embedding"))
-    assertCards(running, ModelCardState.Loading, ModelCardState.Start, ModelCardState.LoadingSecond, ModelCardState.Start)
+  fun secondaryModelWaitsForTheMainModel() {
+    val running = RunningModels(ServerStatus.LOADING, "chat", second = SecondaryModelState.Waiting("embedding"))
+    assertCards(running, ModelCardState.Loading, ModelCardState.Start, ModelCardState.LoadingSecondary, ModelCardState.Start)
     assertTrue(running.isInUse(embedding))
   }
 
   @Test
-  fun failedSecondModelCanBeAddedAgain() = assertCards(
-    RunningModels(ServerStatus.RUNNING, "chat", second = SecondModelState.Failed("embedding", "error")),
+  fun failedSecondaryModelCanBeAddedAgain() = assertCards(
+    RunningModels(ServerStatus.RUNNING, "chat", second = SecondaryModelState.Failed("embedding", "error")),
     ModelCardState.StopServer(alsoStops = null),
     ModelCardState.Start,
     ModelCardState.SwitchOrAdd("chat"),
     ModelCardState.SwitchOrAdd("chat"),
   )
 
-  /** The user must be able to stop the second model while the main model changes or has failed. */
+  /** The user must be able to stop the secondary model while the main model changes or has failed. */
   @Test
-  fun secondModelKeepsItsStopButtonWithoutAMainModel() {
-    val second = SecondModelState.Running("embedding")
+  fun secondaryModelKeepsItsStopButtonWithoutAMainModel() {
+    val second = SecondaryModelState.Running("embedding")
     for (status in listOf(ServerStatus.STOPPED, ServerStatus.LOADING, ServerStatus.ERROR)) {
       val running = RunningModels(status, "chat", second = second)
-      assertEquals(ModelCardState.StopSecond(keepsRunning = null), modelCardState(embedding, running))
+      assertEquals(ModelCardState.StopSecondary(keepsRunning = null), modelCardState(embedding, running))
       assertTrue(running.isInUse(embedding))
     }
     assertFalse(RunningModels(ServerStatus.ERROR, "chat", second = second).isInUse(chat))
@@ -105,9 +105,9 @@ class ModelCardStateTest {
 
   @Test
   fun ramCheckKnowsWhichModelsRunTogetherAfterAStart() {
-    fun neighbors(model: Model, second: SecondModelState = SecondModelState.None, add: Boolean = false, main: String = "chat") =
+    fun neighbors(model: Model, second: SecondaryModelState = SecondaryModelState.None, add: Boolean = false, main: String = "chat") =
       neighborsAfterStart(model, RunningModels(ServerStatus.RUNNING, main, isMainEmbedding = main == "embedding", second = second), add)
-    val second = SecondModelState.Running("embedding")
+    val second = SecondaryModelState.Running("embedding")
 
     assertEquals(Neighbors(kept = "chat"), neighbors(embedding, add = true))
     assertEquals(Neighbors(kept = "embedding"), neighbors(chat, add = true, main = "embedding"))

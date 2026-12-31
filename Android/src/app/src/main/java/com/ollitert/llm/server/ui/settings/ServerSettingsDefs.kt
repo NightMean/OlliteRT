@@ -143,16 +143,16 @@ val DEFAULT_MODEL = SettingDef.Dropdown(
   write = { repo, v -> repo.setDefaultModelName(v); Unit },
 )
 
-val SECOND_MODEL = SettingDef.Dropdown(
-  key = "second_model",
-  labelRes = R.string.settings_second_model_label,
-  descriptionRes = R.string.settings_second_model_desc,
+val SECONDARY_MODEL = SettingDef.Dropdown(
+  key = "secondary_model",
+  labelRes = R.string.settings_secondary_model_label,
+  descriptionRes = R.string.settings_secondary_model_desc,
   card = CardId.AUTO_LAUNCH,
   default = null,
   resetDefault = null,
   prefsKey = "second_model_name",
-  read = { it.getSecondModelName() },
-  write = { repo, v -> repo.setSecondModelName(v); Unit },
+  read = { it.getSecondaryModelName() },
+  write = { repo, v -> repo.setSecondaryModelName(v); Unit },
 )
 
 val START_ON_BOOT = SettingDef.Toggle(

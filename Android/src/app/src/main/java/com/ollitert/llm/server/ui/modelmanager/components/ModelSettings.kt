@@ -56,8 +56,8 @@ import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import java.io.File
 import com.ollitert.llm.server.runtime.npu.usesNpu
-import com.ollitert.llm.server.service.loadSecondModel
-import com.ollitert.llm.server.service.updateSecondModelConfigValues
+import com.ollitert.llm.server.service.loadSecondaryModel
+import com.ollitert.llm.server.service.updateSecondaryModelConfigValues
 import com.ollitert.llm.server.service.queueReloadAfterLoad
 import com.ollitert.llm.server.ui.common.rememberNpuSetup
 import com.ollitert.llm.server.service.reload
@@ -284,7 +284,7 @@ internal fun ModelSettings(
         if (needReinitialization) {
           val port = modelManagerViewModel.getPort()
           if (isSecond) {
-            ServerService.loadSecondModel(model.name)
+            ServerService.loadSecondaryModel(model.name)
             Toast.makeText(context, if (isLoading) settingsSavedReloadPendingText else settingsSavedReloadingText, Toast.LENGTH_SHORT).show()
           } else if (isLoading) {
             ServerService.queueReloadAfterLoad(port, model.name, newConfigValues)
@@ -295,7 +295,7 @@ internal fun ModelSettings(
           }
         } else {
           // Push config changes to the running service model without reloading
-          if (isSecond) ServerService.updateSecondModelConfigValues(model.name, newConfigValues)
+          if (isSecond) ServerService.updateSecondaryModelConfigValues(model.name, newConfigValues)
           else ServerService.updateConfigValues(newConfigValues)
           Toast.makeText(context, settingsSavedText, Toast.LENGTH_SHORT).show()
         }

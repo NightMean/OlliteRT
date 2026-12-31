@@ -144,7 +144,7 @@ constructor(
   private fun isServerActive(): Boolean =
     serverStateRepository.status.value.let { it == ServerStatus.RUNNING || it == ServerStatus.LOADING } ||
       // It keeps running after the main model has failed.
-      serverStateRepository.secondModel.value.activeName != null
+      serverStateRepository.secondaryModel.value.activeName != null
 
   private fun stopForServer() {
     _uiState.update { it.copy(serverConflictWarning = true, showResultsViewer = false) }

@@ -77,13 +77,13 @@ class SettingsViewModelTest {
     val name = "removed-${java.util.UUID.randomUUID()}"
     com.ollitert.llm.server.data.prefs.DefaultModelGuard.beginRemoval(name)
     try {
-      for (entry in listOf(vm.defaultModelEntry, vm.secondModelEntry)) {
+      for (entry in listOf(vm.defaultModelEntry, vm.secondaryModelEntry)) {
         entry.update(name)
         assertTrue(vm.save(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.ValidationError)
         entry.reset(null)
       }
       assertNull(fakePreferences.getDefaultModelName())
-      assertNull(fakePreferences.getSecondModelName())
+      assertNull(fakePreferences.getSecondaryModelName())
     } finally {
       com.ollitert.llm.server.data.prefs.DefaultModelGuard.finishRemoval(name, true)
     }
@@ -91,11 +91,11 @@ class SettingsViewModelTest {
 
   @Test fun saveKeepsNewerDefaultThatTheUserDidNotEdit() {
     fakePreferences.setDefaultModelName("newer")
-    vm.secondModelEntry.update("second")
+    vm.secondaryModelEntry.update("second")
     assertTrue(vm.save(ServerStatus.STOPPED) is SettingsViewModel.SaveResult.Success)
     assertEquals("newer", fakePreferences.getDefaultModelName())
     assertEquals("newer", vm.defaultModelEntry.current)
-    assertEquals("second", fakePreferences.getSecondModelName())
+    assertEquals("second", fakePreferences.getSecondaryModelName())
   }
 
   @Test fun savingOneSettingKeepsAndShowsOtherSettingsChangedByTheApi() {

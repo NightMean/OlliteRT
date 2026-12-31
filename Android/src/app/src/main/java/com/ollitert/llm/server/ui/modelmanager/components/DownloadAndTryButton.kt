@@ -313,16 +313,16 @@ fun DownloadAndTryButton(
     }
 
     val cardState = modelCardState(model, running)
-    if (cardState == ModelCardState.Loading || cardState == ModelCardState.LoadingSecond) {
+    if (cardState == ModelCardState.Loading || cardState == ModelCardState.LoadingSecondary) {
       ModelLoadingButton(
-        if (cardState == ModelCardState.Loading) R.string.label_loading_model else R.string.label_loading_second_model,
+        if (cardState == ModelCardState.Loading) R.string.label_loading_model else R.string.label_loading_secondary_model,
         buttonModifier,
         compact,
       )
-    } else if (cardState is ModelCardState.StopServer || cardState is ModelCardState.StopSecond) {
+    } else if (cardState is ModelCardState.StopServer || cardState is ModelCardState.StopSecondary) {
       val stopsServer = cardState is ModelCardState.StopServer
       ModelRunButton(
-        textRes = if (stopsServer) R.string.button_stop_server else R.string.button_stop_second_model,
+        textRes = if (stopsServer) R.string.button_stop_server else R.string.button_stop_secondary_model,
         icon = Icons.Outlined.StopCircle,
         containerColor = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.error,
@@ -351,7 +351,7 @@ fun DownloadAndTryButton(
             maxFontSize = maxFontSize,
           )
           if (cardState is ModelCardState.SwitchOrAdd) ModelRunButton(
-            textRes = if (model.isEmbedding) R.string.button_add_second_model else R.string.button_add_chat_model,
+            textRes = if (model.isEmbedding) R.string.button_add_secondary_model else R.string.button_add_chat_model,
             icon = Icons.Rounded.Add,
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,

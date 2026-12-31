@@ -17,7 +17,7 @@
 package com.ollitert.llm.server.ui.modelmanager
 
 import androidx.compose.runtime.Immutable
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.common.activeName
 import com.ollitert.llm.server.data.model.Model
@@ -30,13 +30,13 @@ data class RunningModels(
   val mainName: String? = null,
   val isMainEmbedding: Boolean = false,
   val lastError: String? = null,
-  val second: SecondModelState = SecondModelState.None,
+  val second: SecondaryModelState = SecondaryModelState.None,
 ) {
   val isServerActive get() = status == ServerStatus.RUNNING || status == ServerStatus.LOADING
-  /** The second model keeps running after the main model has failed. */
+  /** The secondary model keeps running after the main model has failed. */
   val usesMemory get() = isServerActive || second.activeName != null
   val isLoading
-    get() = status == ServerStatus.LOADING || second is SecondModelState.Loading || second is SecondModelState.Waiting
+    get() = status == ServerStatus.LOADING || second is SecondaryModelState.Loading || second is SecondaryModelState.Waiting
 
   fun isMain(model: Model) = model.name.equals(mainName, ignoreCase = true)
 
@@ -56,7 +56,7 @@ internal fun neighborsAfterStart(model: Model, running: RunningModels, add: Bool
   return when (modelCardState(model, running)) {
     is ModelCardState.SwitchOrAdd -> main?.takeIf { add }?.let { Neighbors(kept = it) }
     is ModelCardState.ReplaceSecond -> main?.let { Neighbors(kept = it, freed = second) }
-    // The second model keeps running after the main model has failed. An embedding model starts alone.
+    // The secondary model keeps running after the main model has failed. An embedding model starts alone.
     ModelCardState.Start -> second?.takeUnless { model.isEmbedding }?.let { Neighbors(kept = it, freed = main) }
     else -> null
   }
@@ -69,11 +69,11 @@ internal sealed interface ModelCardState {
 
   data object Loading : ModelCardState
 
-  data object LoadingSecond : ModelCardState
+  data object LoadingSecondary : ModelCardState
 
   data class StopServer(val alsoStops: String?) : ModelCardState
 
-  data class StopSecond(val keepsRunning: String?) : ModelCardState
+  data class StopSecondary(val keepsRunning: String?) : ModelCardState
 
   /** The model can replace the main model, or run together with it. */
   data class SwitchOrAdd(val runs: String) : ModelCardState
@@ -88,7 +88,7 @@ internal fun modelCardState(model: Model, running: RunningModels): ModelCardStat
     running.isMain(model) && running.status == ServerStatus.LOADING -> ModelCardState.Loading
     running.isMain(model) && main != null -> ModelCardState.StopServer(alsoStops = second.activeName)
     second.activeName == model.name ->
-      if (second is SecondModelState.Running) ModelCardState.StopSecond(keepsRunning = main) else ModelCardState.LoadingSecond
+      if (second is SecondaryModelState.Running) ModelCardState.StopSecondary(keepsRunning = main) else ModelCardState.LoadingSecondary
     main == null || model.isEmbedding == running.isMainEmbedding -> ModelCardState.Start
     else -> second.activeName?.let(ModelCardState::ReplaceSecond) ?: ModelCardState.SwitchOrAdd(main)
   }

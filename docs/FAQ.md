@@ -172,7 +172,7 @@ If the model unloads unexpectedly, see [Troubleshooting → The model keeps unlo
 Yes. In Settings → Auto-Launch & Behavior:
 
 1. Select a **Default Model** — the model to load automatically upon app startup
-2. Optional: select a **Second Model** — an [embedding model](MODELS.md#embedding-models) that loads after the chat model
+2. Optional: select a **Secondary Model** — an [embedding model](MODELS.md#embedding-models) that loads after the chat model
 3. Enable **Start on Boot** — the server starts when the device boots. Useful when phone restarts or loses power.
 
 > [!IMPORTANT]

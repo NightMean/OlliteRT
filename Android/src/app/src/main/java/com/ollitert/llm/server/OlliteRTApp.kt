@@ -215,10 +215,10 @@ fun OlliteRTApp(
     val uiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
     val model = uiState.models.find { it.name == modelUpdateDialogName }
     val activeModelName by serverViewModel.activeModelName.collectAsStateWithLifecycle()
-    val secondModel by serverViewModel.secondModel.collectAsStateWithLifecycle()
+    val secondaryModel by serverViewModel.secondaryModel.collectAsStateWithLifecycle()
 
     if (model != null && !model.downloadRefused) {
-      val isServerRunningWithModel = secondModel.activeName == model.name ||
+      val isServerRunningWithModel = secondaryModel.activeName == model.name ||
         (serverStatus == ServerStatus.RUNNING && activeModelName == model.name)
       val displayName = model.displayName.ifEmpty { model.name }
 

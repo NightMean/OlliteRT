@@ -146,8 +146,8 @@ class ServerService : Service() {
   // Model loader helper — encapsulates background model loading, warmup, and failure recovery.
   private lateinit var modelLoader: ServerModelLoader
 
-  internal val secondModelSlot by lazy {
-    SecondModelSlot(this, LiteRtSecondModelRuntime(this, modelLifecycle, preferencesRepository::isLowRamAllowed))
+  internal val secondaryModelSlot by lazy {
+    SecondaryModelSlot(this, LiteRtSecondaryModelRuntime(this, modelLifecycle, preferencesRepository::isLowRamAllowed))
   }
 
   private var addressMonitor: ServerAddressMonitor? = null
@@ -208,7 +208,7 @@ class ServerService : Service() {
         onRunningShown = { model ->
           // The network can change during the load.
           onNetworkChanged()
-          updateSecondModel(model)
+          updateSecondaryModel(model)
         },
         onOomRecover = {
           // Both lifecycle references must be cleared under keepAliveLock —
@@ -230,7 +230,7 @@ class ServerService : Service() {
       thermalProtection.configure()
       // Capture the initial reading before the model load can publish its notification.
       serviceScope.launch(start = CoroutineStart.UNDISPATCHED) { notificationManager.observeThermalChanges() }
-      serviceScope.launch { notificationManager.observeSecondModelChanges() }
+      serviceScope.launch { notificationManager.observeSecondaryModelChanges() }
     } catch (e: Exception) {
       Log.e(TAG, "Service initialization failed — stopping immediately", e)
       stopSelf()
@@ -328,9 +328,9 @@ class ServerService : Service() {
       return START_NOT_STICKY
     }
 
-    val secondModelName = intent.getStringExtra(EXTRA_SECOND_MODEL_NAME)
-    if (secondModelName != null) secondModelSlot.loadAfterMainModel(secondModelName)
-    else secondModelSlot.retryAfterMainModel(requestedModelName)
+    val secondaryModelName = intent.getStringExtra(EXTRA_SECONDARY_MODEL_NAME)
+    if (secondaryModelName != null) secondaryModelSlot.loadAfterMainModel(secondaryModelName)
+    else secondaryModelSlot.retryAfterMainModel(requestedModelName)
 
     bootAddressChecks = 0
     return beginStart(port, requestedModelName, intent.getStringExtra(EXTRA_START_SOURCE), reloadConfigOverrides)
@@ -466,7 +466,7 @@ class ServerService : Service() {
 
         // Read this only here, because the recovery of a rename above can change the saved name.
         if (isAutoStartSource(startSource)) {
-          preferencesRepository.getSecondModelName()?.let { secondModelSlot.loadAfterMainModel(it, isAutoStart = true) }
+          preferencesRepository.getSecondaryModelName()?.let { secondaryModelSlot.loadAfterMainModel(it, isAutoStart = true) }
         }
 
         loadModelOnThread(model, thisGeneration, notifState, previousCleanup)
@@ -520,9 +520,9 @@ class ServerService : Service() {
   }
 
   /** The main model is loaded now, so the second one can load. */
-  private fun updateSecondModel(mainModel: Model) {
+  private fun updateSecondaryModel(mainModel: Model) {
     // An embedding model runs alone or next to a chat model.
-    if (mainModel.isEmbedding) secondModelSlot.unload() else secondModelSlot.loadWaitingModel()
+    if (mainModel.isEmbedding) secondaryModelSlot.unload() else secondaryModelSlot.loadWaitingModel()
   }
 
   /** Runs on a network callback thread, and after each model load. */
@@ -648,7 +648,7 @@ class ServerService : Service() {
       logEvent = { msg -> logEvent(msg) },
       emitDebugStackTrace = { t, src, name -> emitDebugStackTrace(t, src, name) },
       buildSystemInstruction = { name -> buildSystemInstruction(name) },
-      acquireEmbeddingModel = { name -> acquireEmbeddingModel(modelLifecycle, secondModelSlot, name) },
+      acquireEmbeddingModel = { name -> acquireEmbeddingModel(modelLifecycle, secondaryModelSlot, name) },
     )
     inferenceExecutor = pipeline.executor
     inferenceRunner = pipeline.runner
@@ -778,7 +778,7 @@ class ServerService : Service() {
       source = "ModelCleanup",
     )
 
-    secondModelSlot.close()
+    secondaryModelSlot.close()
     ServerMetrics.onServerStopped(preserveError = preserveStartupError)
     if (modelName != null) {
       RequestLogStore.addEvent("Server stopped", modelName = modelName, category = EventCategory.SERVER)
@@ -817,7 +817,7 @@ class ServerService : Service() {
   private fun cancelKeepAliveTimer() = modelLifecycle.cancelKeepAliveTimer()
   private fun resetKeepAliveTimer() {
     modelLifecycle.resetKeepAliveTimer()
-    secondModelSlot.resetKeepAliveTimer()
+    secondaryModelSlot.resetKeepAliveTimer()
   }
   private fun buildSystemInstruction(modelPrefsKey: String) = modelLifecycle.buildSystemInstruction(modelPrefsKey)
 
@@ -862,7 +862,7 @@ class ServerService : Service() {
     const val EXTRA_PORT = "extra_port"
     const val EXTRA_MODEL_NAME = "extra_model_name"
     /** Optional: an embedding model that loads after the main model. */
-    internal const val EXTRA_SECOND_MODEL_NAME = "extra_second_model_name"
+    internal const val EXTRA_SECONDARY_MODEL_NAME = "extra_secondary_model_name"
     internal const val EXTRA_CONFIG_OVERRIDE_REQUEST_ID = "extra_config_override_request_id"
     /** Optional: identifies what triggered the start (e.g. "boot", "launch") for better error messages. */
     const val EXTRA_START_SOURCE = "extra_start_source"

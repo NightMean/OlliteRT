@@ -658,7 +658,7 @@ class ServerMetricsTest {
       field.get(ServerMetrics) is MutableStateFlow<*>
     }
     // Status and last error are managed by the lifecycle so failed startup can survive cleanup.
-    // The second model stays loaded while the server changes its main model, which also ends a session.
+    // The secondary model stays loaded while the server changes its main model, which also ends a session.
     val separatelyManagedFlowCount = 6
     val registeredFlowCount = ServerMetrics::class.java.getDeclaredField("sessionFlowResets").let {
       it.isAccessible = true

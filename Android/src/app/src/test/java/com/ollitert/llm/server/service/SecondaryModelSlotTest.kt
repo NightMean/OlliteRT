@@ -18,7 +18,7 @@ package com.ollitert.llm.server.service
 
 import android.content.Context
 import android.os.SystemClock
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.availableName
 import com.ollitert.llm.server.data.model.Model
@@ -45,13 +45,13 @@ private const val NAME = "embedding"
 private const val IDLE_MS = 10 * 60_000L
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class SecondModelSlotTest {
+class SecondaryModelSlotTest {
   private val context = mockk<Context> {
     every { getString(any()) } returns "text"
     every { getString(any(), any()) } returns "text"
   }
 
-  private class FakeRuntime : SecondModelRuntime {
+  private class FakeRuntime : SecondaryModelRuntime {
     var hasEnoughRam = true
     var error = ""
     var onLoad: () -> Unit = {}
@@ -75,8 +75,8 @@ class SecondModelSlotTest {
 
   private val runtime = FakeRuntime()
   private val testScope = TestScope(UnconfinedTestDispatcher())
-  private val slot = SecondModelSlot(context, runtime, testScope)
-  private val state get() = ServerMetrics.secondModel.value
+  private val slot = SecondaryModelSlot(context, runtime, testScope)
+  private val state get() = ServerMetrics.secondaryModel.value
   private var nowMs = 0L
 
   @Before
@@ -103,7 +103,7 @@ class SecondModelSlotTest {
     slot.load(NAME)
     testScope.advanceTimeBy(IDLE_MS + 1)
     awaitUnload()
-    assertTrue((state as SecondModelState.Running).isIdleUnloaded)
+    assertTrue((state as SecondaryModelState.Running).isIdleUnloaded)
     assertEquals(emptyList<Model>(), runtime.inMemory)
   }
 
@@ -114,7 +114,7 @@ class SecondModelSlotTest {
       runtime.hasEnoughRam = hasEnoughRam
       slot.loadAfterMainModel(NAME, isAutoStart)
       slot.loadWaitingModel()
-      return (state as? SecondModelState.Failed)?.isLowRam == true
+      return (state as? SecondaryModelState.Failed)?.isLowRam == true
     }
     assertEquals(true, isSkipped(isAutoStart = true, hasEnoughRam = false))
     assertEquals(false, isSkipped(isAutoStart = true, hasEnoughRam = true))
@@ -137,7 +137,7 @@ class SecondModelSlotTest {
     // The API must not say that the model is gone while the request waits.
     assertEquals(NAME, nameDuringReload)
     assertEquals(listOf(access.model), runtime.inMemory)
-    assertEquals(false, (state as SecondModelState.Running).isIdleUnloaded)
+    assertEquals(false, (state as SecondaryModelState.Running).isIdleUnloaded)
     access.close()
   }
 
@@ -153,9 +153,9 @@ class SecondModelSlotTest {
 
     second.close()
     testScope.advanceTimeBy(IDLE_MS - 1)
-    assertEquals(false, (state as SecondModelState.Running).isIdleUnloaded)
+    assertEquals(false, (state as SecondaryModelState.Running).isIdleUnloaded)
     testScope.advanceTimeBy(2)
-    assertEquals(true, (state as SecondModelState.Running).isIdleUnloaded)
+    assertEquals(true, (state as SecondaryModelState.Running).isIdleUnloaded)
   }
 
   /** Nobody is at the phone to load the model again. */
@@ -167,7 +167,7 @@ class SecondModelSlotTest {
     // Not another load for each request.
     assertEquals(30, refusal().retryAfterSeconds)
     assertEquals(2, runtime.loads)
-    assertTrue((state as SecondModelState.Running).isIdleUnloaded)
+    assertTrue((state as SecondaryModelState.Running).isIdleUnloaded)
 
     runtime.error = ""
     nowMs += 30_000
@@ -191,7 +191,7 @@ class SecondModelSlotTest {
   fun aFailedFirstLoadIsShownAndRefusesRequests() {
     runtime.error = "no memory"
     slot.load(NAME)
-    assertEquals(NAME, (state as SecondModelState.Failed).modelName)
+    assertEquals(NAME, (state as SecondaryModelState.Failed).modelName)
     assertEquals(503, refusal().statusCode)
     assertEquals(1, runtime.loads)
   }
@@ -199,7 +199,7 @@ class SecondModelSlotTest {
   /** With real threads: the app must react while the runtime works, which can take a minute. */
   @Test(timeout = 20_000)
   fun aLoadBlocksOnlyTheRequestsThatNeedIt() {
-    val realSlot = SecondModelSlot(context, runtime)
+    val realSlot = SecondaryModelSlot(context, runtime)
     val isLoading = CountDownLatch(1)
     val canFinish = CountDownLatch(1)
     runtime.onLoad = {
@@ -211,7 +211,7 @@ class SecondModelSlotTest {
     val request = CompletableFuture.supplyAsync { realSlot.acquire(null) }
     // Both return although the first load still runs. The new model waits until the old one is gone.
     realSlot.load("other")
-    assertEquals("other", (state as SecondModelState.Loading).modelName)
+    assertEquals("other", (state as SecondaryModelState.Loading).modelName)
     assertEquals(false, request.isDone)
     canFinish.countDown()
 
@@ -221,14 +221,14 @@ class SecondModelSlotTest {
     access.close()
     (request.get() as? EmbeddingModelAccess.Ready)?.close()
     realSlot.close()
-    assertEquals(SecondModelState.None, state)
+    assertEquals(SecondaryModelState.None, state)
   }
 
   @Test
   fun aLoadThatEndsAfterAStopIsDropped() {
     runtime.onLoad = { slot.unload() }
     slot.load(NAME)
-    assertEquals(SecondModelState.None, state)
+    assertEquals(SecondaryModelState.None, state)
     assertEquals(emptyList<Model>(), runtime.inMemory)
     assertEquals(400, refusal().statusCode)
   }
@@ -255,23 +255,23 @@ class SecondModelSlotTest {
   fun aNewStartOfTheServerTriesTheEmbeddingModelAgain() {
     slot.loadAfterMainModel(NAME)
     ServerMetrics.onServerError("the chat model failed")
-    assertEquals(SecondModelState.None, state)
+    assertEquals(SecondaryModelState.None, state)
     slot.retryAfterMainModel("chat")
-    assertEquals(SecondModelState.Waiting(NAME), state)
+    assertEquals(SecondaryModelState.Waiting(NAME), state)
 
     runtime.error = "no memory"
     slot.loadWaitingModel()
-    assertTrue(state is SecondModelState.Failed)
+    assertTrue(state is SecondaryModelState.Failed)
     slot.retryAfterMainModel("chat")
     // The user is not at the phone, so this must not risk that Android closes the app.
-    assertEquals(SecondModelState.Waiting(NAME, isAutoStart = true), state)
+    assertEquals(SecondaryModelState.Waiting(NAME, isAutoStart = true), state)
     runtime.error = ""
     slot.loadWaitingModel()
 
     slot.retryAfterMainModel("chat")
-    assertTrue(state is SecondModelState.Running)
+    assertTrue(state is SecondaryModelState.Running)
     slot.unload()
     slot.retryAfterMainModel("chat")
-    assertEquals(SecondModelState.None, state)
+    assertEquals(SecondaryModelState.None, state)
   }
 }

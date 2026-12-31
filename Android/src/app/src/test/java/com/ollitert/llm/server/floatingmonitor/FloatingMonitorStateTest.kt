@@ -29,7 +29,7 @@ import com.ollitert.llm.server.common.FloatingInferenceSettings
 import com.ollitert.llm.server.common.FloatingMonitorBounds
 import com.ollitert.llm.server.common.FloatingMonitorPlacement
 import com.ollitert.llm.server.common.FloatingMonitorRest
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -149,20 +149,20 @@ class FloatingMonitorStateTest {
     assertEquals(314, layoutModelSection(sections[2], expanded = true).monitorHeight)
   }
 
-  @Test fun `each state of the second model has its own row next to the chat model`() {
-    fun second(state: SecondModelState) =
-      monitorModels(FloatingMonitorSnapshot(modelName = "Chat", secondModel = state, embeddingMetrics = EmbeddingMetrics(requests = 2, lastMs = 180, totalMs = 390)))
+  @Test fun `each state of the secondary model has its own row next to the chat model`() {
+    fun second(state: SecondaryModelState) =
+      monitorModels(FloatingMonitorSnapshot(modelName = "Chat", secondaryModel = state, embeddingMetrics = EmbeddingMetrics(requests = 2, lastMs = 180, totalMs = 390)))
         .also { assertEquals("CHAT", it.first().label) }.drop(1).singleOrNull()
     fun cards(model: MonitorModel?) = checkNotNull(model).details.map { "${it.label} ${it.value}" }
 
-    assertEquals(null, second(SecondModelState.None))
-    assertEquals("LOADING", second(SecondModelState.Waiting("Embedder"))?.label)
-    assertEquals("LOADING", second(SecondModelState.Loading("Embedder"))?.label)
-    assertEquals("FAILED", second(SecondModelState.Failed("Embedder", "Unsupported"))?.label)
-    val running = second(SecondModelState.Running("Embedder", settings = EmbeddingSettings(vectorSize = 768, maxTokens = 1024)))
+    assertEquals(null, second(SecondaryModelState.None))
+    assertEquals("LOADING", second(SecondaryModelState.Waiting("Embedder"))?.label)
+    assertEquals("LOADING", second(SecondaryModelState.Loading("Embedder"))?.label)
+    assertEquals("FAILED", second(SecondaryModelState.Failed("Embedder", "Unsupported"))?.label)
+    val running = second(SecondaryModelState.Running("Embedder", settings = EmbeddingSettings(vectorSize = 768, maxTokens = 1024)))
     assertEquals("EMBEDDING", running?.label)
     assertEquals(listOf("VECTOR SIZE 768", "MAX INPUT 1024", "LAST REQUEST 180ms"), cards(running))
-    assertEquals(listOf("VECTOR SIZE —", "MAX INPUT —", "LAST REQUEST 180ms"), cards(second(SecondModelState.Running("Embedder"))))
+    assertEquals(listOf("VECTOR SIZE —", "MAX INPUT —", "LAST REQUEST 180ms"), cards(second(SecondaryModelState.Running("Embedder"))))
   }
 
   @Test fun `an embedding model alone shows request times instead of text speed`() {

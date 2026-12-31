@@ -822,7 +822,7 @@ class ModelLifecycle(
         ?: return ModelSelection.Error(503, "No model is currently loaded")
 
       wrongTypeError(active, isForEmbedding)?.let { return it }
-      return selectByName(active, requestedModel, neighborName = if (isForEmbedding) null else ServerMetrics.secondModel.value.availableName)
+      return selectByName(active, requestedModel, neighborName = if (isForEmbedding) null else ServerMetrics.secondaryModel.value.availableName)
     }
   }
 

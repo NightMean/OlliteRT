@@ -659,7 +659,7 @@ fun ModelManagerScreen(
     running = running,
     shownName = uiState.models::shownName,
     onSwitchModel = onSwitchModel,
-    onReplaceSecondModel = cardActions.add,
+    onReplaceSecondaryModel = cardActions.add,
     onExploreHuggingFace = onExploreHuggingFace,
     onExploreModelScope = onExploreModelScope,
   )

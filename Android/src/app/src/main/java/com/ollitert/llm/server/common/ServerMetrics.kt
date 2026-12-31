@@ -65,8 +65,8 @@ object ServerMetrics {
   val activeModelName: StateFlow<String?> = _activeModelName.asStateFlow()
 
   // Not a session flow, because this model stays loaded while the server changes its main model.
-  private val _secondModel = MutableStateFlow<SecondModelState>(SecondModelState.None)
-  val secondModel: StateFlow<SecondModelState> = _secondModel.asStateFlow()
+  private val _secondaryModel = MutableStateFlow<SecondaryModelState>(SecondaryModelState.None)
+  val secondaryModel: StateFlow<SecondaryModelState> = _secondaryModel.asStateFlow()
 
   // App-level state — not reset on server stop, only on resetForTesting()
   private val _port = MutableStateFlow(SERVER_DEFAULT_PORT)
@@ -346,7 +346,7 @@ object ServerMetrics {
   }
 
   @Synchronized fun onServerStarting(port: Int, modelName: String?) {
-    clearSecondModelError(modelName)
+    clearSecondaryModelError(modelName)
     applyLifecycleState(stateMachine.process(ServerLifecycleEvent.StartRequested(port, modelName)))
   }
 
@@ -378,12 +378,12 @@ object ServerMetrics {
   @Synchronized fun onServerError(message: String? = null, loggableMessage: String? = message) {
     loggableLastError = loggableMessage
     // Without a main model, it would wait forever.
-    if (_secondModel.value is SecondModelState.Waiting) _secondModel.value = SecondModelState.None
+    if (_secondaryModel.value is SecondaryModelState.Waiting) _secondaryModel.value = SecondaryModelState.None
     applyLifecycleState(stateMachine.process(ServerLifecycleEvent.ErrorOccurred(message)))
   }
 
   @Synchronized fun clearErrorIfModel(modelName: String) {
-    clearSecondModelError(modelName)
+    clearSecondaryModelError(modelName)
     val next = stateMachine.process(ServerLifecycleEvent.ClearErrorIfModel(modelName))
     if (next is ServerLifecycleState.Stopped) {
       _status.value = ServerStatus.STOPPED
@@ -392,13 +392,13 @@ object ServerMetrics {
     }
   }
 
-  @Synchronized fun setSecondModel(state: SecondModelState) {
-    _secondModel.value = state
+  @Synchronized fun setSecondaryModel(state: SecondaryModelState) {
+    _secondaryModel.value = state
   }
 
-  private fun clearSecondModelError(modelName: String?) {
-    val second = _secondModel.value
-    if (second is SecondModelState.Failed && second.modelName == modelName) _secondModel.value = SecondModelState.None
+  private fun clearSecondaryModelError(modelName: String?) {
+    val second = _secondaryModel.value
+    if (second is SecondaryModelState.Failed && second.modelName == modelName) _secondaryModel.value = SecondaryModelState.None
   }
 
   fun incrementRequestCount() {
@@ -602,7 +602,7 @@ object ServerMetrics {
   @Synchronized fun resetForTesting() {
     onServerStopped()
     stateMachine.reset()
-    _secondModel.value = SecondModelState.None
+    _secondaryModel.value = SecondaryModelState.None
     _availableUpdateVersion.value = null
     _availableUpdateUrl.value = null
     _port.value = SERVER_DEFAULT_PORT

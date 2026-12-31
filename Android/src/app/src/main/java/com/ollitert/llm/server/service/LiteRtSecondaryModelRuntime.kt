@@ -31,12 +31,12 @@ import com.ollitert.llm.server.service.inference.ModelLifecycle
 import java.io.File
 import java.io.IOException
 
-/** Connects [SecondModelSlot] with the model list, the settings, and the LiteRT-LM runtime. */
-internal class LiteRtSecondModelRuntime(
+/** Connects [SecondaryModelSlot] with the model list, the settings, and the LiteRT-LM runtime. */
+internal class LiteRtSecondaryModelRuntime(
   private val context: Context,
   private val modelLifecycle: ModelLifecycle,
   private val isLowRamAllowed: (modelName: String) -> Boolean,
-) : SecondModelRuntime {
+) : SecondaryModelRuntime {
   override suspend fun find(modelName: String, lastUsed: Model?): Model? {
     val listed = modelLifecycle.pickModelByName(modelName)
     if (lastUsed != null) {

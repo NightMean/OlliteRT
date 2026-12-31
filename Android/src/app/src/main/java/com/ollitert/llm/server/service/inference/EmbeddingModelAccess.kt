@@ -16,11 +16,11 @@
 
 package com.ollitert.llm.server.service.inference
 
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.isEmbedding
-import com.ollitert.llm.server.service.SecondModelSlot
+import com.ollitert.llm.server.service.SecondaryModelSlot
 
 private const val RECOVERY_RETRY_SECONDS = 5
 
@@ -42,11 +42,11 @@ internal sealed interface EmbeddingModelAccess {
 /** Waits for a model that loads, so not for the main thread. An embedding model as main model runs alone. */
 internal fun acquireEmbeddingModel(
   modelLifecycle: ModelLifecycle,
-  secondModel: SecondModelSlot,
+  secondaryModel: SecondaryModelSlot,
   requestedModel: String?,
 ): EmbeddingModelAccess {
-  val hasSecondModel = ServerMetrics.secondModel.value != SecondModelState.None
-  return if (hasSecondModel && modelLifecycle.currentModel?.isEmbedding != true) secondModel.acquire(requestedModel)
+  val hasSecondaryModel = ServerMetrics.secondaryModel.value != SecondaryModelState.None
+  return if (hasSecondaryModel && modelLifecycle.currentModel?.isEmbedding != true) secondaryModel.acquire(requestedModel)
   else modelLifecycle.acquireEmbeddingModel(requestedModel)
 }
 

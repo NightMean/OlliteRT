@@ -49,7 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.R
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.prefs.UI_TIMER_TICK_MS
 import com.ollitert.llm.server.data.prefs.formatHostForUrl
@@ -62,7 +62,7 @@ fun StatusScreen(
   serverViewModel: ServerViewModel,
   isMainEmbedding: Boolean,
   onReloadModel: () -> Unit,
-  onReloadSecondModel: (String) -> Unit,
+  onReloadSecondaryModel: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val status by serverViewModel.status.collectAsStateWithLifecycle()
@@ -96,7 +96,7 @@ fun StatusScreen(
   val isIdleUnloaded by serverViewModel.isIdleUnloaded.collectAsStateWithLifecycle()
   val loadingStartedAtElapsedMs by serverViewModel.loadingStartedAtElapsedMs.collectAsStateWithLifecycle()
   val lastError by serverViewModel.lastError.collectAsStateWithLifecycle()
-  val secondModel by serverViewModel.secondModel.collectAsStateWithLifecycle()
+  val secondaryModel by serverViewModel.secondaryModel.collectAsStateWithLifecycle()
   val embeddingMetrics by serverViewModel.embeddingMetrics.collectAsStateWithLifecycle()
 
   val isStopped = status == ServerStatus.STOPPED
@@ -115,7 +115,7 @@ fun StatusScreen(
   }
 
   val loadingElapsedSeconds = elapsedSecondsSince(loadingStartedAtElapsedMs)
-  val secondLoadingElapsedSeconds = elapsedSecondsSince((secondModel as? SecondModelState.Loading)?.startedAtElapsedMs ?: 0L)
+  val secondLoadingElapsedSeconds = elapsedSecondsSince((secondaryModel as? SecondaryModelState.Loading)?.startedAtElapsedMs ?: 0L)
 
   var authOn by remember { mutableStateOf(serverViewModel.getBearerToken().isNotBlank()) }
   var corsOrigins by remember { mutableStateOf(serverViewModel.getCorsAllowedOrigins()) }
@@ -131,7 +131,7 @@ fun StatusScreen(
   }
 
   var showReloadDialog by remember { mutableStateOf(false) }
-  var secondModelToReload by remember { mutableStateOf<String?>(null) }
+  var secondaryModelToReload by remember { mutableStateOf<String?>(null) }
 
   val endpointUrl = bindAddress?.let { "http://${formatHostForUrl(it)}:$port/v1" }
 
@@ -193,13 +193,13 @@ fun StatusScreen(
         lastError = lastError,
         onReloadClick = { showReloadDialog = true },
         isEmbedding = isMainEmbedding,
-        second = secondModel,
+        second = secondaryModel,
         secondLoadingElapsedSeconds = secondLoadingElapsedSeconds,
-        onReloadSecondClick = {
-          when (val second = secondModel) {
-            is SecondModelState.Running -> secondModelToReload = second.modelName
+        onReloadSecondaryClick = {
+          when (val second = secondaryModel) {
+            is SecondaryModelState.Running -> secondaryModelToReload = second.modelName
             // There are no requests to interrupt.
-            is SecondModelState.Failed -> onReloadSecondModel(second.modelName)
+            is SecondaryModelState.Failed -> onReloadSecondaryModel(second.modelName)
             else -> Unit
           }
         },
@@ -239,7 +239,7 @@ fun StatusScreen(
         peakLatencyMs = peakLatencyMs,
         embedding = embeddingMetrics,
         isMainEmbedding = isMainEmbedding,
-        showEmbeddings = secondModel is SecondModelState.Running || embeddingMetrics.requests > 0,
+        showEmbeddings = secondaryModel is SecondaryModelState.Running || embeddingMetrics.requests > 0,
       )
     }
   }
@@ -255,14 +255,14 @@ fun StatusScreen(
     )
   }
 
-  secondModelToReload?.let { name ->
+  secondaryModelToReload?.let { name ->
     ReloadModelConfirmDialog(
       text = stringResource(R.string.status_dialog_reload_embedding_body, name),
       onConfirm = {
-        secondModelToReload = null
-        onReloadSecondModel(name)
+        secondaryModelToReload = null
+        onReloadSecondaryModel(name)
       },
-      onDismiss = { secondModelToReload = null },
+      onDismiss = { secondaryModelToReload = null },
     )
   }
 }

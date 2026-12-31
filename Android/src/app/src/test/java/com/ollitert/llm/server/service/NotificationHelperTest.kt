@@ -19,7 +19,7 @@ package com.ollitert.llm.server.service
 import android.content.Context
 import android.content.res.Resources
 import com.ollitert.llm.server.R
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.isNotifShowRequestCount
@@ -106,25 +106,25 @@ class NotificationHelperTest {
   }
 
   @Test
-  fun secondModelHasItsOwnLineOnlyWhenExpanded() {
+  fun secondaryModelHasItsOwnLineOnlyWhenExpanded() {
     var showCount = false
     every { ServerPrefs.isNotifShowRequestCount(context) } answers { showCount }
-    fun text(second: SecondModelState, collapsed: Boolean) = NotificationHelper.buildRunningNotificationText(
+    fun text(second: SecondaryModelState, collapsed: Boolean) = NotificationHelper.buildRunningNotificationText(
       context = context,
       modelName = "Gemma-3",
       endpointUrl = "http://127.0.0.1:8000/v1",
       cachedUpdateVersion = null,
-      secondModel = second,
+      secondaryModel = second,
       collapsed = collapsed,
     )
 
-    val running = SecondModelState.Running("Embedder")
+    val running = SecondaryModelState.Running("Embedder")
     assertEquals("Model: Gemma-3\nEmbedding: Embedder\nURL: http://127.0.0.1:8000/v1", text(running, collapsed = false))
     assertEquals("Models: Gemma-3 + Embedder", text(running, collapsed = true))
-    assertEquals("Model: Gemma-3\nURL: http://127.0.0.1:8000/v1", text(SecondModelState.None, collapsed = true))
+    assertEquals("Model: Gemma-3\nURL: http://127.0.0.1:8000/v1", text(SecondaryModelState.None, collapsed = true))
     showCount = true
     assertEquals("0 requests · Models: Gemma-3 + Embedder", text(running, collapsed = true))
-    assertEquals("Embedding failed", text(SecondModelState.Failed("Embedder", "Unsupported"), collapsed = true))
-    assertEquals("Low RAM", text(SecondModelState.Failed("Embedder", "Low RAM", isLowRam = true), collapsed = true))
+    assertEquals("Embedding failed", text(SecondaryModelState.Failed("Embedder", "Unsupported"), collapsed = true))
+    assertEquals("Low RAM", text(SecondaryModelState.Failed("Embedder", "Low RAM", isLowRam = true), collapsed = true))
   }
 }

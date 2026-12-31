@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ollitert.llm.server.R
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.isEmbedding
@@ -131,13 +131,13 @@ internal fun ModelRunStatusText(
   val second = running.second
   val error = when {
     running.status == ServerStatus.ERROR && running.isMain(model) -> formatModelError(LocalContext.current, running.lastError)
-    second is SecondModelState.Failed && second.modelName == model.name -> second.message
+    second is SecondaryModelState.Failed && second.modelName == model.name -> second.message
     else -> null
   }
   val hint = when (val state = modelCardState(model, running)) {
-    ModelCardState.Loading, ModelCardState.LoadingSecond -> npuDownloadStatus() ?: stringResource(R.string.model_loading_hint)
+    ModelCardState.Loading, ModelCardState.LoadingSecondary -> npuDownloadStatus() ?: stringResource(R.string.model_loading_hint)
     is ModelCardState.StopServer -> state.alsoStops?.let { stringResource(R.string.model_hint_also_stops, shownName(it)) }
-    is ModelCardState.StopSecond -> state.keepsRunning?.let { stringResource(R.string.model_hint_keeps_running, shownName(it)) }
+    is ModelCardState.StopSecondary -> state.keepsRunning?.let { stringResource(R.string.model_hint_keeps_running, shownName(it)) }
     is ModelCardState.SwitchOrAdd -> stringResource(R.string.model_hint_switch_stops, shownName(state.runs))
     is ModelCardState.ReplaceSecond -> stringResource(R.string.model_hint_switch_stops, shownName(state.stops))
     ModelCardState.Start -> null

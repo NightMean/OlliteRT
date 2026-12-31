@@ -90,12 +90,12 @@ class ServerNotificationManager(private val context: Context, private val therma
       }
   }
 
-  internal suspend fun observeSecondModelChanges() {
-    ServerMetrics.secondModel.collect {
+  internal suspend fun observeSecondaryModelChanges() {
+    ServerMetrics.secondaryModel.collect {
       try {
         refreshRunning()
       } catch (e: RuntimeException) {
-        Log.w(TAG, "Could not show the second model in the notification", e)
+        Log.w(TAG, "Could not show the secondary model in the notification", e)
       }
     }
   }
@@ -244,7 +244,7 @@ class ServerNotificationManager(private val context: Context, private val therma
       context = context,
       modelName = state.modelName,
       isEmbedding = state.isEmbedding,
-      secondModel = ServerMetrics.secondModel.value,
+      secondaryModel = ServerMetrics.secondaryModel.value,
       endpointUrl = state.endpointUrl,
       contentIntent = state.contentIntent,
       stopIntent = state.stopIntent,

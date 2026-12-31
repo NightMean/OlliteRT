@@ -140,8 +140,8 @@ The heart of the app. Runs as an Android foreground service with a persistent no
 | `http/ApiModels.kt` | Kotlin data classes for OpenAI API request/response format |
 | `inference/AudioTranscriptionHandler.kt` | Audio transcription endpoint (`/v1/audio/transcriptions`) |
 | `http/EmbeddingsHandler.kt` | Embeddings endpoint (`/v1/embeddings`); request parsing and response format live in `http/EmbeddingApi.kt` |
-| `SecondModelSlot.kt` | Holds the embedding model that runs next to the main model: load, idle unload, reload, and retry. Outlives changes of the main model |
-| `LiteRtSecondModelRuntime.kt` | Connects `SecondModelSlot` to the model list, settings, and LiteRT runtime |
+| `SecondaryModelSlot.kt` | Holds the embedding model that runs next to the main model: load, idle unload, reload, and retry. Outlives changes of the main model |
+| `LiteRtSecondaryModelRuntime.kt` | Connects `SecondaryModelSlot` to the model list, settings, and LiteRT runtime |
 | `inference/EmbeddingModelAccess.kt` | Reserves the model that answers an embedding request: the main model or the second one |
 | `inference/TranscriptionFormatter.kt` | Formats transcription output (json, text, verbose_json) |
 | `inference/AudioPreprocessor.kt` | Audio format detection and stereo-to-mono downmix |

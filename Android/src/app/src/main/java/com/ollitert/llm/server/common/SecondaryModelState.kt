@@ -17,11 +17,11 @@
 package com.ollitert.llm.server.common
 
 /** State of the embedding model that runs next to the main model of the server. */
-sealed interface SecondModelState {
-  data object None : SecondModelState
+sealed interface SecondaryModelState {
+  data object None : SecondaryModelState
 
   /** Loads as soon as the main model runs. */
-  data class Waiting(val modelName: String, val isAutoStart: Boolean = false) : SecondModelState
+  data class Waiting(val modelName: String, val isAutoStart: Boolean = false) : SecondaryModelState
 
   data class Loading(
     val modelName: String,
@@ -30,7 +30,7 @@ sealed interface SecondModelState {
     val startedAtElapsedMs: Long = 0,
     /** A request wakes the model after its idle time and waits for it. */
     val isReload: Boolean = false,
-  ) : SecondModelState
+  ) : SecondaryModelState
 
   data class Running(
     val modelName: String,
@@ -41,10 +41,10 @@ sealed interface SecondModelState {
     val isIdleUnloaded: Boolean = false,
     val settings: EmbeddingSettings = EmbeddingSettings(),
     val hasUpdate: Boolean = false,
-  ) : SecondModelState
+  ) : SecondaryModelState
 
   /** The main model keeps running. */
-  data class Failed(val modelName: String, val message: String, val isLowRam: Boolean = false) : SecondModelState
+  data class Failed(val modelName: String, val message: String, val isLowRam: Boolean = false) : SecondaryModelState
 }
 
 /** The sizes that a loaded embedding model uses. Null means that the size is not known. */
@@ -64,19 +64,19 @@ data class EmbeddingMetrics(
   val avgMs: Long get() = if (requests > 0) totalMs / requests else 0
 }
 
-/** The second model if it can answer a request, also if the request must wait for a new load. */
-val SecondModelState.availableName: String?
+/** The secondary model if it can answer a request, also if the request must wait for a new load. */
+val SecondaryModelState.availableName: String?
   get() = when (this) {
-    is SecondModelState.Running -> modelName
-    is SecondModelState.Loading -> modelName.takeIf { isReload }
-    is SecondModelState.Waiting, is SecondModelState.Failed, SecondModelState.None -> null
+    is SecondaryModelState.Running -> modelName
+    is SecondaryModelState.Loading -> modelName.takeIf { isReload }
+    is SecondaryModelState.Waiting, is SecondaryModelState.Failed, SecondaryModelState.None -> null
   }
 
-/** The second model that runs or will run, or null. */
-val SecondModelState.activeName: String?
+/** The secondary model that runs or will run, or null. */
+val SecondaryModelState.activeName: String?
   get() = when (this) {
-    is SecondModelState.Waiting -> modelName
-    is SecondModelState.Loading -> modelName
-    is SecondModelState.Running -> modelName
-    is SecondModelState.Failed, SecondModelState.None -> null
+    is SecondaryModelState.Waiting -> modelName
+    is SecondaryModelState.Loading -> modelName
+    is SecondaryModelState.Running -> modelName
+    is SecondaryModelState.Failed, SecondaryModelState.None -> null
   }

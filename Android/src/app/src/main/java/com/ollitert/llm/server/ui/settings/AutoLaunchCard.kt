@@ -65,10 +65,10 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
   val defaultModel = vm.defaultModelEntry.current
   // An embedding model runs alone or next to a chat model.
   val isDefaultEmbedding = embeddingModels.any { it.name == defaultModel }
-  val isSecondModelEnabled = defaultModel != null && !isDefaultEmbedding
-  val secondModel = vm.secondModelEntry.current
+  val isSecondaryModelEnabled = defaultModel != null && !isDefaultEmbedding
+  val secondaryModel = vm.secondaryModelEntry.current
   // A saved model can be missing here, for example after its source was turned off. Show it, so that the user can remove it.
-  val secondModelNames = (embeddingModels.map { it.name } + listOfNotNull(secondModel)).distinct()
+  val secondaryModelNames = (embeddingModels.map { it.name } + listOfNotNull(secondaryModel)).distinct()
   var ramQuestion by remember { mutableStateOf<AutoStartRamQuestion?>(null) }
 
   // Nobody can answer a question at an auto start, so it comes here.
@@ -119,7 +119,7 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
             }
           },
           onSelected = { modelName ->
-            choose(mainName = modelName, secondName = secondModel) {
+            choose(mainName = modelName, secondName = secondaryModel) {
               vm.defaultModelEntry.update(modelName)
               if (modelName == null) vm.autoStartOnBootEntry.update(false)
             }
@@ -135,19 +135,19 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
       )
     }
 
-    if (isAnyVisible(DEFAULT_MODEL) && isAnyVisible(SECOND_MODEL)) {
+    if (isAnyVisible(DEFAULT_MODEL) && isAnyVisible(SECONDARY_MODEL)) {
       SettingDivider()
     }
 
-    if (vm.settingVisible(SECOND_MODEL.key)) {
-      Column(modifier = Modifier.alpha(if (isSecondModelEnabled) 1f else 0.4f)) {
+    if (vm.settingVisible(SECONDARY_MODEL.key)) {
+      Column(modifier = Modifier.alpha(if (isSecondaryModelEnabled) 1f else 0.4f)) {
         Text(
-          text = highlightSearchMatches(stringResource(R.string.settings_second_model_label), vm.searchQuery, OlliteRTPrimary),
+          text = highlightSearchMatches(stringResource(R.string.settings_secondary_model_label), vm.searchQuery, OlliteRTPrimary),
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(modifier = Modifier.height(4.dp))
-        if (secondModelNames.isEmpty()) {
+        if (secondaryModelNames.isEmpty()) {
           Text(
             text = stringResource(R.string.settings_no_downloaded_embedding_models),
             style = MaterialTheme.typography.bodySmall,
@@ -156,26 +156,26 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
         } else {
           SettingsDropdown(
             // The saved choice comes back when the user selects a chat model again.
-            selectedValue = secondModel.takeIf { isSecondModelEnabled },
+            selectedValue = secondaryModel.takeIf { isSecondaryModelEnabled },
             options = listOf(
               SettingsDropdownOption<String?>(
                 value = null,
-                label = stringResource(R.string.settings_second_model_none),
+                label = stringResource(R.string.settings_secondary_model_none),
                 dividerAfter = true,
               ),
-            ) + secondModelNames.map { SettingsDropdownOption(value = it, label = it) },
-            onSelected = { choose(mainName = defaultModel, secondName = it) { vm.secondModelEntry.update(it) } },
+            ) + secondaryModelNames.map { SettingsDropdownOption(value = it, label = it) },
+            onSelected = { choose(mainName = defaultModel, secondName = it) { vm.secondaryModelEntry.update(it) } },
             modifier = Modifier.fillMaxWidth(),
-            enabled = isSecondModelEnabled,
+            enabled = isSecondaryModelEnabled,
           )
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
           text = stringResource(
             when {
-              defaultModel == null -> R.string.settings_second_model_needs_default
-              isDefaultEmbedding -> R.string.settings_second_model_needs_chat
-              else -> R.string.settings_second_model_desc
+              defaultModel == null -> R.string.settings_secondary_model_needs_default
+              isDefaultEmbedding -> R.string.settings_secondary_model_needs_chat
+              else -> R.string.settings_secondary_model_desc
             },
           ),
           style = MaterialTheme.typography.bodySmall,
@@ -184,7 +184,7 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
       }
     }
 
-    if (isAnyVisible(DEFAULT_MODEL, SECOND_MODEL) && isAnyVisible(START_ON_BOOT)) {
+    if (isAnyVisible(DEFAULT_MODEL, SECONDARY_MODEL) && isAnyVisible(START_ON_BOOT)) {
       SettingDivider()
     }
 
@@ -203,7 +203,7 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
       )
     }
 
-    if (isAnyVisible(DEFAULT_MODEL, SECOND_MODEL, START_ON_BOOT) && isAnyVisible(KEEP_ALIVE)) {
+    if (isAnyVisible(DEFAULT_MODEL, SECONDARY_MODEL, START_ON_BOOT) && isAnyVisible(KEEP_ALIVE)) {
       SettingDivider()
     }
 
@@ -230,7 +230,7 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
       )
     }
 
-    if (isAnyVisible(DEFAULT_MODEL, SECOND_MODEL, START_ON_BOOT, KEEP_ALIVE) && isAnyVisible(DONTKILLMYAPP)) {
+    if (isAnyVisible(DEFAULT_MODEL, SECONDARY_MODEL, START_ON_BOOT, KEEP_ALIVE) && isAnyVisible(DONTKILLMYAPP)) {
       SettingDivider()
     }
 

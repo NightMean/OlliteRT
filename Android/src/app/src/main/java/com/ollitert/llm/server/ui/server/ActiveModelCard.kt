@@ -57,7 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ErrorSuggestions
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.common.activeName
 import com.ollitert.llm.server.common.humanReadableSize
@@ -83,9 +83,9 @@ internal fun ActiveModelCard(
   lastError: String?,
   onReloadClick: () -> Unit,
   isEmbedding: Boolean,
-  second: SecondModelState,
+  second: SecondaryModelState,
   secondLoadingElapsedSeconds: Long,
-  onReloadSecondClick: () -> Unit,
+  onReloadSecondaryClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val isStopped = status == ServerStatus.STOPPED
@@ -97,7 +97,7 @@ internal fun ActiveModelCard(
   val role = when {
     hasNoActiveModel -> null
     isEmbedding -> stringResource(R.string.capability_embedding)
-    second != SecondModelState.None -> stringResource(R.string.model_type_chat)
+    second != SecondaryModelState.None -> stringResource(R.string.model_type_chat)
     else -> null
   }
 
@@ -164,47 +164,47 @@ internal fun ActiveModelCard(
         )
       }
     }
-    if (second != SecondModelState.None) {
+    if (second != SecondaryModelState.None) {
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-      SecondModelRow(
+      SecondaryModelRow(
         second = second,
         loadingElapsedSeconds = secondLoadingElapsedSeconds,
         // The server loads it only next to a main model.
-        onReloadClick = onReloadSecondClick.takeUnless { isStopped || status == ServerStatus.ERROR },
+        onReloadClick = onReloadSecondaryClick.takeUnless { isStopped || status == ServerStatus.ERROR },
       )
     }
   }
 }
 
 @Composable
-private fun SecondModelRow(second: SecondModelState, loadingElapsedSeconds: Long, onReloadClick: (() -> Unit)?) {
+private fun SecondaryModelRow(second: SecondaryModelState, loadingElapsedSeconds: Long, onReloadClick: (() -> Unit)?) {
   val role = stringResource(R.string.capability_embedding)
   ModelRow(
     icon = Icons.Outlined.FindInPage,
-    name = (second as? SecondModelState.Failed)?.modelName ?: second.activeName ?: return,
+    name = (second as? SecondaryModelState.Failed)?.modelName ?: second.activeName ?: return,
     isActive = true,
-    isLoading = second is SecondModelState.Loading || second is SecondModelState.Waiting,
+    isLoading = second is SecondaryModelState.Loading || second is SecondaryModelState.Waiting,
     reloadTooltip = stringResource(R.string.status_reload_embedding_tooltip),
     onReloadClick = onReloadClick,
     chips = {
-      if (second is SecondModelState.Running) {
+      if (second is SecondaryModelState.Running) {
         StatusCapabilityChips(accelerator = second.accelerator, thinkingEnabled = false, mtpEnabled = false)
       }
     },
   ) {
     when (second) {
-      is SecondModelState.Waiting ->
+      is SecondaryModelState.Waiting ->
         StatusLine(role, stringResource(R.string.status_loads_after_chat_model), OlliteRTPrimary.copy(alpha = 0.7f))
-      is SecondModelState.Loading -> LoadingLine(role, second.sizeBytes, loadingElapsedSeconds)
-      is SecondModelState.Running ->
+      is SecondaryModelState.Loading -> LoadingLine(role, second.sizeBytes, loadingElapsedSeconds)
+      is SecondaryModelState.Running ->
         if (second.isIdleUnloaded) IdleLine(role)
         else if (second.loadTimeMs > 0) LoadedLine(role, second.sizeBytes, second.loadTimeMs)
-      is SecondModelState.Failed -> ErrorLines(
+      is SecondaryModelState.Failed -> ErrorLines(
         role = role,
         text = if (second.message.length > 80) stringResource(R.string.error_model_load_failed_short) else second.message,
         error = second.message,
       )
-      SecondModelState.None -> Unit
+      SecondaryModelState.None -> Unit
     }
   }
 }

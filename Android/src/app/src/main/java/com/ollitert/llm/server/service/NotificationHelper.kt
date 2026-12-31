@@ -17,7 +17,7 @@
 
 package com.ollitert.llm.server.service
 
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.service.thermal.ThermalPause
 import com.ollitert.llm.server.service.thermal.ThermalSnapshot
@@ -149,7 +149,7 @@ object NotificationHelper {
     context: Context,
     modelName: String,
     isEmbedding: Boolean,
-    secondModel: SecondModelState,
+    secondaryModel: SecondaryModelState,
     endpointUrl: String,
     contentIntent: PendingIntent,
     stopIntent: PendingIntent?,
@@ -162,7 +162,7 @@ object NotificationHelper {
       context = context,
       modelName = modelName,
       isEmbedding = isEmbedding,
-      secondModel = secondModel,
+      secondaryModel = secondaryModel,
       endpointUrl = endpointUrl,
       cachedUpdateVersion = cachedUpdateVersion,
       thermal = thermal,
@@ -194,10 +194,10 @@ object NotificationHelper {
     cachedUpdateVersion: String?,
     thermal: ThermalSnapshot? = null,
     isEmbedding: Boolean = false,
-    secondModel: SecondModelState = SecondModelState.None,
+    secondaryModel: SecondaryModelState = SecondaryModelState.None,
     collapsed: Boolean = false,
   ): String {
-    val short = collapsed && secondModel != SecondModelState.None
+    val short = collapsed && secondaryModel != SecondaryModelState.None
     return buildList {
       // Problems come first, because Android cuts the end when the notification is collapsed.
       if (thermal?.pause == ThermalPause.ANDROID) {
@@ -212,10 +212,10 @@ object NotificationHelper {
       } else if (thermal?.pause == ThermalPause.UNAVAILABLE) {
         add(context.getString(R.string.notif_thermal_waiting))
       }
-      if (secondModel is SecondModelState.Failed) {
+      if (secondaryModel is SecondaryModelState.Failed) {
         add(
           context.getString(
-            if (secondModel.isLowRam) R.string.notif_server_body_embedding_low_ram else R.string.notif_server_body_embedding_failed,
+            if (secondaryModel.isLowRam) R.string.notif_server_body_embedding_low_ram else R.string.notif_server_body_embedding_failed,
           ),
         )
         if (short) return@buildList
@@ -224,17 +224,17 @@ object NotificationHelper {
         val count = ServerMetrics.requestCount.value
         add(context.resources.getQuantityString(R.plurals.notif_server_body_requests, count.toInt(), count))
       }
-      if (short && secondModel is SecondModelState.Running) {
-        add(context.getString(R.string.notif_server_body_two_models, modelName, secondModel.modelName))
+      if (short && secondaryModel is SecondaryModelState.Running) {
+        add(context.getString(R.string.notif_server_body_two_models, modelName, secondaryModel.modelName))
       } else {
         add(context.getString(if (isEmbedding) R.string.notif_server_body_embedding else R.string.notif_server_body_model, modelName))
       }
       if (short) return@buildList
-      when (secondModel) {
-        is SecondModelState.Running -> add(context.getString(R.string.notif_server_body_embedding, secondModel.modelName))
-        is SecondModelState.Loading -> add(context.getString(R.string.notif_server_body_embedding_loading, secondModel.modelName))
-        is SecondModelState.Waiting -> add(context.getString(R.string.notif_server_body_embedding_loading, secondModel.modelName))
-        is SecondModelState.Failed, SecondModelState.None -> Unit
+      when (secondaryModel) {
+        is SecondaryModelState.Running -> add(context.getString(R.string.notif_server_body_embedding, secondaryModel.modelName))
+        is SecondaryModelState.Loading -> add(context.getString(R.string.notif_server_body_embedding_loading, secondaryModel.modelName))
+        is SecondaryModelState.Waiting -> add(context.getString(R.string.notif_server_body_embedding_loading, secondaryModel.modelName))
+        is SecondaryModelState.Failed, SecondaryModelState.None -> Unit
       }
       add(context.getString(R.string.notif_server_body_url, endpointUrl))
       if (cachedUpdateVersion != null) {

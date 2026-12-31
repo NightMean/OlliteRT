@@ -16,7 +16,7 @@
 
 package com.ollitert.llm.server.data.repository
 import com.ollitert.llm.server.common.EmbeddingMetrics
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerLifecycleState
 import com.ollitert.llm.server.common.ModelLoadPhase
@@ -37,7 +37,7 @@ interface ServerStateRepository {
   val lifecycleState: StateFlow<ServerLifecycleState>
   val isInferring: StateFlow<Boolean>
   val activeModelName: StateFlow<String?>
-  val secondModel: StateFlow<SecondModelState>
+  val secondaryModel: StateFlow<SecondaryModelState>
   val embeddingMetrics: StateFlow<EmbeddingMetrics>
   val activeModelSize: StateFlow<Long>
   val port: StateFlow<Int>
@@ -97,7 +97,7 @@ class DefaultServerStateRepository @Inject constructor() : ServerStateRepository
   override val lifecycleState: StateFlow<ServerLifecycleState> get() = ServerMetrics.lifecycleState
   override val isInferring: StateFlow<Boolean> get() = ServerMetrics.isInferring
   override val activeModelName: StateFlow<String?> get() = ServerMetrics.activeModelName
-  override val secondModel: StateFlow<SecondModelState> get() = ServerMetrics.secondModel
+  override val secondaryModel: StateFlow<SecondaryModelState> get() = ServerMetrics.secondaryModel
   override val embeddingMetrics: StateFlow<EmbeddingMetrics> get() = ServerMetrics.embeddingMetrics
   override val activeModelSize: StateFlow<Long> get() = ServerMetrics.activeModelSize
   override val port: StateFlow<Int> get() = ServerMetrics.port

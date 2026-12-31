@@ -147,7 +147,7 @@ fun ModelManagerDialogs(
   running: RunningModels,
   shownName: (String) -> String,
   onSwitchModel: (Model) -> Unit,
-  onReplaceSecondModel: (Model) -> Unit,
+  onReplaceSecondaryModel: (Model) -> Unit,
   onExploreHuggingFace: () -> Unit,
   onExploreModelScope: () -> Unit,
 ) {
@@ -392,7 +392,7 @@ fun ModelManagerDialogs(
         Button(onClick = {
           state.showSwitchModelDialog = false
           state.pendingSwitchModel = null
-          if (replacedSecond != null) onReplaceSecondModel(switchModel) else onSwitchModel(switchModel)
+          if (replacedSecond != null) onReplaceSecondaryModel(switchModel) else onSwitchModel(switchModel)
         }) {
           Text(stringResource(R.string.button_switch))
         }

@@ -102,7 +102,7 @@ internal fun readSharedRam(context: Context, request: SharedRamRequest): SharedR
   // Keep Alive unloads a model until the next request.
   val isMainMissing = ServerMetrics.isIdleUnloaded.value || ServerMetrics.status.value == ServerStatus.LOADING
   val missingMain = ServerMetrics.activeModelName.value.takeIf { isMainMissing }
-  val idleSecond = (ServerMetrics.secondModel.value as? SecondModelState.Running)?.takeIf { it.isIdleUnloaded }?.modelName
+  val idleSecond = (ServerMetrics.secondaryModel.value as? SecondaryModelState.Running)?.takeIf { it.isIdleUnloaded }?.modelName
   fun isLoaded(model: Model) = !model.name.equals(missingMain, ignoreCase = true) && model.name != idleSecond
   return sharedRam(
     free = free,

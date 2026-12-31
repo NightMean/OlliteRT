@@ -30,7 +30,7 @@ private const val PREFS_NAME = "llm_http_prefs"
 // ═══════════════════════════════════════════════════════════════════════════
 
 private const val KEY_DEFAULT_MODEL_NAME = "default_model_name"
-private const val KEY_SECOND_MODEL_NAME = "second_model_name"
+private const val KEY_SECONDARY_MODEL_NAME = "second_model_name"
 private const val KEY_PREFIX_SYSTEM_PROMPT = "system_prompt_"
 private const val KEY_PREFIX_INFERENCE_CONFIG = "inference_config_"
 private const val KEY_SHOW_MODEL_RECOMMENDATIONS = "show_model_recommendations"
@@ -263,14 +263,14 @@ object ServerPrefs {
     }
 
   /** The embedding model that starts next to the default model. */
-  fun getSecondModelName(context: Context): String? = prefs(context).getString(KEY_SECOND_MODEL_NAME, null)
+  fun getSecondaryModelName(context: Context): String? = prefs(context).getString(KEY_SECONDARY_MODEL_NAME, null)
 
-  fun setSecondModelName(context: Context, modelName: String?): Boolean =
+  fun setSecondaryModelName(context: Context, modelName: String?): Boolean =
     DefaultModelGuard.assign(modelName) {
       synchronized(this) {
         prefs(context).edit {
-          if (modelName != null) putString(KEY_SECOND_MODEL_NAME, modelName)
-          else remove(KEY_SECOND_MODEL_NAME)
+          if (modelName != null) putString(KEY_SECONDARY_MODEL_NAME, modelName)
+          else remove(KEY_SECONDARY_MODEL_NAME)
         }
       }
     }
@@ -293,21 +293,21 @@ object ServerPrefs {
   @Synchronized fun clearDiscoveredModelReferences(context: Context, modelName: String) {
     val preferences = prefs(context)
     val previousDefault = preferences.getString(KEY_DEFAULT_MODEL_NAME, null)
-    val previousSecond = preferences.getString(KEY_SECOND_MODEL_NAME, null)
+    val previousSecond = preferences.getString(KEY_SECONDARY_MODEL_NAME, null)
     val previousFavorites = preferences.getStringSet(KEY_FAVORITE_MODELS, emptySet()).orEmpty().toSet()
     val clearDefault = previousDefault.equals(modelName, ignoreCase = true)
     val clearSecond = previousSecond.equals(modelName, ignoreCase = true)
     val clearFavorite = modelName in previousFavorites
     val edit = preferences.edit()
     if (clearDefault) edit.remove(KEY_DEFAULT_MODEL_NAME)
-    if (clearSecond) edit.remove(KEY_SECOND_MODEL_NAME)
+    if (clearSecond) edit.remove(KEY_SECONDARY_MODEL_NAME)
     if (clearFavorite) edit.putStringSet(KEY_FAVORITE_MODELS, previousFavorites - modelName)
     if (!edit.commit()) {
       // A failed SharedPreferences commit updates memory. Restore it so a retry
       // still sees which references must be cleared before removing the entry.
       val restore = preferences.edit()
       if (clearDefault) restore.putString(KEY_DEFAULT_MODEL_NAME, previousDefault)
-      if (clearSecond) restore.putString(KEY_SECOND_MODEL_NAME, previousSecond)
+      if (clearSecond) restore.putString(KEY_SECONDARY_MODEL_NAME, previousSecond)
       if (clearFavorite) restore.putStringSet(KEY_FAVORITE_MODELS, previousFavorites)
       restore.commit()
       throw java.io.IOException("Could not clear discovered model preferences")
@@ -451,7 +451,7 @@ object ServerPrefs {
       editor.remove(oldKey)
     }
     editor.putString(KEY_COMPLETED_IMPORTED_RENAME, operationKey)
-    for (key in listOf(KEY_DEFAULT_MODEL_NAME, KEY_SECOND_MODEL_NAME)) {
+    for (key in listOf(KEY_DEFAULT_MODEL_NAME, KEY_SECONDARY_MODEL_NAME)) {
       val model = prefs.getString(key, null)
       if (model.equals(oldFile, ignoreCase = true) || model.equals(oldId, ignoreCase = true)) editor.putString(key, newId)
     }
@@ -605,7 +605,7 @@ object ServerPrefs {
 
 /** Texts without anything that the user wrote. A new text setting stays hidden until it is added here. */
 private val SETTINGS_WITH_SAFE_TEXT = setOf(
-  KEY_DEFAULT_MODEL_NAME, KEY_SECOND_MODEL_NAME, KEY_SERVER_BIND_MODE, KEY_CLIENT_IP_POLICY_MODE, KEY_DEFAULT_SEED,
+  KEY_DEFAULT_MODEL_NAME, KEY_SECONDARY_MODEL_NAME, KEY_SERVER_BIND_MODE, KEY_CLIENT_IP_POLICY_MODE, KEY_DEFAULT_SEED,
   KEY_CACHED_LATEST_VERSION, KEY_CACHED_CROSS_CHANNEL_VERSION, KEY_ACCEPTED_NPU_LICENSE, "modelscope_site",
 )
 

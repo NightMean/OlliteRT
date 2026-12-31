@@ -19,7 +19,7 @@ package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 import com.ollitert.llm.server.service.thermal.toJson
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.availableName
 import com.ollitert.llm.server.service.*
@@ -107,7 +107,7 @@ private fun modelItems(activeModel: Model?, idleUnloadedModelName: String?): Lis
       capabilities = LlmHttpModelCapabilities(embedding = isMainEmbedding()),
     )
   }
-  val secondState = ServerMetrics.secondModel.value
+  val secondState = ServerMetrics.secondaryModel.value
   val second = secondState.availableName?.let {
     LlmHttpModelItem(
       id = it,
@@ -119,17 +119,17 @@ private fun modelItems(activeModel: Model?, idleUnloadedModelName: String?): Lis
   return listOfNotNull(main, second)
 }
 
-private val SecondModelState.hasUpdate get() = (this as? SecondModelState.Running)?.hasUpdate == true
+private val SecondaryModelState.hasUpdate get() = (this as? SecondaryModelState.Running)?.hasUpdate == true
 
 private fun isMainEmbedding() = ServerMetrics.mainEmbeddingSettings.value != null
 
 /** The embedding model and its state, in the words of the main "status" field. */
-private fun embeddingModelStatus(mainName: String?, mainStatus: String): Pair<String, String>? = when (val second = ServerMetrics.secondModel.value) {
-  SecondModelState.None -> mainName?.takeIf { isMainEmbedding() }?.let { it to mainStatus }
-  is SecondModelState.Waiting -> second.modelName to "loading"
-  is SecondModelState.Loading -> second.modelName to "loading"
-  is SecondModelState.Running -> second.modelName to if (second.isIdleUnloaded) "idle" else "ok"
-  is SecondModelState.Failed -> second.modelName to "error"
+private fun embeddingModelStatus(mainName: String?, mainStatus: String): Pair<String, String>? = when (val second = ServerMetrics.secondaryModel.value) {
+  SecondaryModelState.None -> mainName?.takeIf { isMainEmbedding() }?.let { it to mainStatus }
+  is SecondaryModelState.Waiting -> second.modelName to "loading"
+  is SecondaryModelState.Loading -> second.modelName to "loading"
+  is SecondaryModelState.Running -> second.modelName to if (second.isIdleUnloaded) "idle" else "ok"
+  is SecondaryModelState.Failed -> second.modelName to "error"
 }
 
 /**
@@ -183,7 +183,7 @@ object PayloadBuilders {
         put("allowlist_source", JsonPrimitive(modelCatalogMerger.lastSource))
       }
       val modelUpdateAvailable = (activeModel != null && activeModel.updatable && !activeModel.downloadRefused) ||
-        ServerMetrics.secondModel.value.hasUpdate
+        ServerMetrics.secondaryModel.value.hasUpdate
       put("model_update_available", JsonPrimitive(modelUpdateAvailable))
       put("compatibility", JsonPrimitive("openai"))
       put("endpoints", JsonArray(listOf(

@@ -59,7 +59,7 @@ A server control endpoint (`/v1/server/reload`, `/v1/server/thinking`, `/v1/serv
 
 ### "400 No embedding model is running"
 
-A client called `/v1/embeddings`, but only a chat model runs. Start an [embedding model](MODELS.md#embedding-models), or add it as the second model on the Models screen.
+A client called `/v1/embeddings`, but only a chat model runs. Start an [embedding model](MODELS.md#embedding-models), or load it as the secondary model on the Models screen.
 
 ### "503 The embedding model ... is not loaded"
 

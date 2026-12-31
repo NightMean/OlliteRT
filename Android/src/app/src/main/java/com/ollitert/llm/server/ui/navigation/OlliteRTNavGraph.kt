@@ -54,7 +54,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.common.SharedRamRequest
 import com.ollitert.llm.server.ui.benchmark.BenchmarkScreen
@@ -226,7 +226,7 @@ fun OlliteRTNavHost(
       val serverStatus by serverViewModel.status.collectAsStateWithLifecycle()
       val activeModelName by serverViewModel.activeModelName.collectAsStateWithLifecycle()
       val lastError by serverViewModel.lastError.collectAsStateWithLifecycle()
-      val secondModel by serverViewModel.secondModel.collectAsStateWithLifecycle()
+      val secondaryModel by serverViewModel.secondaryModel.collectAsStateWithLifecycle()
       val modelsUiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
       ModelManagerScreen(
         viewModel = modelManagerViewModel,
@@ -252,7 +252,7 @@ fun OlliteRTNavHost(
           mainName = activeModelName,
           isMainEmbedding = modelsUiState.models.isEmbedding(activeModelName),
           lastError = lastError,
-          second = secondModel,
+          second = secondaryModel,
         ),
         runActions = ModelRunActions(
           stopServer = { serverViewModel.stopServer() },
@@ -260,12 +260,12 @@ fun OlliteRTNavHost(
             withNpuReady(model.usesNpu) {
               // A dialog can stay open while the server stops.
               if (!model.isEmbedding) serverViewModel.addChatModel(model.name)
-              else if (!serverViewModel.loadSecondModel(model.name)) {
-                Toast.makeText(context, R.string.toast_second_model_needs_server, Toast.LENGTH_LONG).show()
+              else if (!serverViewModel.loadSecondaryModel(model.name)) {
+                Toast.makeText(context, R.string.toast_secondary_model_needs_server, Toast.LENGTH_LONG).show()
               }
             }
           },
-          stopSecond = { serverViewModel.unloadSecondModel() },
+          stopSecond = { serverViewModel.unloadSecondaryModel() },
         ),
         onSwitchModel = { model ->
           withNpuReady(model.usesNpu) {
@@ -307,18 +307,18 @@ fun OlliteRTNavHost(
           // Reload the model atomically within the service (clean up old model, then re-init)
           serverViewModel.reloadServer()
         },
-        onReloadSecondModel = { name ->
+        onReloadSecondaryModel = { name ->
           val load = {
             // The server can stop while a question is open.
-            if (!serverViewModel.loadSecondModel(name)) {
-              Toast.makeText(context, R.string.toast_second_model_needs_server, Toast.LENGTH_LONG).show()
+            if (!serverViewModel.loadSecondaryModel(name)) {
+              Toast.makeText(context, R.string.toast_secondary_model_needs_server, Toast.LENGTH_LONG).show()
             }
           }
           val model = modelManagerViewModel.getModelByName(name)
           val main = activeModelName?.let(modelManagerViewModel::getModelByName)
           if (model == null || main == null) load()
           else {
-            val isRunning = serverViewModel.secondModel.value is SecondModelState.Running
+            val isRunning = serverViewModel.secondaryModel.value is SecondaryModelState.Running
             withEnoughSharedRam(SharedRamRequest(added = model, kept = main, freed = model.takeIf { isRunning })) { load() }
           }
         },

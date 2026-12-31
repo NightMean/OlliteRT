@@ -87,11 +87,11 @@ When a conversation exceeds the context window, OlliteRT can automatically compa
 
 An embedding model turns a text into a list of numbers, called a **vector**. Texts with a similar meaning get similar vectors. Apps such as Open WebUI use this to find the right parts of your documents, and then give them to the chat model.
 
-- An embedding model can run alone, or as the second model next to a chat model. On the card of the model, tap **Add as Second** to keep the chat model running, or **Switch Model** to replace it.
+- An embedding model can run alone, or as the secondary model next to a chat model. On the card of the model, tap **Load as Secondary** to keep the chat model running, or **Switch Model** to replace it.
 - If you stop the chat model, the server stops, and the embedding model stops too.
 - Both models need RAM at the same time. OlliteRT warns you when the free RAM is probably not enough.
 - An embedding model starts on the CPU. You can select the GPU in its settings. It is faster for long texts, but the model then needs several times more RAM, so a chat model often does not fit next to it.
-- To start both models automatically, select a **Second Model** in Settings → Auto-Launch & Behavior. If there is not enough free RAM at that time, only the chat model starts.
+- To start both models automatically, select a **Secondary Model** in Settings → Auto-Launch & Behavior. If there is not enough free RAM at that time, only the chat model starts.
 - [Keep-alive](FAQ.md#what-is-keep-alive--idle-unload) unloads each model after its own idle time.
 
 These models have two settings of their own instead of a context window:

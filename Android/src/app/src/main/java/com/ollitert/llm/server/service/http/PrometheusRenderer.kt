@@ -276,7 +276,7 @@ object PrometheusRenderer {
   }
 
   private fun isEmbeddingModelAvailable(): Boolean =
-    ServerMetrics.secondModel.value.availableName != null ||
+    ServerMetrics.secondaryModel.value.availableName != null ||
       (ServerMetrics.status.value == ServerStatus.RUNNING && ServerMetrics.mainEmbeddingSettings.value != null)
 
   // ── Helpers ────────────────────────────────────────────────────────────

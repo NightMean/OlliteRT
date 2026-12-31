@@ -533,7 +533,7 @@ internal constructor(
         !it.imported && it.name != model.name && it.normalizedName.equals(model.normalizedName, ignoreCase = true)
       }
     ) return null
-    if (serverStateRepository.secondModel.value.activeName.equals(model.name, ignoreCase = true)) return null
+    if (serverStateRepository.secondaryModel.value.activeName.equals(model.name, ignoreCase = true)) return null
     val unfinished = downloadRepository.hasUnfinishedDownload(model.name)
     // The status probe can select an older version. Keep that change off the UI's model instance.
     val status = modelStorageRepository.getModelDownloadStatus(model.copy(configs = emptyList())).status
@@ -923,8 +923,8 @@ internal constructor(
         }
 
         logModelDeleted(model)
-        // The default model has a fallback at the next start. The second model has none, so its start would fail.
-        if (preferencesRepository.getSecondModelName() == model.name) preferencesRepository.setSecondModelName(null)
+        // The default model has a fallback at the next start. The secondary model has none, so its start would fail.
+        if (preferencesRepository.getSecondaryModelName() == model.name) preferencesRepository.setSecondaryModelName(null)
         invalidateDownloadObservation(model.name)
         if (model.imported) {
           allowlistLoadJob?.cancel()

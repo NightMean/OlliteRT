@@ -33,12 +33,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import com.ollitert.llm.server.service.loadSecondModel
+import com.ollitert.llm.server.service.loadSecondaryModel
 import com.ollitert.llm.server.service.queueReloadAfterLoad
 import com.ollitert.llm.server.service.reload
 import com.ollitert.llm.server.service.start
 import com.ollitert.llm.server.service.stop
-import com.ollitert.llm.server.service.unloadSecondModel
+import com.ollitert.llm.server.service.unloadSecondaryModel
 
 /**
  * ViewModel that exposes server state to the UI layer.
@@ -57,7 +57,7 @@ class ServerViewModel @Inject constructor(
   val status = serverStateRepository.status
   val isInferring = serverStateRepository.isInferring
   val activeModelName = serverStateRepository.activeModelName
-  val secondModel = serverStateRepository.secondModel
+  val secondaryModel = serverStateRepository.secondaryModel
   val embeddingMetrics = serverStateRepository.embeddingMetrics
   val activeModelSize = serverStateRepository.activeModelSize
   val port = serverStateRepository.port
@@ -157,17 +157,17 @@ class ServerViewModel @Inject constructor(
   fun addChatModel(modelName: String, port: Int = preferencesRepository.getPort()) {
     if (actionInFlight) return
     setActionInFlight()
-    ServerService.reload(context, port, modelName, secondModelName = activeModelName.value)
+    ServerService.reload(context, port, modelName, secondaryModelName = activeModelName.value)
   }
 
   /** Returns false if the server does not run any more. */
-  fun loadSecondModel(modelName: String): Boolean {
+  fun loadSecondaryModel(modelName: String): Boolean {
     if (actionInFlight) return true
     setActionInFlight()
-    return ServerService.loadSecondModel(modelName)
+    return ServerService.loadSecondaryModel(modelName)
   }
 
-  fun unloadSecondModel() = ServerService.unloadSecondModel()
+  fun unloadSecondaryModel() = ServerService.unloadSecondaryModel()
 
   fun getBearerToken(): String = preferencesRepository.getBearerToken()
   fun getCorsAllowedOrigins(): String = preferencesRepository.getCorsAllowedOrigins()

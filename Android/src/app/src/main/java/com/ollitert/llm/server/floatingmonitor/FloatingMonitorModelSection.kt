@@ -19,7 +19,7 @@ package com.ollitert.llm.server.floatingmonitor
 import com.ollitert.llm.server.common.EmbeddingMetrics
 import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.common.FloatingInferenceSettings
-import com.ollitert.llm.server.common.SecondModelState
+import com.ollitert.llm.server.common.SecondaryModelState
 import java.util.Locale
 
 /** A model in the bottom part of the monitor, with the cards that show when it is open. */
@@ -35,7 +35,7 @@ internal data class MonitorModel(
 
 internal enum class MonitorRole { CHAT, EMBEDDING }
 
-/** The status of the server shows the state of the main model, so only a second model needs this. */
+/** The status of the server shows the state of the main model, so only a secondary model needs this. */
 internal enum class MonitorModelState { READY, LOADING, FAILED }
 
 internal data class MonitorDetail(
@@ -126,18 +126,18 @@ internal fun monitorModels(snapshot: FloatingMonitorSnapshot): List<MonitorModel
   val name = snapshot.modelName ?: "No model"
   val main = snapshot.mainEmbedding?.let { MonitorModel(name, MonitorRole.EMBEDDING, embeddingDetails(it)) }
     ?: MonitorModel(name, MonitorRole.CHAT, monitorDetails(snapshot.inferenceSettings))
-  return listOfNotNull(main, secondMonitorModel(snapshot.secondModel, snapshot.embeddingMetrics))
+  return listOfNotNull(main, secondMonitorModel(snapshot.secondaryModel, snapshot.embeddingMetrics))
 }
 
-private fun secondMonitorModel(second: SecondModelState, metrics: EmbeddingMetrics): MonitorModel? {
+private fun secondMonitorModel(second: SecondaryModelState, metrics: EmbeddingMetrics): MonitorModel? {
   fun model(name: String, state: MonitorModelState, details: List<MonitorDetail> = emptyList()) =
     MonitorModel(name, MonitorRole.EMBEDDING, details, state)
   return when (second) {
-    SecondModelState.None -> null
-    is SecondModelState.Waiting -> model(second.modelName, MonitorModelState.LOADING)
-    is SecondModelState.Loading -> model(second.modelName, MonitorModelState.LOADING)
-    is SecondModelState.Failed -> model(second.modelName, MonitorModelState.FAILED)
-    is SecondModelState.Running ->
+    SecondaryModelState.None -> null
+    is SecondaryModelState.Waiting -> model(second.modelName, MonitorModelState.LOADING)
+    is SecondaryModelState.Loading -> model(second.modelName, MonitorModelState.LOADING)
+    is SecondaryModelState.Failed -> model(second.modelName, MonitorModelState.FAILED)
+    is SecondaryModelState.Running ->
       model(second.modelName, MonitorModelState.READY, embeddingDetails(second.settings, lastRequestOf = metrics))
   }
 }
