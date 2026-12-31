@@ -31,7 +31,7 @@ import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.runtime.EmbeddingInputTooLongException
 import com.ollitert.llm.server.runtime.EmbeddingModelInstance
 import com.ollitert.llm.server.runtime.TextEmbedder
-import com.ollitert.llm.server.service.inference.EmbeddingModelAccess
+import com.ollitert.llm.server.service.inference.ModelAccess
 import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.thermal.ThermalGuard
 import com.ollitert.llm.server.service.thermal.ThermalSnapshot
@@ -88,20 +88,21 @@ class EmbeddingsHandlerTest {
   ).apply { instance = EmbeddingModelInstance(embedder, FULL_SIZE) }
   private val thermalGuard = ThermalGuard()
   private var reservations = 0
+  private var countedRequests = 0
   private var requestedModel: String? = null
 
-  private val handler = EmbeddingsHandler(
+  private val runner = NonChatRequestRunner(
     context = mockk<Context>(relaxed = true),
-    json = Json,
     thermalGuard = thermalGuard,
-    acquireModel = {
-      requestedModel = it
+    acquireModel = { _, name ->
+      requestedModel = name
       reservations++
-      EmbeddingModelAccess.Ready(model, isMainModel = true) { reservations-- }
+      ModelAccess.Ready(model, isMainModel = true) { reservations-- }
     },
-    nextRequestId = { "r1" },
+    nextRequestId = { "r${++countedRequests}" },
     logEvent = {},
   )
+  private val handler = EmbeddingsHandler(Json, runner)
 
   @Before
   fun setUp() {
@@ -174,6 +175,7 @@ class EmbeddingsHandlerTest {
       """{"input":[${List(MAX_EMBEDDING_INPUTS + 1) { "\"a\"" }.joinToString()}]}""",
     )
     requests.forEach { assertEquals(it.take(60), 400, runBlocking { sendBody(it) }.statusCode) }
+    assertEquals("refused requests count too", requests.size, countedRequests)
   }
 
   @Test

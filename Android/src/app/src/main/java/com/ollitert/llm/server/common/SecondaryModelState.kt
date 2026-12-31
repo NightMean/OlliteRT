@@ -64,6 +64,18 @@ data class EmbeddingMetrics(
   val avgMs: Long get() = if (requests > 0) totalMs / requests else 0
 }
 
+/** The requests to a speech model since the server started. */
+data class SpeechMetrics(
+  val requests: Long = 0,
+  /** The length of all recordings, or of all spoken texts. */
+  val audioMs: Long = 0,
+  val lastAudioMs: Long = 0,
+  val lastMs: Long = 0,
+  val totalMs: Long = 0,
+) {
+  val avgMs: Long get() = if (requests > 0) totalMs / requests else 0
+}
+
 /** The secondary model if it can answer a request, also if the request must wait for a new load. */
 val SecondaryModelState.availableName: String?
   get() = when (this) {

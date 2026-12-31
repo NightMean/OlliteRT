@@ -28,10 +28,10 @@ internal const val MAX_IN_FLIGHT_CONTROL_REQUESTS = 1
 internal const val CONTROL_REQUEST_WAIT_MS = 5_000L
 
 /**
- * Apps such as Open WebUI send the parts of a document in many requests at the same time and give up
- * after the first refusal. The wait ends before the usual ten minutes of the OpenAI libraries.
+ * For requests that do not chat. Apps such as Open WebUI send the parts of a document, or the
+ * sentences to speak, in many requests at the same time and give up after the first refusal. The wait ends before the usual ten minutes of the OpenAI libraries.
  */
-internal const val EMBEDDING_REQUEST_WAIT_MS = 300_000L
+internal const val NON_CHAT_REQUEST_WAIT_MS = 300_000L
 internal const val REQUEST_BODY_READ_TIMEOUT_MS = 120_000L
 
 /** Bounds request bodies held during parsing, queueing, inference and streaming. */

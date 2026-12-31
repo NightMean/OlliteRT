@@ -16,6 +16,12 @@
 
 package com.ollitert.llm.server.service
 
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.type
+import com.ollitert.llm.server.service.http.NonChatRequestRunner
+import com.ollitert.llm.server.service.inference.ModelAccess
+import com.ollitert.llm.server.service.speech.SpeechToTextHandler
+import com.ollitert.llm.server.service.speech.TextToSpeechHandler
 import com.ollitert.llm.server.service.thermal.ThermalGuard
 
 import android.content.Context
@@ -26,7 +32,6 @@ import com.ollitert.llm.server.service.http.EmbeddingsHandler
 import com.ollitert.llm.server.service.http.EndpointHandlers
 import com.ollitert.llm.server.service.http.KtorServer
 import com.ollitert.llm.server.service.inference.AudioTranscriptionHandler
-import com.ollitert.llm.server.service.inference.EmbeddingModelAccess
 import com.ollitert.llm.server.service.inference.InferenceRunner
 import com.ollitert.llm.server.service.inference.ModelLifecycle
 import kotlinx.serialization.json.Json
@@ -57,7 +62,7 @@ object ServerServicePipelineFactory {
     logEvent: (String) -> Unit,
     emitDebugStackTrace: (Throwable, String, String?) -> Unit,
     buildSystemInstruction: (String) -> Contents?,
-    acquireEmbeddingModel: (requestedModel: String?) -> EmbeddingModelAccess,
+    acquireModel: (type: ModelType, requestedModel: String?) -> ModelAccess,
   ): ServerPipeline {
     val executor = Executors.newSingleThreadExecutor()
     val runner = InferenceRunner(
@@ -89,11 +94,10 @@ object ServerServicePipelineFactory {
       endpointHandlers = handlers,
       nextRequestId = nextRequestId,
     )
-    val embeddingsHandler = EmbeddingsHandler(
+    val nonChatRunner = NonChatRequestRunner(
       context = context,
-      json = json,
       thermalGuard = thermalGuard,
-      acquireModel = acquireEmbeddingModel,
+      acquireModel = acquireModel,
       nextRequestId = nextRequestId,
       logEvent = logEvent,
     )
@@ -110,7 +114,11 @@ object ServerServicePipelineFactory {
       emitDebugStackTrace = emitDebugStackTrace,
       audioTranscriptionHandler = audioTranscriptionHandler,
       anthropicEndpointHandlers = anthropicEndpointHandlers,
-      embeddingsHandler = embeddingsHandler,
+      embeddingsHandler = EmbeddingsHandler(json, nonChatRunner),
+      textToSpeechHandler = TextToSpeechHandler(json, nonChatRunner) {
+        modelLifecycle.currentModel?.takeIf { it.type == ModelType.TEXT_TO_SPEECH }
+      },
+      speechToTextHandler = SpeechToTextHandler(nonChatRunner),
     )
     return ServerPipeline(executor = executor, runner = runner, server = server)
   }

@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.common
 
 import android.os.SystemClock
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.maxTokensInt
 import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
@@ -129,6 +130,21 @@ object ServerMetrics {
     EmbeddingMetrics(it.requests + 1, it.tokensIn + tokensIn, durationMs, it.totalMs + durationMs)
   }
 
+  private val _speechToTextMetrics = sessionFlow(SpeechMetrics())
+  private val _textToSpeechMetrics = sessionFlow(SpeechMetrics())
+
+  private fun speechMetricsOf(type: ModelType) = when (type) {
+    ModelType.SPEECH_TO_TEXT -> _speechToTextMetrics
+    ModelType.TEXT_TO_SPEECH -> _textToSpeechMetrics
+    ModelType.CHAT, ModelType.EMBEDDING -> error("$type is not a type of speech model")
+  }
+
+  fun speechMetrics(type: ModelType): StateFlow<SpeechMetrics> = speechMetricsOf(type).asStateFlow()
+
+  fun recordSpeechRequest(type: ModelType, audioMs: Long, durationMs: Long) = speechMetricsOf(type).update {
+    SpeechMetrics(it.requests + 1, it.audioMs + audioMs, audioMs, durationMs, it.totalMs + durationMs)
+  }
+
   // Anthropic /v1/messages requests — counted in addition to the modality counter so
   // operators can see how many of their text requests come through the Anthropic API
   // versus the OpenAI API. Bumped from the Anthropic handler, not from recordModality.
@@ -239,7 +255,10 @@ object ServerMetrics {
   private val _inferenceSettings = sessionFlow(FloatingInferenceSettings())
   val inferenceSettings: StateFlow<FloatingInferenceSettings> = _inferenceSettings.asStateFlow()
 
-  /** The sizes of the main model if it is an embedding model, or null for a chat model. */
+  private val _mainModelType = sessionFlow(ModelType.CHAT)
+  val mainModelType: StateFlow<ModelType> = _mainModelType.asStateFlow()
+
+  /** The sizes of the main model if it is an embedding model, or null for another model. */
   private val _mainEmbeddingSettings = sessionFlow<EmbeddingSettings?>(null)
   val mainEmbeddingSettings: StateFlow<EmbeddingSettings?> = _mainEmbeddingSettings.asStateFlow()
 
@@ -480,8 +499,10 @@ object ServerMetrics {
     )
   }
 
-  fun setMainEmbeddingSettings(settings: EmbeddingSettings?) {
-    _mainEmbeddingSettings.value = settings
+  /** @param embeddingSettings null for a model that is not an embedding model */
+  fun setMainModel(type: ModelType, embeddingSettings: EmbeddingSettings? = null) {
+    _mainModelType.value = type
+    _mainEmbeddingSettings.value = embeddingSettings
   }
 
   fun recordModelLoadTime(ms: Long) {

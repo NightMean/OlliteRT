@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.service
 
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -219,11 +220,11 @@ class ServerConfigParsingTest {
 
   /** Another size would stop the next load of the model, and nobody may be at the phone. */
   @Test
-  fun anEmbeddingModelTakesOnlyItsOwnSizes() {
-    fun rejected(body: String, sizes: List<Int> = listOf(512, 2048)): String? {
+  fun otherTypesThanChatTakeOnlyTheirOwnSettings() {
+    fun rejected(body: String, sizes: List<Int> = listOf(512, 2048), type: ModelType = ModelType.EMBEDDING): String? {
       val obj = Json.parseToJsonElement(body).jsonObject
       return try {
-        rejectSettingsOfEmbeddingModel(obj, sizes, parseConfigInt(obj, "max_tokens"))
+        rejectSettingsOfNonChatModel(obj, type, sizes, parseConfigInt(obj, "max_tokens"))
         null
       } catch (e: ConfigFieldException) { e.fieldName }
     }
@@ -231,5 +232,6 @@ class ServerConfigParsingTest {
     assertEquals("max_tokens", rejected("""{"max_tokens":1000}"""))
     assertEquals("max_tokens", rejected("""{"max_tokens":512}""", sizes = emptyList()))
     assertEquals("temperature", rejected("""{"temperature":0.5}"""))
+    assertEquals("max_tokens", rejected("""{"max_tokens":512}""", type = ModelType.TEXT_TO_SPEECH))
   }
 }

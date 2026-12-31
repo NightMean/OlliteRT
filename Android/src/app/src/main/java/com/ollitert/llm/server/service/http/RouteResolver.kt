@@ -15,6 +15,9 @@
  */
 
 package com.ollitert.llm.server.service.http
+import com.ollitert.llm.server.data.model.SPEECH_PATH
+import com.ollitert.llm.server.data.model.TRANSCRIPTIONS_PATH
+import com.ollitert.llm.server.data.model.VOICES_PATH
 
 /**
  * Path-classification helpers for the serving middleware. Actual routing is
@@ -42,8 +45,7 @@ object RouteResolver {
    * cannot support, or null if the URI is not a recognized unsupported endpoint.
    */
   fun getUnsupportedEndpointMessage(uri: String): String? = when {
-    uri.startsWith("/v1/audio/speech") -> "Audio speech synthesis is not supported by this server"
-    uri.startsWith("/v1/audio") && !uri.startsWith("/v1/audio/transcriptions") ->
+    uri.startsWith("/v1/audio") && listOf(TRANSCRIPTIONS_PATH, SPEECH_PATH, VOICES_PATH).none(uri::startsWith) ->
       "Audio endpoint not supported by this server"
     uri.startsWith("/v1/images") -> "Image generation is not supported by this server"
     uri.startsWith("/v1/fine_tuning") || uri.startsWith("/v1/fine-tuning") -> "Fine-tuning is not supported by this server"

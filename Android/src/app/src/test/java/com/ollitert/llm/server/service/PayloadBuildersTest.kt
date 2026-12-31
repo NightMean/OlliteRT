@@ -20,6 +20,7 @@ import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.SecondaryModelState
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
@@ -438,10 +439,15 @@ class PayloadBuildersTest {
       assertEquals("Embed" to "error", embedding())
 
       ServerMetrics.setSecondaryModel(SecondaryModelState.None)
-      ServerMetrics.setMainEmbeddingSettings(EmbeddingSettings())
+      ServerMetrics.setMainModel(ModelType.EMBEDDING)
       assertEquals("Main" to "stopped", embedding(mainName = "Main"))
       // Anthropic clients can only chat.
       assertNull(PayloadBuilders.anthropicModelDetail(null, "Main", idleUnloadedModelName = "Main"))
+
+      ServerMetrics.setMainModel(ModelType.TEXT_TO_SPEECH)
+      assertEquals(null to null, embedding(mainName = "Main"))
+      val health = Json.parseToJsonElement(PayloadBuilders.health(null, idleUnloadedModelName = "Main")).jsonObject
+      assertEquals("Main", health["text_to_speech_model"]?.jsonPrimitive?.content)
     } finally {
       ServerMetrics.resetForTesting()
     }

@@ -34,6 +34,8 @@ import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.llmSupportAudio
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import com.ollitert.llm.server.service.speech.InvalidTranscriptionException
+import com.ollitert.llm.server.service.speech.TranscriptionRequest
 
 internal const val MAX_FILE_SIZE_BYTES = 50_000_000L
 private const val TAG = "OlliteRT.AudioSTT"
@@ -74,75 +76,46 @@ class AudioTranscriptionHandler(
   ): HttpResponse {
     val startMs = SystemClock.elapsedRealtime()
 
-    if (fileBytes == null) {
-      return httpBadRequest("Missing required 'file' field in multipart form data.")
+    val request = try {
+      TranscriptionRequest.of(fileBytes, fields)
+    } catch (e: InvalidTranscriptionException) {
+      return e.response
     }
-
-    if (fileBytes.isEmpty()) {
-      return httpBadRequest("Uploaded audio file is empty.")
-    }
-
-    if (fileBytes.size > MAX_FILE_SIZE_BYTES) {
-      return httpBadRequest("File too large (${fileBytes.size / 1_000_000}MB). Maximum: ${MAX_FILE_SIZE_BYTES / 1_000_000}MB.")
-    }
-
-    val language = fields["language"]?.takeIf { it.isNotBlank() }
-    val prompt = fields["prompt"]?.takeIf { it.isNotBlank() }
-    val temperatureStr = fields["temperature"]?.takeIf { it.isNotBlank() }
-    val temperature = try {
-      parseTranscriptionTemperature(temperatureStr)
-    } catch (e: ConfigFieldException) {
-      return httpBadRequest(e.message ?: "Invalid temperature: expected a finite number", e)
-    }
-    val responseFormat = fields["response_format"]?.takeIf { it.isNotBlank() } ?: "json"
-
-    // srt/vtt require word-level timestamps — LiteRT returns raw text without timing data
-    if (responseFormat in TranscriptionFormatter.UNSUPPORTED_FORMATS) {
-      return httpBadRequest("response_format '$responseFormat' requires word-level timing which the LiteRT runtime does not provide. Use json, text, or verbose_json.")
-    }
-
-    if (responseFormat !in TranscriptionFormatter.VALID_FORMATS) {
-      return httpBadRequest(responseFormat) { "Invalid response_format '$it'. Supported: json, text, verbose_json." }
-    }
-
-    val requestedModel = fields["model"]
+    val file = request.file
+    val language = request.language
+    val prompt = request.prompt
+    val temperature = request.temperature
+    val responseFormat = request.responseFormat
+    val requestedModel = request.requestedModel
 
     if (requestedModel != null) {
       Log.d(TAG, "Client requested model='${BridgeUtils.safeClientLabel(requestedModel)}', using active model='${model.name}'")
     }
 
-    // Log the request body summary for the Logs tab
-    captureBody(buildString {
-      append("multipart/form-data: file=${fileBytes.size} bytes")
-      if (language != null) append(", language=$language")
-      if (prompt != null) append(", prompt=${prompt.take(50)}")
-      if (temperatureStr != null) append(", temperature=$temperatureStr")
-      append(", response_format=$responseFormat")
-      if (requestedModel != null) append(", model=$requestedModel")
-    })
+    captureBody(request.describe())
 
     // Validate model supports audio
     if (!model.llmSupportAudio) {
-      return httpBadRequest("The active model '${model.name}' does not support audio input. Load a model with audio capability (e.g. Gemma 4).")
+      return httpBadRequest("The active model '${model.name}' does not support audio input. Load a speech-to-text model, or a model with audio capability (e.g. Gemma 4).")
     }
 
     // Read and preprocess audio
     val preprocessStart = SystemClock.elapsedRealtime()
     val audioBytes: ByteArray
     val format: AudioFormat
-    val rawSize: Long = fileBytes.size.toLong()
+    val rawSize: Long = file.size.toLong()
     var wavInfo: AudioPreprocessor.WavInfo? = null
     var downmixed = false
     try {
-      format = AudioPreprocessor.detectFormat(fileBytes)
+      format = AudioPreprocessor.detectFormat(file)
       if (format == AudioFormat.UNKNOWN) {
         return httpBadRequest("Unsupported audio format. Supported: wav, mp3, ogg, flac.")
       }
       if (format == AudioFormat.WAV) {
-        wavInfo = AudioPreprocessor.inspectWav(fileBytes)
+        wavInfo = AudioPreprocessor.inspectWav(file)
         downmixed = (wavInfo?.channels ?: 0) > 1
       }
-      audioBytes = AudioPreprocessor.ensureMono(fileBytes, format)
+      audioBytes = AudioPreprocessor.ensureMono(file, format)
     } catch (e: IllegalArgumentException) {
       return httpBadRequest(e.message ?: "Audio preprocessing failed.", e)
     }
@@ -196,7 +169,7 @@ class AudioTranscriptionHandler(
 
     // Log transcription event
     val formatLabel = format.name.lowercase()
-    val fileSizeKb = fileBytes.size / 1024
+    val fileSizeKb = file.size / 1024
     val sizeLabel = if (fileSizeKb >= 1024) {
       String.format(java.util.Locale.US, "%.1fMB", fileSizeKb / 1024.0)
     } else {
@@ -253,18 +226,9 @@ class AudioTranscriptionHandler(
     // Report actual WAV PCM duration when available; compressed formats have no cheap header duration.
     val audioDurationSeconds = wavInfo?.durationSeconds ?: 0.0
 
-    val responseBody = when (responseFormat) {
-      "text" -> TranscriptionFormatter.toText(text)
-      "verbose_json" -> TranscriptionFormatter.toVerboseJson(text, language, audioDurationSeconds)
-      else -> TranscriptionFormatter.toJson(text)
-    }
-
-    captureResponse(responseBody)
-
-    return when (responseFormat) {
-      "text" -> HttpResponse.PlainText(200, "text/plain; charset=utf-8", responseBody)
-      else -> httpOkJson(responseBody)
-    }
+    val response = request.render(text, audioDurationSeconds)
+    captureResponse(response.bodyText.orEmpty())
+    return response
   }
 
   companion object {

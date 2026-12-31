@@ -20,9 +20,12 @@ import android.os.SystemClock
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.common.availableName
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.isSpeech
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
+import com.ollitert.llm.server.service.inference.label
 import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 
 import java.util.Locale
@@ -132,6 +135,14 @@ object PrometheusRenderer {
       embedding.totalMs / 1000.0,
     )
 
+    for (type in ModelType.entries) if (type.isSpeech) {
+      val speech = m.speechMetrics(type).value
+      val name = "ollitert_${type.name.lowercase(Locale.US)}"
+      counter("${name}_requests_total", "Total ${type.label} requests that gave a result.", speech.requests)
+      counter("${name}_audio_seconds_total", "Total length of the audio in ${type.label} requests (seconds).", speech.audioMs / 1000.0)
+      counter("${name}_seconds_total", "Total time spent on ${type.label} requests (seconds).", speech.totalMs / 1000.0)
+    }
+
     // ── Gauges (point-in-time values) ────────────────────────────────────
 
     gauge(
@@ -216,6 +227,14 @@ object PrometheusRenderer {
       if (isEmbeddingModelAvailable()) 1L else 0L,
     )
 
+    for (type in ModelType.entries) if (type.isSpeech) {
+      gauge(
+        "ollitert_${type.name.lowercase(Locale.US)}_model_available",
+        "Whether a ${type.label} model can answer requests (0 or 1). An idle model loads again with the next request.",
+        if (isMainModelAvailable(type)) 1L else 0L,
+      )
+    }
+
     // ── Memory gauges (the /metrics route updates them before rendering) ───────────
 
     gauge(
@@ -276,8 +295,10 @@ object PrometheusRenderer {
   }
 
   private fun isEmbeddingModelAvailable(): Boolean =
-    ServerMetrics.secondaryModel.value.availableName != null ||
-      (ServerMetrics.status.value == ServerStatus.RUNNING && ServerMetrics.mainEmbeddingSettings.value != null)
+    ServerMetrics.secondaryModel.value.availableName != null || isMainModelAvailable(ModelType.EMBEDDING)
+
+  private fun isMainModelAvailable(type: ModelType): Boolean =
+    ServerMetrics.status.value == ServerStatus.RUNNING && ServerMetrics.mainModelType.value == type
 
   // ── Helpers ────────────────────────────────────────────────────────────
 

@@ -18,6 +18,7 @@ package com.ollitert.llm.server.data.model
 
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 internal const val DEFAULT_SPEECH_SPEED = 1f
 
@@ -33,6 +34,13 @@ data class Voice(
   /** A language tag such as "en-US", or empty if it is not known. */
   val language: String = "",
 )
+
+/** The ID without the letters that stand for the language and for female or male. */
+val Voice.name: String
+  get() = (if (KOKORO_VOICE.matches(id)) id.substringAfter('_') else id).replaceFirstChar { it.uppercase(Locale.ROOT) }
+
+/** Null if the ID does not tell it. */
+val Voice.isFemale: Boolean? get() = if (KOKORO_VOICE.matches(id)) id[1] == 'f' else null
 
 /** The part of a model list entry that makes it a speech-to-text model. */
 @Serializable

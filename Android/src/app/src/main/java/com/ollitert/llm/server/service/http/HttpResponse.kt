@@ -53,6 +53,14 @@ sealed class HttpResponse {
   ) : HttpResponse()
 }
 
+/** The text for the Logs. Null for a stream, which writes its own entry, and for data. */
+internal val HttpResponse.bodyText: String?
+  get() = when (this) {
+    is HttpResponse.Json -> body
+    is HttpResponse.PlainText -> body
+    is HttpResponse.Binary, is HttpResponse.Sse -> null
+  }
+
 fun httpOkJson(body: String) = HttpResponse.Json(200, body)
 
 /** [error] goes to the diagnostic log. For the text of an exception, use [httpBadRequest] with its cause. */

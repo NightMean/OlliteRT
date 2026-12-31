@@ -467,7 +467,7 @@ class ServerService : Service() {
         }
 
         ServerMetrics.setActiveModelSize(model.totalBytes)
-        ServerMetrics.setMainEmbeddingSettings(model.embeddingSettings)
+        ServerMetrics.setMainModel(model.type, model.embeddingSettings)
         RequestLogStore.addEvent("Loading model: ${model.name}", modelName = model.name, category = EventCategory.MODEL)
 
         // Read this only here, because the recovery of a rename above can change the saved name.
@@ -654,7 +654,7 @@ class ServerService : Service() {
       logEvent = { msg -> logEvent(msg) },
       emitDebugStackTrace = { t, src, name -> emitDebugStackTrace(t, src, name) },
       buildSystemInstruction = { name -> buildSystemInstruction(name) },
-      acquireEmbeddingModel = { name -> acquireEmbeddingModel(modelLifecycle, secondaryModelSlot, name) },
+      acquireModel = { type, name -> acquireModel(modelLifecycle, secondaryModelSlot, type, name) },
     )
     inferenceExecutor = pipeline.executor
     inferenceRunner = pipeline.runner
@@ -917,7 +917,7 @@ class ServerService : Service() {
       ServerMetrics.setThinkingEnabled(model.isThinkingEnabled)
       ServerMetrics.setSpeculativeDecodingEnabled(model.isSpeculativeDecodingEnabled)
       ServerMetrics.setInferenceSettings(model.configValues)
-      ServerMetrics.setMainEmbeddingSettings(model.activeEmbeddingSettings)
+      ServerMetrics.setMainModel(model.type, model.activeEmbeddingSettings)
     }
   }
 }

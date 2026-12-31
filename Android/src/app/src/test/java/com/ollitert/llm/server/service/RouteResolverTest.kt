@@ -62,10 +62,10 @@ class RouteResolverTest {
   }
 
   @Test
-  fun audioSpeechStillReturnsUnsupportedMessage() {
-    val msg = RouteResolver.getUnsupportedEndpointMessage("/v1/audio/speech")
-    assertNotNull(msg)
-    assertTrue("Message should explain speech synthesis is not supported", msg!!.contains("speech"))
+  fun onlyTheOtherAudioEndpointsAreUnsupported() {
+    assertNotNull(RouteResolver.getUnsupportedEndpointMessage("/v1/audio/translations"))
+    assertNull(RouteResolver.getUnsupportedEndpointMessage("/v1/audio/speech"))
+    assertNull(RouteResolver.getUnsupportedEndpointMessage("/v1/audio/voices"))
   }
 
   // ── Anthropic path classification (error-envelope selection) ──────────────

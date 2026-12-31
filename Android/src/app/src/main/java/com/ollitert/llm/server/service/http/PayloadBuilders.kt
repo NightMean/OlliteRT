@@ -17,6 +17,12 @@
 
 package com.ollitert.llm.server.service.http
 
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.SPEECH_PATH
+import com.ollitert.llm.server.data.model.TRANSCRIPTIONS_PATH
+import com.ollitert.llm.server.data.model.VOICES_PATH
+import com.ollitert.llm.server.data.model.isSpeech
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 import com.ollitert.llm.server.service.thermal.toJson
 import com.ollitert.llm.server.common.SecondaryModelState
@@ -94,6 +100,8 @@ private fun Model.toModelItem(): LlmHttpModelItem = LlmHttpModelItem(
     thinking = isThinkingEnabled,
     speculative_decoding = isSpeculativeDecodingEnabled,
     embedding = isEmbedding,
+    speech_to_text = type == ModelType.SPEECH_TO_TEXT,
+    text_to_speech = type == ModelType.TEXT_TO_SPEECH,
   ),
   update_available = updatable && !downloadRefused,
 )
@@ -104,7 +112,13 @@ private fun modelItems(activeModel: Model?, idleUnloadedModelName: String?): Lis
     LlmHttpModelItem(
       id = it,
       created = ServerMetrics.modelCreatedAtEpoch.value,
-      capabilities = LlmHttpModelCapabilities(embedding = isMainEmbedding()),
+      capabilities = ServerMetrics.mainModelType.value.let {
+        LlmHttpModelCapabilities(
+          embedding = it == ModelType.EMBEDDING,
+          speech_to_text = it == ModelType.SPEECH_TO_TEXT,
+          text_to_speech = it == ModelType.TEXT_TO_SPEECH,
+        )
+      },
     )
   }
   val secondState = ServerMetrics.secondaryModel.value
@@ -119,13 +133,23 @@ private fun modelItems(activeModel: Model?, idleUnloadedModelName: String?): Lis
   return listOfNotNull(main, second)
 }
 
+/** The start of the field names of each type that is not chat. */
+private val HEALTH_KEYS = mapOf(
+  ModelType.EMBEDDING to "embedding",
+  ModelType.SPEECH_TO_TEXT to "speech_to_text",
+  ModelType.TEXT_TO_SPEECH to "text_to_speech",
+)
+
 private val SecondaryModelState.hasUpdate get() = (this as? SecondaryModelState.Running)?.hasUpdate == true
 
-private fun isMainEmbedding() = ServerMetrics.mainEmbeddingSettings.value != null
+/** The model of a [type] other than chat and its state, in the words of the main "status" field. */
+private fun modelStatus(type: ModelType, mainName: String?, mainStatus: String): Pair<String, String>? {
+  if (ServerMetrics.mainModelType.value == type) return mainName?.let { it to mainStatus }
+  return if (type == ModelType.EMBEDDING) secondaryModelStatus() else null
+}
 
-/** The embedding model and its state, in the words of the main "status" field. */
-private fun embeddingModelStatus(mainName: String?, mainStatus: String): Pair<String, String>? = when (val second = ServerMetrics.secondaryModel.value) {
-  SecondaryModelState.None -> mainName?.takeIf { isMainEmbedding() }?.let { it to mainStatus }
+private fun secondaryModelStatus(): Pair<String, String>? = when (val second = ServerMetrics.secondaryModel.value) {
+  SecondaryModelState.None -> null
   is SecondaryModelState.Waiting -> second.modelName to "loading"
   is SecondaryModelState.Loading -> second.modelName to "loading"
   is SecondaryModelState.Running -> second.modelName to if (second.isIdleUnloaded) "idle" else "ok"
@@ -192,7 +216,9 @@ object PayloadBuilders {
         JsonPrimitive("/v1/responses"),
         JsonPrimitive("/v1/messages"),
         JsonPrimitive("/v1/messages/count_tokens"),
-        JsonPrimitive("/v1/audio/transcriptions"),
+        JsonPrimitive(TRANSCRIPTIONS_PATH),
+        JsonPrimitive(SPEECH_PATH),
+        JsonPrimitive(VOICES_PATH),
         JsonPrimitive(EMBEDDINGS_PATH),
         JsonPrimitive("/v1/models"),
         JsonPrimitive("/v1/models/{id}"),
@@ -233,9 +259,9 @@ object PayloadBuilders {
       }
       put("status", JsonPrimitive(statusStr))
       snapshot.modelName?.let { put("model", JsonPrimitive(it)) }
-      embeddingModelStatus(snapshot.modelName, statusStr)?.let { (name, status) ->
-        put("embedding_model", JsonPrimitive(name))
-        put("embedding_model_status", JsonPrimitive(status))
+      for ((type, key) in HEALTH_KEYS) modelStatus(type, snapshot.modelName, statusStr)?.let { (name, status) ->
+        put("${key}_model", JsonPrimitive(name))
+        put("${key}_model_status", JsonPrimitive(status))
       }
       snapshot.uptimeSeconds?.let { put("uptime_seconds", JsonPrimitive(it)) }
       // Surface update availability in health response — lightweight boolean for monitoring dashboards
@@ -261,6 +287,13 @@ object PayloadBuilders {
           put("embedding_tokens_total", JsonPrimitive(embedding.tokensIn))
           put("embedding_latency_last_ms", JsonPrimitive(embedding.lastMs))
           put("embedding_latency_avg_ms", JsonPrimitive(embedding.avgMs))
+          for ((type, key) in HEALTH_KEYS) if (type.isSpeech) {
+            val speech = ServerMetrics.speechMetrics(type).value
+            put("requests_$key", JsonPrimitive(speech.requests))
+            put("${key}_audio_seconds_total", JsonPrimitive(speech.audioMs / 1000.0))
+            put("${key}_latency_last_ms", JsonPrimitive(speech.lastMs))
+            put("${key}_latency_avg_ms", JsonPrimitive(speech.avgMs))
+          }
           put("ttfb_last_ms", JsonPrimitive(ServerMetrics.lastTtfbMs.value))
           put("ttfb_avg_ms", JsonPrimitive(ServerMetrics.avgTtfbMs.value))
           put("decode_tokens_per_second", JsonPrimitive(ServerMetrics.lastDecodeSpeed.value))
@@ -343,7 +376,7 @@ object PayloadBuilders {
   /**
    * Builds the JSON response for GET /v1/models when the client speaks the Anthropic
    * protocol (detected via the `anthropic-version` header — the path is shared with
-   * OpenAI clients). Reports only a chat model, because Anthropic has no API for embeddings:
+   * OpenAI clients). Reports only a chat model, because Anthropic has no API for the other types:
    * active model, else idle-unloaded model name, else an empty list.
    */
   fun anthropicModelsList(activeModel: Model?, idleUnloadedModelName: String?): String {
@@ -359,7 +392,7 @@ object PayloadBuilders {
   }
 
   private fun chatModelName(activeModel: Model?, idleUnloadedModelName: String?): String? =
-    if (isMainEmbedding()) null else activeModel?.name ?: idleUnloadedModelName
+    if (ServerMetrics.mainModelType.value != ModelType.CHAT) null else activeModel?.name ?: idleUnloadedModelName
 
   private fun buildAnthropicModelJson(modelId: String, createdAtEpochSeconds: Long): String {
     val escapedId = BridgeUtils.escapeSseText(modelId)

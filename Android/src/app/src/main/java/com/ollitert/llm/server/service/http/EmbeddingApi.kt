@@ -21,7 +21,6 @@ import com.ollitert.llm.server.data.model.embeddingSettings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
@@ -48,46 +47,35 @@ internal class EmbeddingRequest(
   val isBase64: Boolean,
 )
 
-/** Its text does not quote the request, so the diagnostic log can have it. */
-internal class InvalidEmbeddingRequestException(message: String) : IllegalArgumentException(message)
-
-/** Throws an [IllegalArgumentException] with a text for the client. */
+/** Throws an [InvalidRequestException] with a text for the client. */
 internal fun parseEmbeddingRequest(json: Json, body: String): EmbeddingRequest {
-  val root = json.parseToJsonElement(body) as? JsonObject ?: invalid("The request body must be a JSON object.")
-  val texts = parseTexts(root.valueOf("input") ?: invalid("'input' is missing. Send a text or a list of texts."))
+  val root = json.parseToJsonElement(body) as? JsonObject ?: invalidRequest("The request body must be a JSON object.")
+  val texts = parseTexts(root.valueOf("input") ?: invalidRequest("'input' is missing. Send a text or a list of texts."))
   val dimensions = root.valueOf("dimensions")?.let { value ->
     (value as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull?.takeIf { it > 0 }
-      ?: invalid("'dimensions' must be a whole number greater than 0.")
+      ?: invalidRequest("'dimensions' must be a whole number greater than 0.")
   }
   val format = root.textOf("encoding_format") ?: FLOAT_FORMAT
   if (format != FLOAT_FORMAT && format != BASE64_FORMAT) {
-    invalid("'encoding_format' must be '$FLOAT_FORMAT' or '$BASE64_FORMAT'.")
+    invalidRequest("'encoding_format' must be '$FLOAT_FORMAT' or '$BASE64_FORMAT'.")
   }
   return EmbeddingRequest(texts, root.textOf("model"), dimensions, isBase64 = format == BASE64_FORMAT)
 }
 
 private fun parseTexts(input: JsonElement): List<String> {
   val items = input as? JsonArray ?: listOf(input)
-  if (items.isEmpty()) invalid("'input' must have at least one text.")
+  if (items.isEmpty()) invalidRequest("'input' must have at least one text.")
   if (items.size > MAX_EMBEDDING_INPUTS) {
-    invalid("'input' has ${items.size} texts. The limit is $MAX_EMBEDDING_INPUTS texts in one request.")
+    invalidRequest("'input' has ${items.size} texts. The limit is $MAX_EMBEDDING_INPUTS texts in one request.")
   }
   return items.mapIndexed { index, item ->
     // The OpenAI API also takes token numbers, but they belong to the tokenizer of another model.
     val text = (item as? JsonPrimitive)?.takeIf { it.isString }?.content
-      ?: invalid("'input' must be a text or a list of texts. This server does not take token numbers.")
-    if (text.isEmpty()) invalid(if (input is JsonArray) "Text $index in 'input' is empty." else "'input' is empty.")
+      ?: invalidRequest("'input' must be a text or a list of texts. This server does not take token numbers.")
+    if (text.isEmpty()) invalidRequest(if (input is JsonArray) "Text $index in 'input' is empty." else "'input' is empty.")
     text
   }
 }
-
-private fun JsonObject.valueOf(key: String): JsonElement? = get(key)?.takeUnless { it is JsonNull }
-
-private fun JsonObject.textOf(key: String): String? = valueOf(key)?.let { value ->
-  (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: invalid("'$key' must be a text.")
-}
-
-private fun invalid(message: String): Nothing = throw InvalidEmbeddingRequestException(message)
 
 /**
  * The size for the runtime, or null for the full vector. The runtime also cuts a vector to a size for
@@ -101,7 +89,7 @@ internal fun resolveVectorSize(requested: Int?, model: Model, fullSize: Int): In
   if (sizes.isEmpty() && requested < fullSize) return requested
   if (requested in sizes) return requested
   val allowed = (sizes + fullSize).distinct().sorted()
-  invalid("'dimensions' is $requested, but '${model.name}' supports ${allowed.joinToString(" or ")}.")
+  invalidRequest("'dimensions' is $requested, but '${model.name}' supports ${allowed.joinToString(" or ")}.")
 }
 
 /** Written directly, because the numbers of a large request would need many objects otherwise. */

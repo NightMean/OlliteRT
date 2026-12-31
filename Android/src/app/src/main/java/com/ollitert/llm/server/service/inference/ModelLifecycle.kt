@@ -19,10 +19,12 @@ package com.ollitert.llm.server.service.inference
 
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.availableName
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.model.isChat
 import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.model.isThinkingEnabled
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.diagnostics.knownPartsOf
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
@@ -572,7 +574,7 @@ class ModelLifecycle(
     ServerMetrics.setThinkingEnabled(model.isThinkingEnabled)
     ServerMetrics.setSpeculativeDecodingEnabled(model.isSpeculativeDecodingEnabled)
     ServerMetrics.setInferenceSettings(model.configValues)
-    ServerMetrics.setMainEmbeddingSettings(model.activeEmbeddingSettings)
+    ServerMetrics.setMainModel(model.type, model.activeEmbeddingSettings)
   }
 
   /**
@@ -798,14 +800,12 @@ class ModelLifecycle(
    * was unloaded by keep_alive, validates the client's requested model name against the
    * active model, and returns a descriptive error if there's a mismatch.
    */
-  fun selectModel(requestedModel: String?): ModelSelection = select(requestedModel, isForEmbedding = false)
+  fun selectModel(requestedModel: String?): ModelSelection = selectModel(requestedModel, ModelType.CHAT)
 
-  /** Like [selectModel], for a request that needs vectors. */
-  internal fun selectEmbeddingModel(requestedModel: String?): ModelSelection = select(requestedModel, isForEmbedding = true)
-
-  private fun select(requestedModel: String?, isForEmbedding: Boolean): ModelSelection {
+  /** For a request that only a model of this [type] can answer. */
+  internal fun selectModel(requestedModel: String?, type: ModelType): ModelSelection {
     // Before the reload, because a model of the wrong type cannot answer after it either.
-    currentModel?.let { wrongTypeError(it, isForEmbedding) }?.let { return it }
+    currentModel?.let { wrongTypeError(it, type) }?.let { return it }
     // If model was unloaded due to keep_alive idle timeout, auto-reload it.
     // After reload, fall through to the name-matching check below — don't return Ok
     // blindly, since the client may have requested a different model than what was
@@ -824,18 +824,15 @@ class ModelLifecycle(
       val active = defaultModel
         ?: return ModelSelection.Error(503, "No model is currently loaded")
 
-      wrongTypeError(active, isForEmbedding)?.let { return it }
-      return selectByName(active, requestedModel, neighborName = if (isForEmbedding) null else ServerMetrics.secondaryModel.value.availableName)
+      wrongTypeError(active, type)?.let { return it }
+      return selectByName(active, requestedModel, neighborName = if (type != ModelType.CHAT) null else ServerMetrics.secondaryModel.value.availableName)
     }
   }
 
-  private fun wrongTypeError(model: Model, isForEmbedding: Boolean): ModelSelection.Error? = when {
-    model.isEmbedding == isForEmbedding -> null
-    isForEmbedding -> noEmbeddingModelError()
-    else -> ModelSelection.Error(
-      400,
-      "'${model.name}' is an embedding model and cannot chat. Send texts to /v1/embeddings, or start a chat model in OlliteRT.",
-    )
+  private fun wrongTypeError(model: Model, wanted: ModelType): ModelSelection.Error? = when {
+    model.type == wanted -> null
+    wanted != ModelType.CHAT -> noModelError(wanted)
+    else -> ModelSelection.Error(400, "${cannotChatText(model.name, model.type)}, or start a chat model in OlliteRT.")
   }
 
   // ── Utilities ──────────────────────────────────────────────────────────────
@@ -912,7 +909,7 @@ internal fun selectByName(active: Model, requestedModel: String?, neighborName: 
     return ModelLifecycle.ModelSelection.Error(
       400,
       if (active.isEmbedding) "'$neighborName' is a chat model and cannot make embeddings. Please select '${active.name}' for them."
-      else "'$neighborName' is an embedding model and cannot chat. Send texts to /v1/embeddings, or select '${active.name}' to chat.",
+      else "${cannotChatText(neighborName, ModelType.EMBEDDING)}, or select '${active.name}' to chat.",
     )
   }
   return ModelLifecycle.ModelSelection.Error(

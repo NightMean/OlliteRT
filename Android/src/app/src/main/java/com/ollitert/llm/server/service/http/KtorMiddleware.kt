@@ -18,6 +18,9 @@ package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.TRANSCRIPTIONS_PATH
+import com.ollitert.llm.server.data.model.hasOwnModel
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -68,7 +71,7 @@ import kotlinx.serialization.json.Json
 private const val TAG = "OlliteRT.Middleware"
 
 internal val INFERENCE_PATHS = setOf(
-  "/generate", "/v1/completions", "/v1/chat/completions", "/v1/responses", "/v1/audio/transcriptions",
+  "/generate", "/v1/completions", "/v1/chat/completions", "/v1/responses", TRANSCRIPTIONS_PATH,
   "/v1/messages", "/v1/messages/count_tokens",
 )
 
@@ -528,7 +531,7 @@ suspend fun withRequestLogging(
   modelLifecycle: ModelLifecycle,
   admitModelRequest: Boolean = false,
   anthropicRequest: Boolean = false,
-  embeddingRequest: Boolean = false,
+  nonChatType: ModelType? = null,
   handler: suspend (
     body: String,
     captureBody: (String) -> Unit,
@@ -550,7 +553,7 @@ suspend fun withRequestLogging(
       modelLifecycle = modelLifecycle,
       admitModelRequest = admitModelRequest,
       anthropicRequest = anthropicRequest,
-      embeddingRequest = embeddingRequest,
+      nonChatType = nonChatType,
       handler = handler,
     ) {
       if (!admitModelRequest) {
@@ -575,7 +578,7 @@ private suspend fun withRequestLoggingBody(
   modelLifecycle: ModelLifecycle,
   admitModelRequest: Boolean,
   anthropicRequest: Boolean,
-  embeddingRequest: Boolean,
+  nonChatType: ModelType?,
   handler: suspend (
     body: String,
     captureBody: (String) -> Unit,
@@ -723,8 +726,8 @@ private suspend fun withRequestLoggingBody(
   } catch (t: Throwable) {
     // Before the unload, so that the log shows the memory at the time of the failure.
     emitDebugStackTrace(t, "ktor_serve_catch_all", null)
-    // The vectors of an embedding request fill only the memory of the app, which an unload does not free.
-    if (t is OutOfMemoryError && !embeddingRequest) {
+    // Vectors and audio fill only the memory of the app, which an unload does not free.
+    if (t is OutOfMemoryError && nonChatType == null) {
       // Route through ModelLifecycle: the previous direct `defaultModel = null`
       // write from this coroutine bypassed keepAliveLock and could close the
       // engine underneath a concurrently inferring request.
@@ -741,7 +744,7 @@ private suspend fun withRequestLoggingBody(
     // The app's own memory was full, which a large request causes. Most model memory is outside of it.
     val suggestion = when {
       t !is OutOfMemoryError -> null
-      embeddingRequest -> "Send fewer texts in one request."
+      nonChatType != null -> "${shorterRequestHint(nonChatType)}."
       else -> "Send a smaller image or audio file, or a shorter prompt. If it still fails, try a smaller model."
     }
     errorInClientFormat(httpInternalError(errorMsg, suggestion))
@@ -756,8 +759,8 @@ private suspend fun withRequestLoggingBody(
     call.respondHttpResponse(response)
   }
 
-  // The handler of an embedding request knows which model it used.
-  if (response.statusCode in 200..299 && !embeddingRequest) {
+  // The other handlers know which model they used.
+  if (response.statusCode in 200..299 && nonChatType == null) {
     modelLifecycle.resetKeepAliveTimer()
   }
 }
@@ -834,13 +837,15 @@ fun finalizeLogEntry(
     // The metrics belong to the last generation, not to requests without one.
     // The Anthropic beta client adds "?beta=true".
     val path = it.path.substringBefore('?')
-    val hasOwnMetrics = !isStreaming && statusCode in 200..299 &&
-      path in INFERENCE_PATHS && path != "/v1/messages/count_tokens"
+    // A speech-to-text model can answer a transcription too, and has none of these values.
+    val isChatModel = path in INFERENCE_PATHS && (!it.hasOwnModel ||
+      (ServerMetrics.mainModelType.value == ModelType.CHAT && it.modelName == defaultModelName))
+    val hasOwnMetrics = !isStreaming && statusCode in 200..299 && isChatModel && path != "/v1/messages/count_tokens"
     val perReqTtfb = if (hasOwnMetrics) ServerMetrics.lastTtfbMs.value else it.ttfbMs
     val perReqDecode = if (hasOwnMetrics) ServerMetrics.lastDecodeSpeed.value else it.decodeSpeed
     val perReqPrefill = if (hasOwnMetrics) ServerMetrics.lastPrefillSpeed.value else it.prefillSpeed
     val perReqItl = if (hasOwnMetrics) ServerMetrics.lastItlMs.value else it.itlMs
-    val isThinking = ServerMetrics.thinkingEnabled.value && path in INFERENCE_PATHS
+    val isThinking = ServerMetrics.thinkingEnabled.value && isChatModel
     it.copy(
       requestBody = requestBodySnapshot ?: it.requestBody,
       responseBody = storedResponseBody,
@@ -851,8 +856,7 @@ fun finalizeLogEntry(
       latencyMs = if (isStreaming) it.latencyMs else elapsedMs,
       isStreaming = isStreaming,
       isThinking = isThinking,
-      // Embedding requests can use a model next to the main one.
-      modelName = if (it.isEmbeddingRequest) it.modelName else defaultModelName,
+      modelName = if (it.hasOwnModel) it.modelName else defaultModelName,
       level = level,
       isPending = if (isStreaming) it.isPending else false,
       ttfbMs = perReqTtfb,

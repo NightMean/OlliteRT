@@ -24,7 +24,7 @@ import com.ollitert.llm.server.common.availableName
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.repository.RequestLogStore
-import com.ollitert.llm.server.service.inference.EmbeddingModelAccess
+import com.ollitert.llm.server.service.inference.ModelAccess
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -97,7 +97,7 @@ class SecondaryModelSlotTest {
 
   private fun awaitUnload() = assertTrue(ServerCleanupCoordinator.awaitCleanup(ServerCleanupCoordinator.lastCleanup()))
   private fun acquire(name: String? = null) = slot.acquire(name)
-  private fun refusal(name: String? = null) = (acquire(name) as EmbeddingModelAccess.Refused).error
+  private fun refusal(name: String? = null) = (acquire(name) as ModelAccess.Refused).error
 
   private fun loadAndWaitUntilIdle() {
     slot.load(NAME)
@@ -132,7 +132,7 @@ class SecondaryModelSlotTest {
 
     var nameDuringReload: String? = null
     runtime.onLoad = { nameDuringReload = state.availableName }
-    val access = acquire(NAME) as EmbeddingModelAccess.Ready
+    val access = acquire(NAME) as ModelAccess.Ready
     assertEquals(2, runtime.loads)
     // The API must not say that the model is gone while the request waits.
     assertEquals(NAME, nameDuringReload)
@@ -144,8 +144,8 @@ class SecondaryModelSlotTest {
   @Test
   fun aModelInUseIsNotIdle() {
     slot.load(NAME)
-    val first = acquire() as EmbeddingModelAccess.Ready
-    val second = acquire() as EmbeddingModelAccess.Ready
+    val first = acquire() as ModelAccess.Ready
+    val second = acquire() as ModelAccess.Ready
     first.close()
     first.close()
     testScope.advanceTimeBy(IDLE_MS * 2)
@@ -171,7 +171,7 @@ class SecondaryModelSlotTest {
 
     runtime.error = ""
     nowMs += 30_000
-    (acquire() as EmbeddingModelAccess.Ready).close()
+    (acquire() as ModelAccess.Ready).close()
   }
 
   @Test
@@ -184,7 +184,7 @@ class SecondaryModelSlotTest {
     assertEquals(0, runtime.loads)
 
     nowMs += 5 * 60_000
-    (acquire() as EmbeddingModelAccess.Ready).close()
+    (acquire() as ModelAccess.Ready).close()
   }
 
   @Test
@@ -215,11 +215,11 @@ class SecondaryModelSlotTest {
     assertEquals(false, request.isDone)
     canFinish.countDown()
 
-    val access = realSlot.acquire(null) as EmbeddingModelAccess.Ready
+    val access = realSlot.acquire(null) as ModelAccess.Ready
     assertEquals("other", access.model.name)
     assertEquals(listOf(access.model), runtime.inMemory)
     access.close()
-    (request.get() as? EmbeddingModelAccess.Ready)?.close()
+    (request.get() as? ModelAccess.Ready)?.close()
     realSlot.close()
     assertEquals(SecondaryModelState.None, state)
   }
@@ -247,7 +247,7 @@ class SecondaryModelSlotTest {
     slot.loadAfterMainModel(NAME)
     assertEquals(503, refusal().statusCode)
     slot.loadWaitingModel()
-    (acquire() as EmbeddingModelAccess.Ready).close()
+    (acquire() as ModelAccess.Ready).close()
   }
 
   /** A client can reload only the server, so this must bring back both models. */

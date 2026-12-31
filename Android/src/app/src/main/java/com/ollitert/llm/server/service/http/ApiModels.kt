@@ -52,6 +52,10 @@ data class LlmHttpModelCapabilities(
   val speculative_decoding: Boolean = false,
   /** The model answers only /v1/embeddings and cannot chat. */
   val embedding: Boolean = false,
+  /** The model answers only /v1/audio/transcriptions. */
+  val speech_to_text: Boolean = false,
+  /** The model answers only /v1/audio/speech. */
+  val text_to_speech: Boolean = false,
 )
 
 @Serializable

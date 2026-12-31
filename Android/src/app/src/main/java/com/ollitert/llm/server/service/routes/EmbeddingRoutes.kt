@@ -17,6 +17,7 @@
 package com.ollitert.llm.server.service.routes
 
 import com.ollitert.llm.server.data.model.EMBEDDINGS_PATH
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.service.http.KtorServer
 import io.ktor.server.application.call
 import io.ktor.server.routing.Routing
@@ -26,7 +27,7 @@ internal fun Routing.embeddingRoutes(server: KtorServer) {
   with(server) {
     post(EMBEDDINGS_PATH) {
       if (!requireInferenceRequest(call)) return@post
-      withRequestLogging(call, embeddingRequest = true) { body, captureBody, captureResponse, logId, _, _ ->
+      withRequestLogging(call, nonChatType = ModelType.EMBEDDING) { body, captureBody, captureResponse, logId, _, _ ->
         embeddingsHandler.handle(body, captureBody, captureResponse, logId)
       }
     }

@@ -19,6 +19,10 @@ package com.ollitert.llm.server.service.routes
 import com.ollitert.llm.server.common.ErrorCategory
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.TRANSCRIPTIONS_PATH
+import com.ollitert.llm.server.data.model.isChat
+import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
@@ -48,10 +52,10 @@ internal fun Route.installAudioBodyLimit(maxBytes: Long = MAX_FILE_SIZE_BYTES) {
  */
 internal fun Routing.audioRoutes(server: KtorServer) {
   with(server) {
-    route("/v1/audio/transcriptions") {
+    route(TRANSCRIPTIONS_PATH) {
       post {
         if (!requireInferenceRequest(call, json = false) || refuseIfPaused(call)) return@post
-        val bodyAdmission = requestBodyAdmission.tryAcquire() ?: run {
+        val bodyAdmission = (if (isForSpeechToTextModel) admitNonChatRequest(ModelType.SPEECH_TO_TEXT) else requestBodyAdmission.tryAcquire()) ?: run {
           withGetLogging(call) { httpServiceUnavailable("Too many in-flight requests. Retry later.") }
           return@post
         }
@@ -63,7 +67,7 @@ internal fun Routing.audioRoutes(server: KtorServer) {
             RequestLogEntry(
               id = logId,
               method = "POST",
-              path = "/v1/audio/transcriptions",
+              path = TRANSCRIPTIONS_PATH,
               modelName = defaultModel?.name ?: keepAliveUnloadedModelName,
               clientIp = call.clientIp(prefs.resolveClientHostnames),
               isPending = true,
@@ -136,9 +140,7 @@ internal fun Routing.audioRoutes(server: KtorServer) {
           } catch (e: OutOfMemoryError) {
             System.gc()
             Log.e("OlliteRT.Server", "Audio multipart read ran out of memory", e)
-            if (!modelLifecycle.emergencyUnloadOnOom() && ServerMetrics.status.value != ServerStatus.LOADING) {
-              ServerMetrics.onServerError("Out of memory")
-            }
+            unloadChatModelAfterOutOfMemory()
             ServerMetrics.incrementErrorCount(ErrorCategory.NETWORK)
             val response = httpInternalError("out_of_memory", "Try a shorter audio file or a smaller model")
             finalizeLogEntry(logId, startMs, response, "[multipart audio — out of memory]", response.body)
@@ -156,46 +158,17 @@ internal fun Routing.audioRoutes(server: KtorServer) {
 
           val actualSize = upload.fileBytes?.size?.toLong() ?: contentLengthHeader ?: 0L
 
-          val admission = modelLifecycle.tryAcquireRequestAdmission()
-          if (admission == null) {
-            val response = httpServiceUnavailable(MODEL_RECOVERY_IN_PROGRESS_MESSAGE)
-            finalizeLogEntry(logId, startMs, response, null, response.body)
-            call.response.headers.append("x-request-id", logId)
-            call.respondHttpResponse(response)
-            return@post
-          }
+          var requestSnapshot = "[multipart audio $actualSize bytes]"
+          val captureBody = { text: String -> requestSnapshot = text }
           try {
-            val model = when (val sel = modelLifecycle.selectModel(null)) {
-              is ModelLifecycle.ModelSelection.Ok -> sel.model
-              is ModelLifecycle.ModelSelection.Error -> {
-                val response = sel.toHttpResponse()
-                finalizeLogEntry(logId, startMs, response, null, response.body)
-                call.response.headers.append("x-request-id", logId)
-                call.respondHttpResponse(response)
-                return@post
-              }
-            }
-
-            if (prefs.rejectWhenBusy && ServerMetrics.isInferring.value) {
-              val busyResponse = httpServiceUnavailable(
-                "Server is busy processing another request. Disable \"Reject Requests When Busy\" in settings to queue instead.",
-              )
-              finalizeLogEntry(logId, startMs, busyResponse, "[multipart audio — rejected: busy]", busyResponse.body)
-              call.response.headers.append("x-request-id", logId)
-              call.respondHttpResponse(busyResponse)
-              return@post
-            }
-
             val response = try {
-              audioTranscriptionHandler.handle(upload.fileBytes, upload.fields, actualSize, model, logId = logId, prefs = prefs)
+              if (isForSpeechToTextModel) speechToTextHandler.handle(upload.fileBytes, upload.fields, captureBody, logId)
+              else transcribeWithChatModel(upload, actualSize, captureBody, logId, prefs)
             } catch (e: CancellationException) {
-              cancelPendingAudioLog()
               throw e
             } catch (e: OutOfMemoryError) {
               Log.e("OlliteRT.Server", "Audio transcription ran out of memory", e)
-              if (!modelLifecycle.emergencyUnloadOnOom() && ServerMetrics.status.value != ServerStatus.LOADING) {
-                ServerMetrics.onServerError("Out of memory")
-              }
+              unloadChatModelAfterOutOfMemory()
               ServerMetrics.incrementErrorCount(ErrorCategory.INFERENCE)
               httpInternalError("out_of_memory", "Try a shorter audio file or a smaller model")
             } catch (e: Exception) {
@@ -203,27 +176,53 @@ internal fun Routing.audioRoutes(server: KtorServer) {
               ServerMetrics.incrementErrorCount(ErrorCategory.SYSTEM)
               httpInternalError("Audio transcription failed")
             }
-            val responseBody = when (response) {
-              is HttpResponse.Json -> response.body
-              is HttpResponse.PlainText -> response.body
-              else -> null
-            }
-            finalizeLogEntry(logId, startMs, response, "[multipart audio $actualSize bytes]", responseBody)
+            finalizeLogEntry(logId, startMs, response, requestSnapshot, response.bodyText)
             call.response.headers.append("x-request-id", logId)
             call.respondHttpResponse(response)
           } catch (e: CancellationException) {
-            // Also clean up pending log state if cancellation hits during model selection/reload
-            // before audioTranscriptionHandler.handle() starts.
             cancelPendingAudioLog()
             throw e
           } finally {
             RequestLogStore.unregisterCancellation(logId)
-            admission.close()
           }
         } finally {
           bodyAdmission.close()
         }
       }
     }
+  }
+}
+
+/** True also for an embedding model, because the speech-to-text handler then tells which model is missing. */
+private val KtorServer.isForSpeechToTextModel: Boolean
+  get() = modelLifecycle.currentModel?.isChat == false
+
+private fun KtorServer.unloadChatModelAfterOutOfMemory() {
+  // The audio for a speech-to-text model fills only the memory of the app, which an unload does not free.
+  if (isForSpeechToTextModel) return
+  if (!modelLifecycle.emergencyUnloadOnOom() && ServerMetrics.status.value != ServerStatus.LOADING) {
+    ServerMetrics.onServerError("Out of memory")
+  }
+}
+
+private suspend fun KtorServer.transcribeWithChatModel(
+  upload: AudioMultipart,
+  actualSize: Long,
+  captureBody: (String) -> Unit,
+  logId: String,
+  prefs: RequestPrefsSnapshot,
+): HttpResponse {
+  val admission = modelLifecycle.tryAcquireRequestAdmission() ?: return httpServiceUnavailable(MODEL_RECOVERY_IN_PROGRESS_MESSAGE)
+  return admission.use {
+    val model = when (val selection = modelLifecycle.selectModel(null)) {
+      is ModelLifecycle.ModelSelection.Ok -> selection.model
+      is ModelLifecycle.ModelSelection.Error -> return selection.toHttpResponse()
+    }
+    if (prefs.rejectWhenBusy && ServerMetrics.isInferring.value) {
+      return httpServiceUnavailable(
+        "Server is busy processing another request. Disable \"Reject Requests When Busy\" in settings to queue instead.",
+      )
+    }
+    audioTranscriptionHandler.handle(upload.fileBytes, upload.fields, actualSize, model, captureBody, logId = logId, prefs = prefs)
   }
 }

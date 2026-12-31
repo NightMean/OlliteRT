@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service
 
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
@@ -213,14 +214,14 @@ class ModelLifecycleSelectModelTest {
     val chat = lifecycle.selectModel("Embedder") as ModelLifecycle.ModelSelection.Error
     assertEquals(400, chat.statusCode)
     assertTrue(chat.message, "/v1/embeddings" in chat.message)
-    val access = lifecycle.acquireEmbeddingModel("embedder") as EmbeddingModelAccess.Ready
+    val access = lifecycle.acquireModel(ModelType.EMBEDDING, "embedder") as ModelAccess.Ready
     assertEquals(1, lifecycle.activeRequestAdmissionCount())
     access.close()
     assertEquals(0, lifecycle.activeRequestAdmissionCount())
-    assertTrue(lifecycle.acquireEmbeddingModel("another model") is EmbeddingModelAccess.Refused)
+    assertTrue(lifecycle.acquireModel(ModelType.EMBEDDING, "another model") is ModelAccess.Refused)
     assertEquals(0, lifecycle.activeRequestAdmissionCount())
 
     lifecycle.defaultModel = testModel
-    assertEquals(400, (lifecycle.acquireEmbeddingModel(null) as EmbeddingModelAccess.Refused).error.statusCode)
+    assertEquals(400, (lifecycle.acquireModel(ModelType.EMBEDDING, null) as ModelAccess.Refused).error.statusCode)
   }
 }

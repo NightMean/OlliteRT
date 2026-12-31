@@ -25,15 +25,16 @@ import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_LONG_CHARS
 import com.ollitert.llm.server.data.repository.ImportedModelRecoveryException
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.runtime.activeEmbeddingSettings
-import com.ollitert.llm.server.service.inference.EmbeddingModelAccess
+import com.ollitert.llm.server.service.inference.ModelAccess
 import com.ollitert.llm.server.service.inference.ModelLifecycle.ModelSelection
-import com.ollitert.llm.server.service.inference.noEmbeddingModelError
+import com.ollitert.llm.server.service.inference.noModelError
 import com.ollitert.llm.server.service.inference.selectByName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -177,7 +178,7 @@ internal class SecondaryModelSlot(
   }
 
   /** Waits for a model that loads, so not for the main thread. */
-  fun acquire(requestedModel: String?): EmbeddingModelAccess {
+  fun acquire(requestedModel: String?): ModelAccess {
     val job = synchronized(lock) {
       tryAcquire(requestedModel)?.let { return it }
       loadJob?.takeIf { it.isActive } ?: startReload()
@@ -189,21 +190,21 @@ internal class SecondaryModelSlot(
   }
 
   /** Returns null if the model must load first. */
-  private fun tryAcquire(requestedModel: String?): EmbeddingModelAccess? {
+  private fun tryAcquire(requestedModel: String?): ModelAccess? {
     val model = loaded
     // Without the check, a request for another model would load this one for nothing.
     (model ?: idle?.second)?.let { selectByName(it, requestedModel, neighborName = ServerMetrics.activeModelName.value) as? ModelSelection.Error }
-      ?.let { return EmbeddingModelAccess.Refused(it) }
+      ?.let { return ModelAccess.Refused(it) }
     if (model != null) {
       activeRequests++
       idleTimer?.cancel()
       val isReleased = AtomicBoolean()
-      return EmbeddingModelAccess.Ready(model, isMainModel = false) {
+      return ModelAccess.Ready(model, isMainModel = false) {
         if (isReleased.compareAndSet(false, true)) release()
       }
     }
     return when (val state = ServerMetrics.secondaryModel.value) {
-      SecondaryModelState.None -> EmbeddingModelAccess.Refused(noEmbeddingModelError())
+      SecondaryModelState.None -> ModelAccess.Refused(noModelError(ModelType.EMBEDDING))
       is SecondaryModelState.Waiting ->
         refused(503, "The embedding model loads after the chat model. Retry shortly.", LOADING_RETRY_SECONDS)
       is SecondaryModelState.Failed ->
@@ -225,7 +226,7 @@ internal class SecondaryModelSlot(
   }
 
   private fun refused(statusCode: Int, message: String, retryAfterSeconds: Int? = null) =
-    EmbeddingModelAccess.Refused(ModelSelection.Error(statusCode, message, retryAfterSeconds))
+    ModelAccess.Refused(ModelSelection.Error(statusCode, message, retryAfterSeconds))
 
   /** The caller holds [lock] and sets the next state. */
   private fun clear() {

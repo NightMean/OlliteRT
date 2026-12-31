@@ -47,8 +47,13 @@ enum class ErrorKind(val category: ErrorCategory) {
   UNKNOWN(ErrorCategory.SYSTEM),
 }
 
-/** The endpoint that turns text into vectors. */
 const val EMBEDDINGS_PATH = "/v1/embeddings"
+const val SPEECH_PATH = "/v1/audio/speech"
+const val VOICES_PATH = "/v1/audio/voices"
+const val TRANSCRIPTIONS_PATH = "/v1/audio/transcriptions"
+
+/** The answer can come from a model next to the main one. */
+private val PATHS_WITH_OWN_MODEL = setOf(EMBEDDINGS_PATH, SPEECH_PATH, TRANSCRIPTIONS_PATH)
 
 /** Who stopped a request that was still running. */
 enum class CancelSource {
@@ -121,3 +126,6 @@ data class RequestLogEntry(
 )
 
 val RequestLogEntry.isEmbeddingRequest: Boolean get() = path.substringBefore('?') == EMBEDDINGS_PATH
+
+/** Whether the handler of the request sets [RequestLogEntry.modelName]. */
+internal val RequestLogEntry.hasOwnModel: Boolean get() = path.substringBefore('?') in PATHS_WITH_OWN_MODEL

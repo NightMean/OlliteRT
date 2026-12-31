@@ -16,7 +16,11 @@
 
 package com.ollitert.llm.server.service.http
 
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.prefs.isHaIntegrationEnabled
+import com.ollitert.llm.server.service.routes.speechRoutes
+import com.ollitert.llm.server.service.speech.SpeechToTextHandler
+import com.ollitert.llm.server.service.speech.TextToSpeechHandler
 import com.ollitert.llm.server.service.thermal.ThermalGuard
 import com.ollitert.llm.server.service.thermal.refusalMessage
 import com.ollitert.llm.server.service.*
@@ -78,11 +82,14 @@ class KtorServer internal constructor(
   internal val audioTranscriptionHandler: AudioTranscriptionHandler,
   internal val anthropicEndpointHandlers: AnthropicEndpointHandlers,
   internal val embeddingsHandler: EmbeddingsHandler,
+  internal val textToSpeechHandler: TextToSpeechHandler,
+  internal val speechToTextHandler: SpeechToTextHandler,
 ) {
 
   private val logIdCounter = AtomicLong(0)
   internal val requestBodyAdmission = RequestBodyAdmission()
-  private val embeddingBodyAdmission = RequestBodyAdmission()
+  /** One for each type, so that a long text to speak does not block the embeddings. */
+  private val nonChatBodyAdmissions = ModelType.entries.filter { it != ModelType.CHAT }.associateWith { RequestBodyAdmission() }
   private val controlBodyAdmission = RequestBodyAdmission(MAX_IN_FLIGHT_CONTROL_REQUESTS)
   private val clientIpAccessPolicy = AtomicReference(initialClientIpAccessPolicy)
   private val serverControlHandler = ServerControlHandler(serviceContext, modelLifecycle)
@@ -165,6 +172,7 @@ class KtorServer internal constructor(
         chatRoutes(this@KtorServer)
         audioRoutes(this@KtorServer)
         embeddingRoutes(this@KtorServer)
+        speechRoutes(this@KtorServer)
         serverControlRoutes(this@KtorServer)
       }
     }
@@ -179,7 +187,7 @@ class KtorServer internal constructor(
     }
     if (current == null) return
     val areAllFinished = runBlocking {
-      listOf(requestBodyAdmission, embeddingBodyAdmission).map { async { it.drain(drainMillis) } }.awaitAll().all { it }
+      (nonChatBodyAdmissions.values + requestBodyAdmission).map { async { it.drain(drainMillis) } }.awaitAll().all { it }
     }
     if (!areAllFinished) Log.w(TAG, "Stopping with an unfinished request")
     // Ktor writes to the socket in another coroutine, so the last answer needs a moment to leave.
@@ -249,12 +257,16 @@ class KtorServer internal constructor(
     return true
   }
 
+  /** Null if the request had to wait too long for others. */
+  internal suspend fun admitNonChatRequest(type: ModelType): AutoCloseable? =
+    nonChatBodyAdmissions.getValue(type).acquire(NON_CHAT_REQUEST_WAIT_MS)
+
   internal suspend fun withRequestLogging(
     call: ApplicationCall,
     admitModelRequest: Boolean = false,
     inferenceRequest: Boolean = false,
     anthropicRequest: Boolean = false,
-    embeddingRequest: Boolean = false,
+    nonChatType: ModelType? = null,
     handler: suspend (
       body: String,
       captureBody: (String) -> Unit,
@@ -264,9 +276,9 @@ class KtorServer internal constructor(
       prefs: RequestPrefsSnapshot,
     ) -> HttpResponse,
   ) {
-    if ((admitModelRequest || embeddingRequest) && refuseIfPaused(call, anthropicRequest)) return
+    if ((admitModelRequest || nonChatType != null) && refuseIfPaused(call, anthropicRequest)) return
     val permit = when {
-      embeddingRequest -> embeddingBodyAdmission.acquire(EMBEDDING_REQUEST_WAIT_MS)
+      nonChatType != null -> admitNonChatRequest(nonChatType)
       inferenceRequest -> requestBodyAdmission.tryAcquire()
       else -> controlBodyAdmission.acquire(CONTROL_REQUEST_WAIT_MS)
     }
@@ -288,7 +300,7 @@ class KtorServer internal constructor(
         modelLifecycle = modelLifecycle,
         admitModelRequest = admitModelRequest,
         anthropicRequest = anthropicRequest,
-        embeddingRequest = embeddingRequest,
+        nonChatType = nonChatType,
         handler = handler,
       )
     } finally {

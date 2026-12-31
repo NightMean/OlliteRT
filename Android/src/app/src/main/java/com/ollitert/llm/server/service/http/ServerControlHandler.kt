@@ -18,7 +18,10 @@ package com.ollitert.llm.server.service.http
 
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.isChat
 import com.ollitert.llm.server.data.model.maxContextTokens
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -55,6 +58,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import com.ollitert.llm.server.service.inference.label
 
 private const val TAG = "OlliteRT.ServerControl"
 
@@ -145,7 +149,7 @@ class ServerControlHandler(
     if (model != null && !model.llmSupportThinking) {
       return httpBadRequest("Model does not support thinking")
     }
-    if (modelLifecycle.keepAliveUnloadedModel?.isEmbedding == true) return httpBadRequest("Model does not support thinking")
+    if (modelLifecycle.keepAliveUnloadedModel?.isChat == false) return httpBadRequest("Model does not support thinking")
     val currentState: Boolean
     val requestedState: Boolean
     val updatedConfig: Map<String, Any>
@@ -216,7 +220,7 @@ class ServerControlHandler(
           knownModel?.configValues.orEmpty() + base, knownModel?.fixedContextTokens,
           reqTemperature, reqMaxTokens, reqTopK, reqTopP,
         )
-        if (knownModel?.isEmbedding == true) rejectSettingsOfEmbeddingModel(obj, knownModel.embeddingSizes.maxTokens, reqMaxTokens)
+        if (knownModel?.isChat == false) rejectSettingsOfNonChatModel(obj, knownModel.type, knownModel.embeddingSizes.maxTokens, reqMaxTokens)
         val configUpdate = mergeInferenceConfig(
           base, model, reqTemperature, reqMaxTokens, reqTopK, reqTopP, reqThinking, reqThinkingBudget,
           isMaxTokensChecked = knownModel?.isEmbedding == true,
@@ -467,10 +471,11 @@ internal fun rejectSettingsOfNpuModel(
   }
 }
 
-/** Throws for a value that an embedding model does not use, or that would stop its next load. */
-internal fun rejectSettingsOfEmbeddingModel(obj: JsonObject, supportedMaxTokens: List<Int>, maxTokens: Int?) {
-  CHAT_ONLY_FIELDS.firstOrNull(obj::containsKey)?.let {
-    throw ConfigFieldException(it, "no value, because an embedding model does not use this setting")
+/** Throws for a value that a model of this [type] does not use, or that would stop its next load. */
+internal fun rejectSettingsOfNonChatModel(obj: JsonObject, type: ModelType, supportedMaxTokens: List<Int>, maxTokens: Int?) {
+  val unusedFields = if (type == ModelType.EMBEDDING) CHAT_ONLY_FIELDS else CHAT_ONLY_FIELDS + "max_tokens"
+  unusedFields.firstOrNull(obj::containsKey)?.let {
+    throw ConfigFieldException(it, "no value, because this setting is not for a model of the type ${type.label}")
   }
   if (maxTokens != null && maxTokens !in supportedMaxTokens) {
     val expected = if (supportedMaxTokens.isEmpty()) "no value, because the model file does not show its sizes"
