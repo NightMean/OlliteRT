@@ -20,7 +20,6 @@ package com.ollitert.llm.server.ui.navigation
 import android.widget.Toast
 import com.ollitert.llm.server.ui.modelmanager.components.ModelRunActions
 import com.ollitert.llm.server.ui.modelmanager.RunningModels
-import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.model.isChat
 import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.R
@@ -113,8 +112,6 @@ private fun AnimatedContentTransitionScope<*>.slideInLeft(): EnterTransition =
 
 private fun AnimatedContentTransitionScope<*>.slideOutRight(): ExitTransition =
   slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Right, exitTween())
-
-private fun List<Model>.typeOf(name: String?) = find { it.name == name }?.type ?: ModelType.CHAT
 
 private fun activeDownloadsByRepoId(
   models: List<Model>,
@@ -229,7 +226,7 @@ fun OlliteRTNavHost(
       val activeModelName by serverViewModel.activeModelName.collectAsStateWithLifecycle()
       val lastError by serverViewModel.lastError.collectAsStateWithLifecycle()
       val secondaryModels by serverViewModel.secondaryModels.collectAsStateWithLifecycle()
-      val modelsUiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
+      val mainType by serverViewModel.mainModelType.collectAsStateWithLifecycle()
       ModelManagerScreen(
         viewModel = modelManagerViewModel,
         navigateUp = { navController.navigateUp() },
@@ -252,7 +249,7 @@ fun OlliteRTNavHost(
         running = RunningModels(
           status = serverStatus,
           mainName = activeModelName,
-          mainType = modelsUiState.models.typeOf(activeModelName),
+          mainType = mainType,
           lastError = lastError,
           secondary = secondaryModels,
         ),
@@ -261,7 +258,7 @@ fun OlliteRTNavHost(
           add = { model ->
             withNpuReady(model.usesNpu) {
               // A dialog can stay open while the server stops.
-              if (model.isChat) serverViewModel.addChatModel(model.name, mainType = modelsUiState.models.typeOf(activeModelName))
+              if (model.isChat) serverViewModel.addChatModel(model.name)
               else if (!serverViewModel.loadSecondaryModel(model.name, model.type)) {
                 Toast.makeText(context, R.string.toast_secondary_model_needs_server, Toast.LENGTH_LONG).show()
               }
@@ -300,11 +297,11 @@ fun OlliteRTNavHost(
     // Status tab
     composable<OlliteRTRoute.Status> {
       val activeModelName by serverViewModel.activeModelName.collectAsStateWithLifecycle()
-      val modelsUiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
+      val mainType by serverViewModel.mainModelType.collectAsStateWithLifecycle()
       val withEnoughSharedRam = rememberSharedRamCheck()
       StatusScreen(
         serverViewModel = serverViewModel,
-        mainType = modelsUiState.models.typeOf(activeModelName),
+        mainType = mainType,
         onReloadModel = {
           // Reload the model atomically within the service (clean up old model, then re-init)
           serverViewModel.reloadServer()

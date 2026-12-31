@@ -335,8 +335,10 @@ class ServerService : Service() {
 
     val secondaryModelName = intent.getStringExtra(EXTRA_SECONDARY_MODEL_NAME)
     val secondaryModelType = intent.getStringExtra(EXTRA_SECONDARY_MODEL_TYPE)
-    if (secondaryModelName != null && secondaryModelType != null) {
-      secondaryModels[ModelType.valueOf(secondaryModelType)].loadAfterMainModel(secondaryModelName)
+    if (secondaryModelName != null) {
+      val type = ModelType.entries.firstOrNull { it.name == secondaryModelType && it != ModelType.CHAT }
+      if (type == null) Log.w(TAG, "Ignoring a secondary model with a missing or invalid type")
+      else secondaryModels[type].loadAfterMainModel(secondaryModelName)
     }
     secondaryModels.retryAfterMainModel(requestedModelName)
 

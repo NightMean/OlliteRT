@@ -58,6 +58,7 @@ class ServerViewModel @Inject constructor(
   val status = serverStateRepository.status
   val isInferring = serverStateRepository.isInferring
   val activeModelName = serverStateRepository.activeModelName
+  val mainModelType = serverStateRepository.mainModelType
   val secondaryModels = serverStateRepository.secondaryModels
   val embeddingMetrics = serverStateRepository.embeddingMetrics
   val speechToTextMetrics = serverStateRepository.speechMetrics(ModelType.SPEECH_TO_TEXT)
@@ -160,10 +161,13 @@ class ServerViewModel @Inject constructor(
   }
 
   /** Restarts the server with [modelName] as the main model. The main model of now loads after it. */
-  fun addChatModel(modelName: String, mainType: ModelType, port: Int = preferencesRepository.getPort()) {
-    if (actionInFlight) return
+  fun addChatModel(modelName: String, port: Int = preferencesRepository.getPort()) {
+    // The main model can change while a confirmation dialog is open.
+    val mainType = mainModelType.value
+    if (actionInFlight || status.value != ServerStatus.RUNNING || mainType == ModelType.CHAT) return
+    val mainName = activeModelName.value ?: return
     setActionInFlight()
-    ServerService.reload(context, port, modelName, secondaryModel = activeModelName.value?.let { it to mainType })
+    ServerService.reload(context, port, modelName, secondaryModel = mainName to mainType)
   }
 
   /** Returns false if the server does not run any more. */

@@ -39,6 +39,7 @@ interface ServerStateRepository {
   val lifecycleState: StateFlow<ServerLifecycleState>
   val isInferring: StateFlow<Boolean>
   val activeModelName: StateFlow<String?>
+  val mainModelType: StateFlow<ModelType>
   val secondaryModels: StateFlow<SecondaryModels>
   val embeddingMetrics: StateFlow<EmbeddingMetrics>
   val activeModelSize: StateFlow<Long>
@@ -101,6 +102,7 @@ class DefaultServerStateRepository @Inject constructor() : ServerStateRepository
   override val lifecycleState: StateFlow<ServerLifecycleState> get() = ServerMetrics.lifecycleState
   override val isInferring: StateFlow<Boolean> get() = ServerMetrics.isInferring
   override val activeModelName: StateFlow<String?> get() = ServerMetrics.activeModelName
+  override val mainModelType: StateFlow<ModelType> get() = ServerMetrics.mainModelType
   override val secondaryModels: StateFlow<SecondaryModels> get() = ServerMetrics.secondaryModels
   override val embeddingMetrics: StateFlow<EmbeddingMetrics> get() = ServerMetrics.embeddingMetrics
   override val activeModelSize: StateFlow<Long> get() = ServerMetrics.activeModelSize
