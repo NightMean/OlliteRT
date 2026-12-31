@@ -105,6 +105,13 @@ class BundledAllowlistDecodeTest {
         )
       }
 
+      model.textToSpeech?.let { speech ->
+        // The app would use another voice without a message.
+        val voices = speech.voices.values.flatten()
+        assertTrue("voice '${config.voice}' of ${model.name} must be in its list of voices", config.voice in voices)
+        assertEquals("Voices of ${model.name} must be unique", voices.distinct(), voices)
+      }
+
       model.socToModelFiles?.forEach { (socKey, socFile) ->
         // Phones look up their own chip name, so a key such as "tensor_g5" would hide the file.
         assertTrue(

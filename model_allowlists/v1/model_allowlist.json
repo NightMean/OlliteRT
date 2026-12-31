@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "contentVersion": 4,
+  "contentVersion": 5,
   "sourceName": "Official",
   "sourceDescription": "The official OlliteRT model source.",
   "sourceIconUrl": "",
@@ -327,6 +327,93 @@
       },
       "defaultConfig": {
         "accelerators": "cpu,gpu"
+      }
+    },
+    {
+      "name": "Parakeet-TDT-0.6B-v3",
+      "modelId": "litert-community/parakeet-tdt-0.6b-v3",
+      "modelFile": "parakeet_tdt_0.6b_v3_5s_i8_stateful.litertlm",
+      "description": "A variant of [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) ready for deployment on Android. It writes down speech in 25 European languages and finds the language by itself.",
+      "sizeInBytes": 614588752,
+      "minDeviceMemoryInGb": 4,
+      "commitHash": "d4eae169c98e8e74706426bf2f81c5402fdf2ae6",
+      "minAppVersion": "0.9.8",
+      "speechToText": {
+        "languages": ["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "ru", "sk", "sl", "es", "sv", "uk"]
+      },
+      "defaultConfig": {
+        "accelerators": "cpu,gpu"
+      }
+    },
+    {
+      "name": "Kokoro-82M",
+      "modelId": "litert-community/Kokoro-82M",
+      "modelFile": "kokoro_int8_gpu_fp16.litertlm",
+      "description": "A variant of [hexgrad/Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) ready for deployment on Android. It speaks nine languages with 54 voices.",
+      "sizeInBytes": 294750530,
+      "minDeviceMemoryInGb": 4,
+      "commitHash": "8129e71b215716f408fc459ffc4b39cb98c9b8e0",
+      "minAppVersion": "0.9.8",
+      "textToSpeech": {
+        "voices": {
+          "en-US": ["af_heart", "af_alloy", "af_aoede", "af_bella", "af_jessica", "af_kore", "af_nicole", "af_nova", "af_river", "af_sarah", "af_sky", "am_adam", "am_echo", "am_eric", "am_fenrir", "am_liam", "am_michael", "am_onyx", "am_puck", "am_santa"],
+          "en-GB": ["bf_alice", "bf_emma", "bf_isabella", "bf_lily", "bm_daniel", "bm_fable", "bm_george", "bm_lewis"],
+          "es": ["ef_dora", "em_alex", "em_santa"],
+          "fr": ["ff_siwis"],
+          "hi": ["hf_alpha", "hf_beta", "hm_omega", "hm_psi"],
+          "it": ["if_sara", "im_nicola"],
+          "ja": ["jf_alpha", "jf_gongitsune", "jf_nezumi", "jf_tebukuro", "jm_kumo"],
+          "pt-BR": ["pf_dora", "pm_alex", "pm_santa"],
+          "zh-CN": ["zf_xiaobei", "zf_xiaoni", "zf_xiaoxiao", "zf_xiaoyi", "zm_yunjian", "zm_yunxi", "zm_yunxia", "zm_yunyang"]
+        }
+      },
+      "defaultConfig": {
+        "voice": "af_heart",
+        "accelerators": "gpu,cpu"
+      }
+    },
+    {
+      "name": "PocketTTS-100M",
+      "modelId": "litert-community/pocket-tts",
+      "modelFile": "pocket_tts_int8.litertlm",
+      "description": "A variant of [kyutai/pocket-tts](https://huggingface.co/kyutai/pocket-tts) ready for deployment on Android. It speaks seven languages with 14 voices.",
+      "sizeInBytes": 760061960,
+      "minDeviceMemoryInGb": 4,
+      "commitHash": "00c866f2397788f514ab6bbcb931be22afc3b58f",
+      "minAppVersion": "0.9.8",
+      "textToSpeech": {
+        "voices": {
+          "en-US": ["alba", "marius", "javert", "jean", "fantine", "cosette", "eponine", "azelma"],
+          "fr": ["estelle"],
+          "de": ["juergen"],
+          "es": ["lola"],
+          "it": ["giovanni"],
+          "pt-BR": ["rafael"],
+          "nl": ["daan"]
+        }
+      },
+      "defaultConfig": {
+        "voice": "alba",
+        "accelerators": "cpu"
+      }
+    },
+    {
+      "name": "Phonon-31M",
+      "modelId": "litert-community/phonon-31m-en",
+      "modelFile": "phonon_int8.litertlm",
+      "description": "A variant of [gradium/phonon-31m-en](https://huggingface.co/gradium/phonon-31m-en) ready for deployment on Android. It is small and fast, and it speaks English with 5 voices.",
+      "sizeInBytes": 87205888,
+      "minDeviceMemoryInGb": 4,
+      "commitHash": "ee374c33f0f6f8ed1d9f761e21cdb97df6accfe8",
+      "minAppVersion": "0.9.8",
+      "textToSpeech": {
+        "voices": {
+          "en-US": ["freya", "claire", "lukas", "sofia", "lucas"]
+        }
+      },
+      "defaultConfig": {
+        "voice": "freya",
+        "accelerators": "cpu"
       }
     }
   ]

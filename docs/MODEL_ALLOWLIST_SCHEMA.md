@@ -11,6 +11,8 @@ Parsed by `ModelAllowlistJson.decode()` → `ModelAllowlist` / `AllowedModel` da
   - [Required Fields](#required-fields)
   - [Optional Fields](#optional-fields)
   - [Variants](#variants)
+  - [Embedding Models](#embedding-models)
+  - [Speech Models](#speech-models)
   - [Badge Values](#badge-values)
 - [DefaultConfig Object](#defaultconfig-object)
 - [SocModelFile Object](#socmodelfile-object)
@@ -83,7 +85,11 @@ Each entry in the `models` array.
 | `updatableModelFiles` | `ModelFile[]` | `null` | Previous model file versions. When the app finds a downloaded file matching one of these (by `commitHash`) but not the current `commitHash`, the model is marked as updatable |
 | `updateInfo` | `string` | `null` | Changelog text shown in the UI update dialog |
 | `parentModelName` | `string` | `null` | `name` of the entry in the same list that this one is a variant of (see [Variants](#variants)) |
-| `embedding` | `object` | `null` | Sizes of an embedding model (see [Embedding Models](#embedding-models)). A model without this field is a chat model |
+| `embedding` | `object` | `null` | Sizes of an embedding model (see [Embedding Models](#embedding-models)) |
+| `speechToText` | `object` | `null` | Marks a speech-to-text model (see [Speech Models](#speech-models)) |
+| `textToSpeech` | `object` | `null` | Marks a text-to-speech model (see [Speech Models](#speech-models)) |
+
+An entry without `embedding`, `speechToText`, and `textToSpeech` is a chat model. Use only one of these fields in an entry.
 
 ### Variants
 
@@ -111,6 +117,30 @@ Add `embedding` to an entry whose file is an embedding model. The app then offer
 - `vectorSizes` lists the vector sizes that the model was trained for. The largest one is its full vector.
 - Set the defaults with `maxTokens` and `vectorSize` in `defaultConfig`. Without them, the app uses the largest input size up to 1024 tokens and the full vector.
 
+### Speech Models
+
+Add `speechToText` to a speech-to-text (STT) model, and `textToSpeech` to a text-to-speech (TTS) model:
+
+```json
+"speechToText": {
+  "languages": ["en", "de", "sk"]
+}
+```
+
+```json
+"textToSpeech": {
+  "voices": {
+    "en-US": ["af_heart", "am_adam"],
+    "es": ["ef_dora"]
+  }
+}
+```
+
+- `languages` lists the languages that the model understands. The app shows them on the model card.
+- `voices` lists the voice IDs of the file for each language. The app shows the languages on the model card, and the user selects a voice in the settings of the model.
+- Write a language as a tag, such as `en` or `pt-BR`. Use `""` as the language of a voice if you do not know it.
+- Set the defaults with `voice` and `speed` in `defaultConfig`. Without `voice`, the app uses the first voice of the list, or `af_heart` if the model has it.
+
 ### Badge Values
 
 The `badge` field drives a data-driven chip displayed on model cards (icon + label for known keys, text-only for unknown keys):
@@ -136,6 +166,8 @@ The `badge` field drives a data-driven chip displayed on model cards (icon + lab
 | `maxContextLength` | `int` | `null` | Maximum context window size in tokens. For an `npu` entry, the size that the file was compiled for |
 | `maxTokens` | `int` | `1024` | Default context window size in tokens (prompt and output combined) |
 | `vectorSize` | `int` | Full vector | Default vector size of an embedding model |
+| `voice` | `string` | First voice | Default voice of a text-to-speech model |
+| `speed` | `float` | `1.0` | Default speed of a text-to-speech model, from `0.25` to `4.0` |
 
 ---
 
