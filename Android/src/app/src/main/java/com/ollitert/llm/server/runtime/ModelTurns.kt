@@ -137,12 +137,14 @@ internal class ModelTurns(private val kind: String, private val closeRuntime: ()
   override fun close() {
     if (isClosed) return
     isClosed = true
-    val hasTurn = runBlocking {
+    // A timeout can discard the result even after lock() has returned.
+    var hasTurn = false
+    runBlocking {
       withTimeoutOrNull(STOP_TIMEOUT_MS) {
         turn.lock()
-        true
+        hasTurn = true
       }
-    } == true
+    }
     if (!hasTurn) {
       // The runtime would wait for the same work, and then no other model could load.
       Log.e(TAG, "The $kind model does not stop. Its memory stays in use until its work ends")
