@@ -20,8 +20,9 @@ import android.content.Context
 import com.google.ai.edge.litertlm.EmbeddingEngine
 import com.google.ai.edge.litertlm.EmbeddingEngineConfig
 import com.ollitert.llm.server.common.AppStateException
+import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.data.model.Model
-import com.ollitert.llm.server.data.model.embeddingSettings
+import com.ollitert.llm.server.data.model.nonChatSettings
 import com.ollitert.llm.server.data.storage.runtimeCachePrefix
 import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.runtime.npu.NpuRuntime
@@ -48,7 +49,7 @@ internal object EmbeddingEngineFactory {
     }
 
     val modelFile = File(model.getPath(context = context))
-    val maxTokens = model.embeddingSettings?.maxTokens
+    val maxTokens = (model.nonChatSettings as? EmbeddingSettings)?.maxTokens
     val cacheDir = prepareCacheDir(modelFile, LiteRtEngineFactory.cacheDirFor(context, modelFile.path), maxTokens)
     return NonChatModelLoader.loadWithCpuFallback(context, model, TAG, "Embedding engine", onCpuFallback) { accelerator ->
       val backend = LiteRtEngineFactory.backendFor(accelerator, npuLibraryDir)

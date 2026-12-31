@@ -50,7 +50,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.ollitert.llm.server.common.ServerStatus
-import com.ollitert.llm.server.common.activeName
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.service.ServerService
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
@@ -215,10 +214,10 @@ fun OlliteRTApp(
     val uiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
     val model = uiState.models.find { it.name == modelUpdateDialogName }
     val activeModelName by serverViewModel.activeModelName.collectAsStateWithLifecycle()
-    val secondaryModel by serverViewModel.secondaryModel.collectAsStateWithLifecycle()
+    val secondaryModels by serverViewModel.secondaryModels.collectAsStateWithLifecycle()
 
     if (model != null && !model.downloadRefused) {
-      val isServerRunningWithModel = secondaryModel.activeName == model.name ||
+      val isServerRunningWithModel = secondaryModels.findActive(model.name) != null ||
         (serverStatus == ServerStatus.RUNNING && activeModelName == model.name)
       val displayName = model.displayName.ifEmpty { model.name }
 

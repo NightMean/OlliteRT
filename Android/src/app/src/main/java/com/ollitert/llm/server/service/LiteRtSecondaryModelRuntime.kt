@@ -18,6 +18,7 @@ package com.ollitert.llm.server.service
 
 import android.content.Context
 import com.ollitert.llm.server.common.estimateModelRam
+import com.ollitert.llm.server.common.idleModelNames
 import com.ollitert.llm.server.common.readFreeRam
 import com.ollitert.llm.server.data.allowlist.ModelFactory
 import com.ollitert.llm.server.data.model.Model
@@ -37,6 +38,8 @@ internal class LiteRtSecondaryModelRuntime(
   private val modelLifecycle: ModelLifecycle,
   private val isLowRamAllowed: (modelName: String) -> Boolean,
 ) : SecondaryModelRuntime {
+  override suspend fun awaitFile(modelName: String) = ModelDownloadLocks.withModel(modelName) {}
+
   override suspend fun find(modelName: String, lastUsed: Model?): Model? {
     val listed = modelLifecycle.pickModelByName(modelName)
     if (lastUsed != null) {
@@ -48,12 +51,13 @@ internal class LiteRtSecondaryModelRuntime(
 
   private fun hasFile(model: Model) = File(model.getPath(context)).exists()
 
-  /** The main model is loaded, so its RAM is not free any more. */
+  /** The RAM of the loaded models is not free any more. The idle ones need theirs again at their next request. */
   override fun hasEnoughRam(model: Model): Boolean {
     if (isLowRamAllowed(model.name)) return true
     // Without this value, the load itself shows the problem.
     val free = readFreeRam(context) ?: return true
-    return free >= estimateModelRam(model)
+    val idleModels = (idleModelNames() - model.name).mapNotNull(modelLifecycle::pickModelByName)
+    return free >= estimateModelRam(model) + idleModels.sumOf(::estimateModelRam)
   }
 
   override fun load(model: Model, isCancelled: () -> Boolean): String {

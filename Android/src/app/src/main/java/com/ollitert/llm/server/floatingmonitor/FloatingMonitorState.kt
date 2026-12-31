@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.floatingmonitor
 
+import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.common.ServerStatus
 import kotlin.math.roundToLong
 
@@ -45,7 +46,7 @@ internal fun formatMonitorDuration(ms: Long): String = if (ms > 0) "${ms}ms" els
 
 /** An embedding model writes no text, so decode speed and time to the first token have no value. */
 internal fun monitorSpeed(snapshot: FloatingMonitorSnapshot): Pair<MonitorDetail, MonitorDetail> =
-  if (snapshot.mainEmbedding != null) Pair(
+  if (snapshot.mainSettings is EmbeddingSettings) Pair(
     MonitorDetail("LAST REQUEST", formatMonitorDuration(snapshot.embeddingMetrics.lastMs)),
     MonitorDetail("AVG REQUEST", formatMonitorDuration(snapshot.embeddingMetrics.avgMs)),
   ) else Pair(

@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service.routes
 
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ErrorCategory
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
@@ -193,9 +194,10 @@ internal fun Routing.audioRoutes(server: KtorServer) {
   }
 }
 
-/** True also for an embedding model, because the speech-to-text handler then tells which model is missing. */
+/** True also if neither a chat model nor a speech-to-text model runs, because the handler then tells which one is missing. */
 private val KtorServer.isForSpeechToTextModel: Boolean
-  get() = modelLifecycle.currentModel?.isChat == false
+  get() = modelLifecycle.currentModel?.isChat == false ||
+    ServerMetrics.secondaryModels.value[ModelType.SPEECH_TO_TEXT] != SecondaryModelState.None
 
 private fun KtorServer.unloadChatModelAfterOutOfMemory() {
   // The audio for a speech-to-text model fills only the memory of the app, which an unload does not free.

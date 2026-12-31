@@ -23,12 +23,14 @@ import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.availableName
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.service.inference.ModelAccess
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -40,6 +42,7 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val NAME = "embedding"
 private const val IDLE_MS = 10 * 60_000L
@@ -53,17 +56,21 @@ class SecondaryModelSlotTest {
 
   private class FakeRuntime : SecondaryModelRuntime {
     var hasEnoughRam = true
+    var canShareMemory = false
     var error = ""
     var onLoad: () -> Unit = {}
     val inMemory = mutableListOf<Model>()
     var loads = 0
 
+    var filesInDownload = emptyMap<String, CompletableDeferred<Unit>>()
+
+    override suspend fun awaitFile(modelName: String) { filesInDownload[modelName]?.await() }
     override suspend fun find(modelName: String, lastUsed: Model?) =
-      Model(name = modelName, capabilities = setOf(ModelCapability.EMBEDDING))
+      Model(name = modelName, capabilities = setOf(ModelCapability.entries.find { it.name == modelName } ?: ModelCapability.EMBEDDING))
     override fun hasEnoughRam(model: Model) = hasEnoughRam
     override fun load(model: Model, isCancelled: () -> Boolean): String {
       loads++
-      synchronized(inMemory) { assertEquals("Two models use the memory", emptyList<Model>(), inMemory) }
+      if (!canShareMemory) synchronized(inMemory) { assertEquals("Two models use the memory", emptyList<Model>(), inMemory) }
       onLoad()
       if (error.isEmpty()) synchronized(inMemory) { inMemory += model }
       return error
@@ -75,8 +82,8 @@ class SecondaryModelSlotTest {
 
   private val runtime = FakeRuntime()
   private val testScope = TestScope(UnconfinedTestDispatcher())
-  private val slot = SecondaryModelSlot(context, runtime, testScope)
-  private val state get() = ServerMetrics.secondaryModel.value
+  private val slot = SecondaryModelSlot(context, ModelType.EMBEDDING, runtime, testScope)
+  private val state get() = ServerMetrics.secondaryModels.value[ModelType.EMBEDDING]
   private var nowMs = 0L
 
   @Before
@@ -199,7 +206,7 @@ class SecondaryModelSlotTest {
   /** With real threads: the app must react while the runtime works, which can take a minute. */
   @Test(timeout = 20_000)
   fun aLoadBlocksOnlyTheRequestsThatNeedIt() {
-    val realSlot = SecondaryModelSlot(context, runtime)
+    val realSlot = SecondaryModelSlot(context, ModelType.EMBEDDING, runtime)
     val isLoading = CountDownLatch(1)
     val canFinish = CountDownLatch(1)
     runtime.onLoad = {
@@ -248,6 +255,74 @@ class SecondaryModelSlotTest {
     assertEquals(503, refusal().statusCode)
     slot.loadWaitingModel()
     (acquire() as ModelAccess.Ready).close()
+  }
+
+  /** Together they can take all the memory. Each load, also the RAM check before it, must see the model before it. */
+  @Test(timeout = 20_000)
+  fun modelsOfDifferentTypesLoadOneAfterTheOtherAndRunTogether() {
+    val types = listOf(ModelType.EMBEDDING, ModelType.SPEECH_TO_TEXT, ModelType.TEXT_TO_SPEECH)
+    val slots = SecondaryModelSlots(context, runtime)
+    val isLoading = AtomicBoolean()
+    val order = mutableListOf<Int>()
+    runtime.canShareMemory = true
+    runtime.onLoad = {
+      assertTrue("Two models load at the same time", isLoading.compareAndSet(false, true))
+      order += runtime.inMemory.size
+      Thread.sleep(20)
+      isLoading.set(false)
+    }
+    types.forEach { slots[it].loadAfterMainModel(it.name) }
+    slots.onMainModelLoaded(ModelType.CHAT)
+    types.forEach { (slots[it].acquire(null) as ModelAccess.Ready).close() }
+    assertEquals(listOf(0, 1, 2), order)
+    assertEquals(types.map { it.name }, runtime.inMemory.map { it.name })
+
+    // Only one model of each type can run.
+    slots.onMainModelLoaded(ModelType.SPEECH_TO_TEXT)
+    awaitUnload()
+    assertEquals(listOf("EMBEDDING", "TEXT_TO_SPEECH"), runtime.inMemory.map { it.name })
+    assertEquals(listOf("EMBEDDING", "TEXT_TO_SPEECH"), ServerMetrics.secondaryModels.value.activeNames)
+    slots.close()
+  }
+
+  /** A download can take an hour. */
+  @Test
+  fun aModelInDownloadDoesNotBlockTheOtherModels() {
+    val slots = SecondaryModelSlots(context, runtime, testScope)
+    val download = CompletableDeferred<Unit>()
+    runtime.canShareMemory = true
+    runtime.filesInDownload = mapOf("EMBEDDING" to download)
+    slots[ModelType.EMBEDDING].load("EMBEDDING")
+    slots[ModelType.SPEECH_TO_TEXT].load("SPEECH_TO_TEXT")
+    assertEquals(listOf("SPEECH_TO_TEXT"), runtime.inMemory.map { it.name })
+    download.complete(Unit)
+    assertEquals(listOf("SPEECH_TO_TEXT", "EMBEDDING"), runtime.inMemory.map { it.name })
+    slots.close()
+  }
+
+  /** The main model needs its RAM first. Else Android can close the app when both do not fit. */
+  @Test
+  fun aLoadThatHasNotStartedWaitsForANewMainModel() {
+    val slots = SecondaryModelSlots(context, runtime, testScope)
+    val speech = slots[ModelType.SPEECH_TO_TEXT]
+    fun speechState() = ServerMetrics.secondaryModels.value[ModelType.SPEECH_TO_TEXT]
+    runtime.canShareMemory = true
+    runtime.onLoad = {
+      if (runtime.loads == 1) {
+        speech.loadWaitingModel()
+        assertTrue(speechState() is SecondaryModelState.Loading)
+        slots.retryAfterMainModel("chat")
+      }
+    }
+    slots[ModelType.EMBEDDING].loadAfterMainModel("EMBEDDING")
+    speech.loadAfterMainModel("SPEECH_TO_TEXT", isAutoStart = true)
+    slots[ModelType.EMBEDDING].loadWaitingModel()
+    assertEquals(SecondaryModelState.Waiting("SPEECH_TO_TEXT", isAutoStart = true), speechState())
+    assertEquals(listOf("EMBEDDING"), runtime.inMemory.map { it.name })
+
+    slots.onMainModelLoaded(ModelType.CHAT)
+    assertEquals(listOf("EMBEDDING", "SPEECH_TO_TEXT"), runtime.inMemory.map { it.name })
+    slots.close()
   }
 
   /** A client can reload only the server, so this must bring back both models. */

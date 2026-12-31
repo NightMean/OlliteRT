@@ -47,8 +47,10 @@ class SharedRamTest {
 
   @Test
   fun anUnloadedModelNeedsItsRamAgain() {
-    assertFalse(check(free = 3_000, appUses = 200, kept = 2_500, isKeptLoaded = false, added = 800).isEnough)
-    assertTrue(check(free = 3_200, appUses = 200, kept = 2_500, isKeptLoaded = false, added = 800).isEnough)
+    assertFalse(check(free = 3_000, appUses = 200, kept = 2_500, keptLoaded = 0, added = 800).isEnough)
+    assertTrue(check(free = 3_300, appUses = 200, kept = 2_500, keptLoaded = 0, added = 800).isEnough)
+    // The large measured use of the loaded model must not hide the model that is not loaded.
+    assertFalse(check(free = 1_200, appUses = 6_500, kept = 6_500, keptLoaded = 5_000, added = 1_000).isEnough)
   }
 
   /** The same limits as the list of recommended phones: a 2.4 GB chat model needs an 8 GB phone. */
@@ -56,7 +58,7 @@ class SharedRamTest {
   fun phoneMustHaveRoomForBothModels() {
     val gb = 1L shl 30
     fun isEnough(phoneGb: Int, chatBytes: Long, accelerator: Accelerator = Accelerator.CPU) =
-      sharedRamOfPhone(phoneGb * gb, model(chatBytes), model(gb / 2, accelerator)).isEnough
+      sharedRamOfPhone(phoneGb * gb, listOf(model(chatBytes), model(gb / 2, accelerator))).isEnough
     assertFalse(isEnough(6, gb * 12 / 5))
     assertTrue(isEnough(8, gb * 12 / 5))
     assertFalse("On the GPU, an embedding model needs much more than its file", isEnough(8, gb * 12 / 5, Accelerator.GPU))
@@ -85,6 +87,6 @@ class SharedRamTest {
     if (embeddingAccelerator != null) it.configValues = mapOf(ConfigKeys.ACCELERATOR.id to embeddingAccelerator.label, ConfigKeys.MAX_TOKENS.id to maxTokens)
   }
 
-  private fun check(free: Long, appUses: Long, kept: Long, added: Long, freed: Long = 0, isKeptLoaded: Boolean = true) =
-    sharedRam(free = free, appUses = appUses, kept = kept, isKeptLoaded = isKeptLoaded, freed = freed, added = added)
+  private fun check(free: Long, appUses: Long, kept: Long, added: Long, freed: Long = 0, keptLoaded: Long = kept) =
+    sharedRam(free = free, appUses = appUses, kept = kept, keptLoaded = keptLoaded, freed = freed, added = added)
 }

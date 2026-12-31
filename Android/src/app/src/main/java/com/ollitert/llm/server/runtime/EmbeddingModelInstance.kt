@@ -21,8 +21,10 @@ import com.google.ai.edge.litertlm.EmbeddingOptions
 import com.google.ai.edge.litertlm.InputData
 import com.google.ai.edge.litertlm.LiteRtLmJniException
 import com.ollitert.llm.server.common.EmbeddingSettings
+import com.ollitert.llm.server.common.NonChatSettings
+import com.ollitert.llm.server.common.SpeechSettings
 import com.ollitert.llm.server.data.model.Model
-import com.ollitert.llm.server.data.model.embeddingSettings
+import com.ollitert.llm.server.data.model.nonChatSettings
 
 /** Turns one text into a vector of length 1. */
 internal interface TextEmbedder : AutoCloseable {
@@ -59,9 +61,12 @@ internal class LiteRtTextEmbedder(private val engine: EmbeddingEngine) : TextEmb
   }
 }
 
-/** Like [embeddingSettings], with the size of the loaded model if the user did not choose one. */
-internal val Model.activeEmbeddingSettings: EmbeddingSettings?
-  get() = embeddingSettings?.let { it.copy(vectorSize = it.vectorSize ?: (instance as? EmbeddingModelInstance)?.vectorSize) }
+/** Like [nonChatSettings], with the vector size of the loaded model if the user did not choose one. */
+internal val Model.activeSettings: NonChatSettings?
+  get() = when (val settings = nonChatSettings) {
+    is EmbeddingSettings -> settings.copy(vectorSize = settings.vectorSize ?: (instance as? EmbeddingModelInstance)?.vectorSize)
+    is SpeechSettings, null -> settings
+  }
 
 /**
  * A loaded embedding model. Requests take turns after each text, so a request with one text does not

@@ -20,6 +20,7 @@ import com.ollitert.llm.server.common.EmbeddingMetrics
 import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.common.FloatingInferenceSettings
 import com.ollitert.llm.server.common.SecondaryModelState
+import com.ollitert.llm.server.data.model.ModelType
 import java.util.Locale
 
 /** A model in the bottom part of the monitor, with the cards that show when it is open. */
@@ -124,9 +125,9 @@ private fun placeCards(details: List<MonitorDetail>, top: Float): List<ModelSect
 
 internal fun monitorModels(snapshot: FloatingMonitorSnapshot): List<MonitorModel> {
   val name = snapshot.modelName ?: "No model"
-  val main = snapshot.mainEmbedding?.let { MonitorModel(name, MonitorRole.EMBEDDING, embeddingDetails(it)) }
+  val main = (snapshot.mainSettings as? EmbeddingSettings)?.let { MonitorModel(name, MonitorRole.EMBEDDING, embeddingDetails(it)) }
     ?: MonitorModel(name, MonitorRole.CHAT, monitorDetails(snapshot.inferenceSettings))
-  return listOfNotNull(main, secondMonitorModel(snapshot.secondaryModel, snapshot.embeddingMetrics))
+  return listOfNotNull(main, secondMonitorModel(snapshot.secondaryModels[ModelType.EMBEDDING], snapshot.embeddingMetrics))
 }
 
 private fun secondMonitorModel(second: SecondaryModelState, metrics: EmbeddingMetrics): MonitorModel? {
@@ -138,7 +139,7 @@ private fun secondMonitorModel(second: SecondaryModelState, metrics: EmbeddingMe
     is SecondaryModelState.Loading -> model(second.modelName, MonitorModelState.LOADING)
     is SecondaryModelState.Failed -> model(second.modelName, MonitorModelState.FAILED)
     is SecondaryModelState.Running ->
-      model(second.modelName, MonitorModelState.READY, embeddingDetails(second.settings, lastRequestOf = metrics))
+      model(second.modelName, MonitorModelState.READY, embeddingDetails(second.settings as? EmbeddingSettings ?: EmbeddingSettings(), lastRequestOf = metrics))
   }
 }
 

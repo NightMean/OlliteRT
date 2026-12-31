@@ -16,7 +16,32 @@
 
 package com.ollitert.llm.server.common
 
-/** State of the embedding model that runs next to the main model of the server. */
+import androidx.compose.runtime.Immutable
+import com.ollitert.llm.server.data.model.ModelType
+
+/** The models that run next to the main model. Each type except chat has one place, so the type of the main model is not in it. */
+@Immutable
+data class SecondaryModels(
+  /** In the order of [ModelType], and without [SecondaryModelState.None]. */
+  val states: Map<ModelType, SecondaryModelState> = emptyMap(),
+) {
+  operator fun get(type: ModelType): SecondaryModelState = states[type] ?: SecondaryModelState.None
+
+  fun with(type: ModelType, state: SecondaryModelState) =
+    SecondaryModels((states + (type to state)).filterValues { it != SecondaryModelState.None }.toSortedMap())
+
+  /** The models that run or will run. */
+  val activeNames: List<String> get() = states.values.mapNotNull { it.activeName }
+
+  /** The models that can answer a request, also if the request must wait for a new load. */
+  val available: Map<String, ModelType>
+    get() = states.entries.mapNotNull { (type, state) -> state.availableName?.let { it to type } }.toMap()
+
+  /** The state of a model that runs or will run, or null. */
+  fun findActive(modelName: String): SecondaryModelState? = states.values.find { it.activeName == modelName }
+}
+
+/** State of a model that runs next to the main model of the server. */
 sealed interface SecondaryModelState {
   data object None : SecondaryModelState
 
@@ -39,7 +64,7 @@ sealed interface SecondaryModelState {
     val loadTimeMs: Long = 0,
     /** Keep Alive freed its memory. The next request loads it again. */
     val isIdleUnloaded: Boolean = false,
-    val settings: EmbeddingSettings = EmbeddingSettings(),
+    val settings: NonChatSettings? = null,
     val hasUpdate: Boolean = false,
   ) : SecondaryModelState
 
@@ -47,12 +72,18 @@ sealed interface SecondaryModelState {
   data class Failed(val modelName: String, val message: String, val isLowRam: Boolean = false) : SecondaryModelState
 }
 
+/** What a loaded model uses if it cannot chat. */
+sealed interface NonChatSettings
+
 /** The sizes that a loaded embedding model uses. Null means that the size is not known. */
 data class EmbeddingSettings(
   val vectorSize: Int? = null,
   /** The longest input in tokens. */
   val maxTokens: Int? = null,
-)
+) : NonChatSettings
+
+/** What a text-to-speech model uses if a request does not say it. */
+data class SpeechSettings(val voice: String, val speed: Float) : NonChatSettings
 
 /** Embedding requests since the server started. The common counters include them too. */
 data class EmbeddingMetrics(

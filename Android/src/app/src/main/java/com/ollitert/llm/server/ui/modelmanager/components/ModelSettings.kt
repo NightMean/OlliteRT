@@ -33,10 +33,10 @@ import com.ollitert.llm.server.ui.modelmanager.RunningModels
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.ui.modelmanager.EditModelDefaultsDialog
 import com.ollitert.llm.server.common.ServerStatus
-import com.ollitert.llm.server.common.activeName
 import com.ollitert.llm.server.data.allowlist.DiscoveredModelEntry
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.data.allowlist.isDiscoveredSource
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.service.ServerService
@@ -172,7 +172,7 @@ internal fun ModelSettings(
     // Treat the model as "active" if it's running, loading, or in error state —
     // in all cases the server has this model loaded (or is loading it) and needs a reload.
     fun isServerActive() = currentlyRunning.isMain(model) && currentlyRunning.status != ServerStatus.STOPPED
-    fun isActiveSecond() = currentlyRunning.second.activeName == model.name
+    fun isActiveSecond() = currentlyRunning.isSecondary(model)
     // Ask before anything changes. A reload that needs the licence would stop a working server.
     withNpuReady((isServerActive() || isActiveSecond()) && usesNpu(newConfigValues)) {
       val isSecond = isActiveSecond()
@@ -284,7 +284,7 @@ internal fun ModelSettings(
         if (needReinitialization) {
           val port = modelManagerViewModel.getPort()
           if (isSecond) {
-            ServerService.loadSecondaryModel(model.name)
+            ServerService.loadSecondaryModel(model.name, model.type)
             Toast.makeText(context, if (isLoading) settingsSavedReloadPendingText else settingsSavedReloadingText, Toast.LENGTH_SHORT).show()
           } else if (isLoading) {
             ServerService.queueReloadAfterLoad(port, model.name, newConfigValues)
@@ -295,7 +295,7 @@ internal fun ModelSettings(
           }
         } else {
           // Push config changes to the running service model without reloading
-          if (isSecond) ServerService.updateSecondaryModelConfigValues(model.name, newConfigValues)
+          if (isSecond) ServerService.updateSecondaryModelConfigValues(model.name, model.type, newConfigValues)
           else ServerService.updateConfigValues(newConfigValues)
           Toast.makeText(context, settingsSavedText, Toast.LENGTH_SHORT).show()
         }

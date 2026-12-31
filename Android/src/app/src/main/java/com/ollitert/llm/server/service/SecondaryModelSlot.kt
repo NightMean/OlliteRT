@@ -26,17 +26,20 @@ import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelType
-import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_LONG_CHARS
 import com.ollitert.llm.server.data.repository.ImportedModelRecoveryException
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.diagnostics.Log
-import com.ollitert.llm.server.runtime.activeEmbeddingSettings
+import com.ollitert.llm.server.runtime.activeSettings
 import com.ollitert.llm.server.service.inference.ModelAccess
 import com.ollitert.llm.server.service.inference.ModelLifecycle.ModelSelection
+import com.ollitert.llm.server.service.inference.availableModels
+import com.ollitert.llm.server.service.inference.label
 import com.ollitert.llm.server.service.inference.noModelError
 import com.ollitert.llm.server.service.inference.selectByName
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -45,12 +48,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** What [SecondaryModelSlot] needs from the rest of the app. */
 internal interface SecondaryModelRuntime {
+  /** Returns at once if the file of the model does not change now. */
+  suspend fun awaitFile(modelName: String)
+
   /**
    * Returns the model with its saved settings, or null if its file is not on the phone.
    *
@@ -74,15 +83,18 @@ internal interface SecondaryModelRuntime {
 }
 
 /**
- * Holds the embedding model that runs next to the main model. It lives as long as the service, so
+ * Holds the model of one [type] that runs next to the main model. It lives as long as the service, so
  * a change of the main model does not unload it. A failure must not stop the main model.
  *
  * All functions except [acquire] return at once, so that the main thread can call them.
  */
 internal class SecondaryModelSlot(
   private val context: Context,
+  private val type: ModelType,
   private val runtime: SecondaryModelRuntime,
   private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+  /** Shared by all slots, because two models that load at the same time can use all the memory of the phone. */
+  private val loadTurn: Mutex = Mutex(),
 ) {
   /** Guards all fields and the state in [ServerMetrics]. Never held while a model loads or closes. */
   private val lock = Any()
@@ -107,6 +119,16 @@ internal class SecondaryModelSlot(
   /** The model that waits for the main model. Stays set if the main model fails, for the next start. */
   private var waiting: SecondaryModelState.Waiting? = null
 
+  /** A load that has not started yet, because it waits for its file or for the models before it. */
+  private var queued: SecondaryModelState.Waiting? = null
+
+  private var state: SecondaryModelState
+    get() = ServerMetrics.secondaryModels.value[type]
+    set(value) = ServerMetrics.setSecondaryModel(type, value)
+
+  /** The model that would answer a request now, also if it must load again first. */
+  val currentModel: Model? get() = synchronized(lock) { loaded ?: idle?.second }
+
   /** Replaces a model that is already in the slot. */
   fun load(modelName: String): Unit = synchronized(lock) {
     if (isClosed) return
@@ -115,30 +137,36 @@ internal class SecondaryModelSlot(
     return
   }
 
-  /** Two models must not load at the same time, because this can use all the memory of the phone. */
+  /** For the same reason as [loadTurn]. */
   fun loadAfterMainModel(modelName: String, isAutoStart: Boolean = false): Unit = synchronized(lock) {
     if (isClosed) return
     clear()
-    val state = SecondaryModelState.Waiting(modelName, isAutoStart)
-    waiting = state
-    ServerMetrics.setSecondaryModel(state)
+    val waiting = SecondaryModelState.Waiting(modelName, isAutoStart)
+    this.waiting = waiting
+    state = waiting
   }
 
   /**
    * Call before each load of a main model. A model that failed, or that never loaded because the
-   * main model failed, gets another chance, because a client can reload only the server.
+   * main model failed, gets another chance, because a client can reload only the server. A load
+   * that has not started yet waits again, because the main model needs its RAM first.
    */
   fun retryAfterMainModel(mainModelName: String): Unit = synchronized(lock) {
-    val retry = when (val state = ServerMetrics.secondaryModel.value) {
+    val retry = when (val state = state) {
       is SecondaryModelState.Failed -> SecondaryModelState.Waiting(state.modelName, isAutoStart = true)
       SecondaryModelState.None -> waiting
+      is SecondaryModelState.Loading -> queued
       else -> null
     }
-    if (retry != null && retry.modelName != mainModelName) loadAfterMainModel(retry.modelName, retry.isAutoStart)
+    when {
+      retry == null -> return
+      retry.modelName != mainModelName -> loadAfterMainModel(retry.modelName, retry.isAutoStart)
+      queued != null -> unload()
+    }
   }
 
   fun loadWaitingModel(): Unit = synchronized(lock) {
-    val waiting = ServerMetrics.secondaryModel.value as? SecondaryModelState.Waiting ?: return
+    val waiting = state as? SecondaryModelState.Waiting ?: return
     startLoad(waiting.modelName, waiting.isAutoStart)
     return
   }
@@ -146,7 +174,7 @@ internal class SecondaryModelSlot(
   fun unload(): Unit = synchronized(lock) {
     if (isClosed) return
     clear()
-    ServerMetrics.setSecondaryModel(SecondaryModelState.None)
+    state = SecondaryModelState.None
   }
 
   /** The start of the server can still run on another thread while the service stops. */
@@ -158,11 +186,11 @@ internal class SecondaryModelSlot(
   /** Applies a setting that needs no new load. */
   fun updateConfigValues(modelName: String, configValues: Map<String, Any>): Unit = synchronized(lock) {
     val model = (loaded ?: idle?.second)?.takeIf { it.name == modelName } ?: return
-    val state = ServerMetrics.secondaryModel.value as? SecondaryModelState.Running ?: return
+    val running = state as? SecondaryModelState.Running ?: return
     model.configValues = configValues.toMap()
-    val newState = state.copy(settings = model.activeEmbeddingSettings ?: state.settings)
+    val newState = running.copy(settings = model.activeSettings)
     idle = idle?.copy(first = newState)
-    ServerMetrics.setSecondaryModel(newState)
+    state = newState
   }
 
   /** Starts the idle time again, also with a new value from the settings. */
@@ -186,14 +214,14 @@ internal class SecondaryModelSlot(
     // With a limit, because a load can wait for a download of the same model.
     runBlocking { withTimeoutOrNull(MAX_LOAD_WAIT_MS) { job?.join() } }
     return synchronized(lock) { tryAcquire(requestedModel) }
-      ?: refused(503, "The embedding model is still loading. Retry shortly.", LOADING_RETRY_SECONDS)
+      ?: refused(503, "The ${type.label} model is still loading. Retry shortly.", LOADING_RETRY_SECONDS)
   }
 
   /** Returns null if the model must load first. */
   private fun tryAcquire(requestedModel: String?): ModelAccess? {
     val model = loaded
     // Without the check, a request for another model would load this one for nothing.
-    (model ?: idle?.second)?.let { selectByName(it, requestedModel, neighborName = ServerMetrics.activeModelName.value) as? ModelSelection.Error }
+    (model ?: idle?.second)?.let { selectByName(it, requestedModel, neighbors = availableModels()) as? ModelSelection.Error }
       ?.let { return ModelAccess.Refused(it) }
     if (model != null) {
       activeRequests++
@@ -203,20 +231,20 @@ internal class SecondaryModelSlot(
         if (isReleased.compareAndSet(false, true)) release()
       }
     }
-    return when (val state = ServerMetrics.secondaryModel.value) {
-      SecondaryModelState.None -> ModelAccess.Refused(noModelError(ModelType.EMBEDDING))
+    return when (val state = state) {
+      SecondaryModelState.None -> ModelAccess.Refused(noModelError(type))
       is SecondaryModelState.Waiting ->
-        refused(503, "The embedding model loads after the chat model. Retry shortly.", LOADING_RETRY_SECONDS)
+        refused(503, "The ${type.label} model loads after the main model. Retry shortly.", LOADING_RETRY_SECONDS)
       is SecondaryModelState.Failed ->
         if (nextAutoStartAtMs?.let { SystemClock.elapsedRealtime() >= it } == true) null
         else refused(
           503,
-          "The embedding model '${state.modelName}' is not loaded. The Status screen of OlliteRT shows the reason and can load it again.",
+          "The ${type.label} model '${state.modelName}' is not loaded. The Status screen of OlliteRT shows the reason and can load it again.",
         )
       is SecondaryModelState.Loading -> null
       is SecondaryModelState.Running ->
         if (SystemClock.elapsedRealtime() >= nextReloadAtMs) null
-        else refused(503, "The embedding model could not load again after its idle time. The Logs screen of OlliteRT shows the reason.", RELOAD_RETRY_SECONDS)
+        else refused(503, "The ${type.label} model could not load again after its idle time. The Logs screen of OlliteRT shows the reason.", RELOAD_RETRY_SECONDS)
     }
   }
 
@@ -234,6 +262,7 @@ internal class SecondaryModelSlot(
     nextReloadAtMs = 0
     nextAutoStartAtMs = null
     waiting = null
+    queued = null
     idleTimer?.cancel()
     val job = loadJob?.takeIf { it.isActive }
     // Ends only the waiting before the load. The runtime cannot stop, and the job then drops its result.
@@ -255,7 +284,7 @@ internal class SecondaryModelSlot(
 
   /** The caller holds [lock]. */
   private fun startReload(): Job? {
-    val failed = ServerMetrics.secondaryModel.value as? SecondaryModelState.Failed
+    val failed = state as? SecondaryModelState.Failed
     if (failed != null) return startLoad(failed.modelName, isAutoStart = true)
     val (_, model) = idle ?: return null
     addEvent("Auto-reloading model: ${model.name} (keep_alive wake-up)", model.name)
@@ -266,21 +295,30 @@ internal class SecondaryModelSlot(
    * The caller holds [lock].
    *
    * @param isAutoStart Nobody can answer a question at an auto start. If Android closes the app
-   *   because of too little RAM, the server stays off, so the chat model then runs alone.
+   *   because of too little RAM, the server stays off, so the other models then run without this one.
    */
   private fun startLoad(modelName: String, isAutoStart: Boolean = false): Job {
     val ownGeneration = generation
     nextAutoStartAtMs = null
     waiting = null
-    val startMs = SystemClock.elapsedRealtime()
+    queued = SecondaryModelState.Waiting(modelName, isAutoStart)
     // Read before the job starts: a later cleanup waits for the job.
     val previousCleanup = ServerCleanupCoordinator.lastCleanup()
-    ServerMetrics.setSecondaryModel(SecondaryModelState.Loading(modelName, idle?.second?.totalBytes ?: 0, startMs, isReload = idle != null))
-    val job = scope.launch {
+    val isReload = idle != null
+    state = SecondaryModelState.Loading(modelName, idle?.second?.totalBytes ?: 0, SystemClock.elapsedRealtime(), isReload)
+    // The models get their turn in the order of the calls. This decides which one an auto start skips when RAM is low.
+    val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
       try {
-        loadModel(modelName, ownGeneration, startMs, previousCleanup, isAutoStart)
+        // Not in the turn, because a download can take an hour and the other models must not wait for it.
+        // An idle model still has its old file during the download of an update.
+        if (!isReload) runtime.awaitFile(modelName)
+        loadTurn.withLock {
+          // Leaves the thread of the caller.
+          yield()
+          loadModel(modelName, ownGeneration, previousCleanup, isAutoStart)
+        }
       } catch (t: Throwable) {
-        // Also an OutOfMemoryError, because the chat model can still work.
+        // Also an OutOfMemoryError, because the other models can still work.
         onLoadFailed(modelName, ownGeneration, isAutoStart, t)
       }
     }
@@ -291,25 +329,29 @@ internal class SecondaryModelSlot(
   private suspend fun loadModel(
     modelName: String,
     ownGeneration: Int,
-    startMs: Long,
     previousCleanup: CountDownLatch?,
     isAutoStart: Boolean,
   ) {
     fun isStale() = synchronized(lock) { ownGeneration != generation }
+    synchronized(lock) {
+      if (ownGeneration != generation) return
+      queued = null
+    }
+    val startMs = SystemClock.elapsedRealtime()
     if (!ServerCleanupCoordinator.awaitCleanup(previousCleanup)) {
       throw AppStateException(context.getString(R.string.error_previous_model_still_unloading))
     }
     val lastUsed = synchronized(lock) { idle?.second }
     val model = runtime.find(modelName, lastUsed)
       ?: throw AppStateException(context.getString(R.string.error_secondary_model_missing))
-    if (!model.isEmbedding) throw AppStateException(context.getString(R.string.error_secondary_model_not_embedding))
+    if (model.type != type) throw AppStateException(context.getString(R.string.error_secondary_model_wrong_type))
     if (isAutoStart && !runtime.hasEnoughRam(model)) {
       synchronized(lock) { if (ownGeneration == generation) failForLowRam(modelName) }
       return
     }
     synchronized(lock) {
       if (ownGeneration != generation) return
-      ServerMetrics.setSecondaryModel(SecondaryModelState.Loading(model.name, model.totalBytes, startMs, isReload = lastUsed != null))
+      state = SecondaryModelState.Loading(model.name, model.totalBytes, startMs, isReload = lastUsed != null)
     }
     if (lastUsed == null) addEvent("Loading model: ${model.name}", model.name)
 
@@ -325,19 +367,19 @@ internal class SecondaryModelSlot(
           return
         }
         runtime.refreshSettings(model)
-        val state = SecondaryModelState.Running(
+        val running = SecondaryModelState.Running(
           modelName = model.name,
           sizeBytes = model.totalBytes,
           accelerator = model.loadedAccelerator,
           loadTimeMs = loadMs,
-          settings = checkNotNull(model.activeEmbeddingSettings),
+          settings = model.activeSettings,
           hasUpdate = model.updatable && !model.downloadRefused,
         )
         loaded = model
         isPublished = true
         loadJob = null
         idle = null
-        ServerMetrics.setSecondaryModel(state)
+        state = running
         resetKeepAliveTimer()
       }
     } finally {
@@ -363,10 +405,10 @@ internal class SecondaryModelSlot(
       if (idleState != null) {
         // Memory can be short for only a moment, and nobody is there to load the model again.
         nextReloadAtMs = SystemClock.elapsedRealtime() + RELOAD_RETRY_SECONDS * 1000L
-        ServerMetrics.setSecondaryModel(idleState)
+        state = idleState
       } else {
         if (isAutoStart) retryAutoStartLater()
-        ServerMetrics.setSecondaryModel(SecondaryModelState.Failed(modelName, message))
+        state = SecondaryModelState.Failed(modelName, message)
       }
       // Not in the error count: the server keeps running, and the success rate uses it for requests.
       addEvent(if (idleState != null) "Keep-alive reload failed" else "Model load failed", modelName, LogLevel.ERROR, message)
@@ -377,9 +419,7 @@ internal class SecondaryModelSlot(
     Log.noteWithState(TAG, "Secondary model skipped at auto start: not enough free RAM")
     loadJob = null
     retryAutoStartLater()
-    ServerMetrics.setSecondaryModel(
-      SecondaryModelState.Failed(modelName, context.getString(R.string.error_secondary_model_low_ram), isLowRam = true),
-    )
+    state = SecondaryModelState.Failed(modelName, context.getString(R.string.error_secondary_model_low_ram), isLowRam = true)
     addEvent(context.getString(R.string.event_secondary_model_low_ram, modelName), modelName, LogLevel.WARNING)
   }
 
@@ -389,14 +429,14 @@ internal class SecondaryModelSlot(
 
   private fun unloadIdleModel(minutes: Int, timer: Job): Unit = synchronized(lock) {
     val model = loaded
-    val state = ServerMetrics.secondaryModel.value as? SecondaryModelState.Running
+    val running = state as? SecondaryModelState.Running
     // A request can arrive between the end of the time and this lock.
-    if (timer !== idleTimer || activeRequests > 0 || model == null || state == null) return
+    if (timer !== idleTimer || activeRequests > 0 || model == null || running == null) return
     idleTimer = null
     loaded = null
-    val idleState = state.copy(isIdleUnloaded = true)
+    val idleState = running.copy(isIdleUnloaded = true)
     idle = idleState to model
-    ServerMetrics.setSecondaryModel(idleState)
+    state = idleState
     enqueueUnload(model)
     addEvent("Model unloaded: ${model.name} (after ${minutes}m idle, keep_alive)", model.name)
   }

@@ -15,8 +15,24 @@
  */
 package com.ollitert.llm.server.ui.common
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.FindInPage
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.ViewInAr
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.ModelType
+
+internal val ModelType.icon: ImageVector
+  get() = when (this) {
+    ModelType.CHAT -> Icons.Outlined.ViewInAr
+    ModelType.EMBEDDING -> Icons.Outlined.FindInPage
+    ModelType.SPEECH_TO_TEXT -> Icons.Outlined.Mic
+    ModelType.TEXT_TO_SPEECH -> Icons.AutoMirrored.Outlined.VolumeUp
+  }
 
 /** The full name, for places with enough space. */
 internal val ModelType.labelResId: Int
@@ -35,3 +51,9 @@ internal val ModelType.shortLabelResId: Int
     ModelType.SPEECH_TO_TEXT -> R.string.capability_speech_to_text
     ModelType.TEXT_TO_SPEECH -> R.string.capability_text_to_speech
   }
+
+/** For a sentence, such as "A, B and C". */
+@Composable
+internal fun namesInText(names: List<String>): String =
+  if (names.size < 2) names.joinToString()
+  else stringResource(R.string.names_with_last, names.dropLast(1).joinToString(), names.last())

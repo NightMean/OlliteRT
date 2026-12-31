@@ -16,8 +16,9 @@
 
 package com.ollitert.llm.server.service.http
 
+import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.data.model.Model
-import com.ollitert.llm.server.data.model.embeddingSettings
+import com.ollitert.llm.server.data.model.nonChatSettings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -83,7 +84,7 @@ private fun parseTexts(input: JsonElement): List<String> {
  */
 internal fun resolveVectorSize(requested: Int?, model: Model, fullSize: Int): Int? {
   // Vectors of different sizes cannot be compared, so the setting of the user applies to all requests.
-  if (requested == null) return model.embeddingSettings?.vectorSize?.takeIf { it < fullSize }
+  if (requested == null) return (model.nonChatSettings as? EmbeddingSettings)?.vectorSize?.takeIf { it < fullSize }
   if (requested == fullSize) return null
   val sizes = model.embeddingSizes.vectorSizes.filter { it <= fullSize }
   if (sizes.isEmpty() && requested < fullSize) return requested

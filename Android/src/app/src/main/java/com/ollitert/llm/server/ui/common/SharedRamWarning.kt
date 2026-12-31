@@ -36,7 +36,7 @@ import kotlinx.coroutines.withContext
 
 private class SharedRamQuestion(val ram: SharedRam, val request: SharedRamRequest, val action: (wasAsked: Boolean) -> Unit)
 
-/** Runs an action that loads a model next to another one. It asks first if the phone probably has too little free RAM for both. */
+/** Runs an action that loads a model next to other ones. It asks first if the phone probably has too little free RAM for all. */
 @Composable
 internal fun rememberSharedRamCheck(): (SharedRamRequest, action: (wasAsked: Boolean) -> Unit) -> Unit {
   val context = LocalContext.current
@@ -73,17 +73,17 @@ internal fun rememberSharedRamCheck(): (SharedRamRequest, action: (wasAsked: Boo
 internal fun SharedRamWarningAlert(
   ram: SharedRam,
   added: Model,
-  kept: Model,
+  kept: List<Model>,
   canStopAsking: Boolean,
   onProceeded: (dontAskAgain: Boolean) -> Unit,
   onDismissed: () -> Unit,
 ) {
   RamWarningAlert(
-    title = stringResource(R.string.shared_ram_warning_title),
-    text = stringResource(R.string.shared_ram_warning_text, added.shownName, kept.shownName),
+    title = stringResource(if (kept.size > 1) R.string.shared_ram_warning_title_all else R.string.shared_ram_warning_title),
+    text = stringResource(R.string.shared_ram_warning_text, added.shownName, namesInText(kept.map { it.shownName })),
     rows = listOf(
       stringResource(R.string.shared_ram_warning_available) to ramInGb(ram.available, roundUp = false),
-      stringResource(R.string.shared_ram_warning_needed) to ramInGb(ram.needed, roundUp = true),
+      stringResource(if (kept.size > 1) R.string.shared_ram_warning_needed_all else R.string.shared_ram_warning_needed) to ramInGb(ram.needed, roundUp = true),
     ),
     canStopAsking = canStopAsking,
     onProceeded = onProceeded,

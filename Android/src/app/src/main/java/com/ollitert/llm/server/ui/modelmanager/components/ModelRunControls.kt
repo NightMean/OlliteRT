@@ -46,8 +46,11 @@ import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.ui.common.formatModelError
+import com.ollitert.llm.server.ui.common.namesInText
 import com.ollitert.llm.server.ui.common.npuDownloadStatus
 import com.ollitert.llm.server.ui.modelmanager.ModelCardState
 import com.ollitert.llm.server.ui.modelmanager.RunningModels
@@ -58,7 +61,7 @@ data class ModelRunActions(
   val stopServer: () -> Unit,
   /** Runs the model together with the main model. */
   val add: (Model) -> Unit,
-  val stopSecond: () -> Unit,
+  val stopSecondary: (ModelType) -> Unit,
 )
 
 @Composable
@@ -128,15 +131,16 @@ internal fun ModelRunStatusText(
   isDownloaded: Boolean,
   shownName: (String) -> String,
 ) {
-  val second = running.second
+  val failed = running.secondary[model.type] as? SecondaryModelState.Failed
   val error = when {
     running.status == ServerStatus.ERROR && running.isMain(model) -> formatModelError(LocalContext.current, running.lastError)
-    second is SecondaryModelState.Failed && second.modelName == model.name -> second.message
+    failed?.modelName == model.name -> failed.message
     else -> null
   }
   val hint = when (val state = modelCardState(model, running)) {
     ModelCardState.Loading, ModelCardState.LoadingSecondary -> npuDownloadStatus() ?: stringResource(R.string.model_loading_hint)
-    is ModelCardState.StopServer -> state.alsoStops?.let { stringResource(R.string.model_hint_also_stops, shownName(it)) }
+    is ModelCardState.StopServer -> state.alsoStops.takeIf { it.isNotEmpty() }
+      ?.let { stringResource(R.string.model_hint_also_stops, namesInText(it.map(shownName))) }
     is ModelCardState.StopSecondary -> state.keepsRunning?.let { stringResource(R.string.model_hint_keeps_running, shownName(it)) }
     is ModelCardState.SwitchOrAdd -> stringResource(R.string.model_hint_switch_stops, shownName(state.runs))
     is ModelCardState.ReplaceSecond -> stringResource(R.string.model_hint_switch_stops, shownName(state.stops))

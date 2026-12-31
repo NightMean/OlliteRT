@@ -30,6 +30,8 @@ import com.ollitert.llm.server.common.FloatingMonitorBounds
 import com.ollitert.llm.server.common.FloatingMonitorPlacement
 import com.ollitert.llm.server.common.FloatingMonitorRest
 import com.ollitert.llm.server.common.SecondaryModelState
+import com.ollitert.llm.server.common.SecondaryModels
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.common.ServerStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -151,7 +153,7 @@ class FloatingMonitorStateTest {
 
   @Test fun `each state of the secondary model has its own row next to the chat model`() {
     fun second(state: SecondaryModelState) =
-      monitorModels(FloatingMonitorSnapshot(modelName = "Chat", secondaryModel = state, embeddingMetrics = EmbeddingMetrics(requests = 2, lastMs = 180, totalMs = 390)))
+      monitorModels(FloatingMonitorSnapshot(modelName = "Chat", secondaryModels = SecondaryModels().with(ModelType.EMBEDDING, state), embeddingMetrics = EmbeddingMetrics(requests = 2, lastMs = 180, totalMs = 390)))
         .also { assertEquals("CHAT", it.first().label) }.drop(1).singleOrNull()
     fun cards(model: MonitorModel?) = checkNotNull(model).details.map { "${it.label} ${it.value}" }
 
@@ -168,7 +170,7 @@ class FloatingMonitorStateTest {
   @Test fun `an embedding model alone shows request times instead of text speed`() {
     val alone = FloatingMonitorSnapshot(
       modelName = "Embedder",
-      mainEmbedding = EmbeddingSettings(vectorSize = 768, maxTokens = 1024),
+      mainSettings = EmbeddingSettings(vectorSize = 768, maxTokens = 1024),
       embeddingMetrics = EmbeddingMetrics(requests = 2, lastMs = 180, totalMs = 390),
     )
 

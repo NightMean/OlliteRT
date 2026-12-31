@@ -22,7 +22,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
-import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.isChat
 import com.ollitert.llm.server.diagnostics.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -378,7 +379,7 @@ fun ModelManagerDialogs(
             }
           })
           if (replacedSecond == null) {
-            if (switchModel.isEmbedding && !running.isMainEmbedding) Text(stringResource(R.string.dialog_switch_model_no_chat))
+            if (!switchModel.isChat && running.mainType == ModelType.CHAT) Text(stringResource(R.string.dialog_switch_model_no_chat))
             Text(stringResource(R.string.dialog_switch_model_restart))
           }
           WarningBanner(

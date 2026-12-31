@@ -20,9 +20,8 @@ import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelType
-import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.type
-import com.ollitert.llm.server.service.SecondaryModelSlot
+import com.ollitert.llm.server.service.SecondaryModelSlots
 
 private const val RECOVERY_RETRY_SECONDS = 5
 
@@ -44,15 +43,19 @@ internal sealed interface ModelAccess {
 /** Waits for a model that loads, so not for the main thread. */
 internal fun acquireModel(
   modelLifecycle: ModelLifecycle,
-  secondaryModel: SecondaryModelSlot,
+  secondaryModels: SecondaryModelSlots,
   type: ModelType,
   requestedModel: String?,
 ): ModelAccess {
-  // An embedding model as main model runs alone.
-  val isSecondary = type == ModelType.EMBEDDING && ServerMetrics.secondaryModel.value != SecondaryModelState.None &&
-    modelLifecycle.currentModel?.isEmbedding != true
-  return if (isSecondary) secondaryModel.acquire(requestedModel) else modelLifecycle.acquireModel(type, requestedModel)
+  val isSecondary = type != ModelType.CHAT && ServerMetrics.secondaryModels.value[type] != SecondaryModelState.None &&
+    modelLifecycle.currentModel?.type != type
+  return if (isSecondary) secondaryModels[type].acquire(requestedModel) else modelLifecycle.acquireModel(type, requestedModel)
 }
+
+/** All models that a client can see in the model list. */
+internal fun availableModels(): Map<String, ModelType> =
+  ServerMetrics.secondaryModels.value.available +
+    listOfNotNull(ServerMetrics.activeModelName.value?.let { it to ServerMetrics.mainModelType.value })
 
 /** Waits for the model if it must load again after its idle time. */
 internal fun ModelLifecycle.acquireModel(type: ModelType, requestedModel: String?): ModelAccess {

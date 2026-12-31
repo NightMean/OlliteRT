@@ -28,7 +28,6 @@ import com.ollitert.llm.server.BuildConfig
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.cleanUpLiteRtErrorMessage
 import com.ollitert.llm.server.common.ServerStatus
-import com.ollitert.llm.server.common.activeName
 import com.ollitert.llm.server.data.repository.ProtoDataStoreRepository
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.service.ServerCleanupCoordinator
@@ -143,8 +142,8 @@ constructor(
 
   private fun isServerActive(): Boolean =
     serverStateRepository.status.value.let { it == ServerStatus.RUNNING || it == ServerStatus.LOADING } ||
-      // It keeps running after the main model has failed.
-      serverStateRepository.secondaryModel.value.activeName != null
+      // They keep running after the main model has failed.
+      serverStateRepository.secondaryModels.value.activeNames.isNotEmpty()
 
   private fun stopForServer() {
     _uiState.update { it.copy(serverConflictWarning = true, showResultsViewer = false) }

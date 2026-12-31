@@ -23,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.ollitert.llm.server.common.SharedRamRequest
-import com.ollitert.llm.server.common.activeName
 import com.ollitert.llm.server.common.estimateModelRam
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.isEmbedding
@@ -68,10 +67,10 @@ internal fun rememberSettingsRamCheck(
     // "Don't ask again" was the answer for settings that need less RAM.
     ServerPrefs.askAgainAboutLowRam(context, model.name)
     showMemoryWarningAgain(context, model.name)
-    val main = running.mainName?.let(findModel)
+    val neighbors = if (running.uses(model)) running.neighborsOf(model).mapNotNull(findModel) else emptyList()
     when {
-      running.second.activeName == model.name && main != null ->
-        withEnoughSharedRam(SharedRamRequest(added = changed, kept = main, freed = model)) { apply() }
+      neighbors.isNotEmpty() ->
+        withEnoughSharedRam(SharedRamRequest(added = changed, kept = neighbors, freed = model)) { apply() }
       running.uses(model) && isMemoryLow(context, changed) -> question = SettingsRamQuestion(changed, apply)
       else -> apply()
     }

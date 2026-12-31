@@ -46,13 +46,13 @@ private const val BYTES_PER_GB = 1L shl 30
 internal val Model.needsRamForLongTexts: Boolean
   get() = isEmbedding && (recommendedPhoneRamGb ?: 0) > (minDeviceMemoryInGb ?: 0)
 
-/** RAM for two models that run together, in bytes. [needed] is an estimate. */
+/** RAM for models that run together, in bytes. [needed] is an estimate. */
 data class SharedRam(val available: Long, val needed: Long) {
   val isEnough: Boolean get() = available >= needed
 }
 
-/** One of the two models is new. The other one stays, and [freed] is the model that the new one replaces. */
-data class SharedRamRequest(val added: Model, val kept: Model, val freed: Model? = null)
+/** One model is new. The [kept] ones run next to it, and [freed] is the model that the new one replaces. */
+data class SharedRamRequest(val added: Model, val kept: List<Model>, val freed: Model? = null)
 
 /** An estimate from the file and the selected accelerator. */
 internal fun estimateModelRam(model: Model): Long {
@@ -78,40 +78,51 @@ internal val Model.recommendedPhoneRamGb: Int?
 
 /**
  * Both sums include the RAM that the app uses now, so the user can compare them with the size of
- * both models. They differ by the free RAM and the RAM of the added model.
+ * all models. They differ by the free RAM and the RAM of the added model.
  *
  * @param appUses The measured use. It can miss a model that is in the memory of the GPU, so the
  *   estimate of the loaded models is its minimum.
- * @param kept The estimate of the model that stays. If it is not loaded now, it will need its RAM
+ * @param kept The estimate of the models that stay. A model that is not loaded now will need its RAM
  *   later, so this RAM is not free.
+ * @param keptLoaded The part of [kept] that is loaded now.
  */
-internal fun sharedRam(free: Long, appUses: Long, kept: Long, isKeptLoaded: Boolean, freed: Long, added: Long): SharedRam {
-  val used = maxOf(appUses, freed + if (isKeptLoaded) kept else 0)
-  return SharedRam(available = free + used, needed = maxOf(used - freed, kept) + added)
+internal fun sharedRam(free: Long, appUses: Long, kept: Long, keptLoaded: Long, freed: Long, added: Long): SharedRam {
+  val used = maxOf(appUses, freed + keptLoaded)
+  return SharedRam(available = free + used, needed = used - freed + (kept - keptLoaded) + added)
 }
 
-/** For two models that do not run now, so the free RAM of this moment does not help. */
-internal fun sharedRamOfPhone(phoneRam: Long, first: Model, second: Model) = SharedRam(
+/** For models that do not run now, so the free RAM of this moment does not help. */
+internal fun sharedRamOfPhone(phoneRam: Long, models: List<Model>) = SharedRam(
   available = phoneRam / 100 * MODELS_PERCENT_OF_PHONE_RAM,
-  needed = estimateModelRam(first) + estimateModelRam(second),
+  needed = models.sumOf(::estimateModelRam),
 )
 
 /** Null if Android does not tell it. Reads files in /proc, so do not call it on the main thread. */
 internal fun readSharedRam(context: Context, request: SharedRamRequest): SharedRam? {
   val free = readFreeRam(context) ?: return null
-  // Keep Alive unloads a model until the next request.
-  val isMainMissing = ServerMetrics.isIdleUnloaded.value || ServerMetrics.status.value == ServerStatus.LOADING
-  val missingMain = ServerMetrics.activeModelName.value.takeIf { isMainMissing }
-  val idleSecond = (ServerMetrics.secondaryModel.value as? SecondaryModelState.Running)?.takeIf { it.isIdleUnloaded }?.modelName
-  fun isLoaded(model: Model) = !model.name.equals(missingMain, ignoreCase = true) && model.name != idleSecond
+  val (_, loadedNames) = idleAndLoadedModelNames()
+  fun isLoaded(model: Model) = loadedNames.any { it.equals(model.name, ignoreCase = true) }
   return sharedRam(
     free = free,
     appUses = MemoryReading.read(context).appTotalPssBytes,
-    kept = estimateModelRam(request.kept),
-    isKeptLoaded = isLoaded(request.kept),
+    kept = request.kept.sumOf(::estimateModelRam),
+    keptLoaded = request.kept.filter(::isLoaded).sumOf(::estimateModelRam),
     freed = request.freed?.takeIf(::isLoaded)?.let(::estimateModelRam) ?: 0,
     added = estimateModelRam(request.added),
   )
+}
+
+/** Keep Alive unloads a model until its next request. */
+internal fun idleModelNames(): Set<String> = idleAndLoadedModelNames().first.toSet()
+
+/** Without the models that load or wait now, because their RAM is still free. */
+private fun idleAndLoadedModelNames(): Pair<List<String>, List<String>> {
+  val main = ServerMetrics.activeModelName.value?.takeIf { ServerMetrics.status.value == ServerStatus.RUNNING }
+    ?.let { it to ServerMetrics.isIdleUnloaded.value }
+  val secondary = ServerMetrics.secondaryModels.value.states.values
+    .filterIsInstance<SecondaryModelState.Running>().map { it.modelName to it.isIdleUnloaded }
+  val (idle, loaded) = (listOfNotNull(main) + secondary).partition { (_, isIdle) -> isIdle }
+  return idle.map { it.first } to loaded.map { it.first }
 }
 
 /** The RAM that models can use before Android closes apps, or null if Android does not tell it. */

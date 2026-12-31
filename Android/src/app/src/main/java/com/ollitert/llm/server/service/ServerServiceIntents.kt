@@ -22,6 +22,7 @@ import com.ollitert.llm.server.data.prefs.ClientIpAccessPolicy
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.ModelType
 
 /**
  * Intent-launching entry points for [ServerService], split out of the companion
@@ -57,7 +58,7 @@ fun ServerService.Companion.queueReloadAfterLoad(port: Int, modelName: String, c
       pendingReloadAfterLoad.set(ServerService.Companion.PendingReload(port, modelName, configValues))
     }
 
-fun ServerService.Companion.reload(context: Context, port: Int = DEFAULT_PORT, modelName: String? = null, configValues: Map<String, Any>? = null, secondaryModelName: String? = null): Boolean {
+fun ServerService.Companion.reload(context: Context, port: Int = DEFAULT_PORT, modelName: String? = null, configValues: Map<String, Any>? = null, secondaryModel: Pair<String, ModelType>? = null): Boolean {
       // The request ID is the ownership key. Each delivered intent can consume only
       // its own overrides, even if several reloads are queued before onStartCommand.
       val overrideRequestId =
@@ -66,7 +67,10 @@ fun ServerService.Companion.reload(context: Context, port: Int = DEFAULT_PORT, m
         action = ACTION_RELOAD
         putExtra(EXTRA_PORT, port)
         if (modelName != null) putExtra(EXTRA_MODEL_NAME, modelName)
-        if (secondaryModelName != null) putExtra(EXTRA_SECONDARY_MODEL_NAME, secondaryModelName)
+        secondaryModel?.let { (name, type) ->
+          putExtra(EXTRA_SECONDARY_MODEL_NAME, name)
+          putExtra(EXTRA_SECONDARY_MODEL_TYPE, type.name)
+        }
         if (overrideRequestId != null) putExtra(EXTRA_CONFIG_OVERRIDE_REQUEST_ID, overrideRequestId)
       }
       return try {
@@ -79,9 +83,9 @@ fun ServerService.Companion.reload(context: Context, port: Int = DEFAULT_PORT, m
       }
     }
 
-/** Loads an embedding model next to the main model, or loads it again. Returns false if no main model runs. */
-fun ServerService.Companion.loadSecondaryModel(modelName: String): Boolean {
-      val slot = activeInstance?.secondaryModelSlot ?: return false
+/** Loads a model next to the main model, or loads it again. Returns false if no main model runs. */
+fun ServerService.Companion.loadSecondaryModel(modelName: String, type: ModelType): Boolean {
+      val slot = activeInstance?.secondaryModels?.get(type) ?: return false
       when (ServerMetrics.status.value) {
         ServerStatus.RUNNING -> slot.load(modelName)
         ServerStatus.LOADING -> {
@@ -102,13 +106,13 @@ fun ServerService.Companion.loadSecondaryModel(modelName: String): Boolean {
       return true
     }
 
-fun ServerService.Companion.unloadSecondaryModel() {
-      activeInstance?.secondaryModelSlot?.unload()
+fun ServerService.Companion.unloadSecondaryModel(type: ModelType) {
+      activeInstance?.secondaryModels?.get(type)?.unload()
     }
 
-/** For settings of the secondary model that need no new load. */
-fun ServerService.Companion.updateSecondaryModelConfigValues(modelName: String, configValues: Map<String, Any>) {
-      activeInstance?.secondaryModelSlot?.updateConfigValues(modelName, configValues)
+/** For settings of a secondary model that need no new load. */
+fun ServerService.Companion.updateSecondaryModelConfigValues(modelName: String, type: ModelType, configValues: Map<String, Any>) {
+      activeInstance?.secondaryModels?.get(type)?.updateConfigValues(modelName, configValues)
     }
 
 fun ServerService.Companion.resetKeepAliveTimer(context: Context) {

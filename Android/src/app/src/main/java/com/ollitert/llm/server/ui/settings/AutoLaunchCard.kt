@@ -77,7 +77,7 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
     val second = embeddingModels.find { it.name == secondName }
     val phoneRam = readPhoneRam(context)
     if (main == null || second == null || phoneRam == null) return apply()
-    val ram = sharedRamOfPhone(phoneRam, main, second)
+    val ram = sharedRamOfPhone(phoneRam, listOf(main, second))
     if (ram.isEnough) apply() else ramQuestion = AutoStartRamQuestion(ram, main, second, apply)
   }
 
@@ -270,7 +270,7 @@ internal fun AutoLaunchCard(vm: SettingsViewModel, downloadedModels: List<Model>
     SharedRamWarningAlert(
       ram = question.ram,
       added = question.second,
-      kept = question.main,
+      kept = listOf(question.main),
       canStopAsking = false,
       onProceeded = {
         vm.allowLowRam(question.second.name)

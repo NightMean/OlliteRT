@@ -22,6 +22,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.prefs.ACTION_IN_FLIGHT_DEBOUNCE_MS
 import com.ollitert.llm.server.data.repository.DefaultPreferencesRepository
 import com.ollitert.llm.server.data.repository.DefaultServerStateRepository
@@ -57,7 +58,7 @@ class ServerViewModel @Inject constructor(
   val status = serverStateRepository.status
   val isInferring = serverStateRepository.isInferring
   val activeModelName = serverStateRepository.activeModelName
-  val secondaryModel = serverStateRepository.secondaryModel
+  val secondaryModels = serverStateRepository.secondaryModels
   val embeddingMetrics = serverStateRepository.embeddingMetrics
   val activeModelSize = serverStateRepository.activeModelSize
   val port = serverStateRepository.port
@@ -97,6 +98,9 @@ class ServerViewModel @Inject constructor(
 
   /** Debounce guard to prevent duplicate start/stop/reload intents from rapid taps. */
   private var actionInFlight = false
+
+  /** Per type, because the user can load two models one right after the other. */
+  private val secondaryLoadsInFlight = mutableSetOf<ModelType>()
 
   /**
    * True once launch auto-start was attempted in this process. ViewModels survive
@@ -153,21 +157,24 @@ class ServerViewModel @Inject constructor(
     ServerService.reload(context, port, modelName)
   }
 
-  /** Restarts the server with [modelName] as the main model. The embedding model that runs now loads after it. */
-  fun addChatModel(modelName: String, port: Int = preferencesRepository.getPort()) {
+  /** Restarts the server with [modelName] as the main model. The main model of now loads after it. */
+  fun addChatModel(modelName: String, mainType: ModelType, port: Int = preferencesRepository.getPort()) {
     if (actionInFlight) return
     setActionInFlight()
-    ServerService.reload(context, port, modelName, secondaryModelName = activeModelName.value)
+    ServerService.reload(context, port, modelName, secondaryModel = activeModelName.value?.let { it to mainType })
   }
 
   /** Returns false if the server does not run any more. */
-  fun loadSecondaryModel(modelName: String): Boolean {
-    if (actionInFlight) return true
-    setActionInFlight()
-    return ServerService.loadSecondaryModel(modelName)
+  fun loadSecondaryModel(modelName: String, type: ModelType): Boolean {
+    if (actionInFlight || !secondaryLoadsInFlight.add(type)) return true
+    viewModelScope.launch {
+      delay(ACTION_IN_FLIGHT_DEBOUNCE_MS)
+      secondaryLoadsInFlight -= type
+    }
+    return ServerService.loadSecondaryModel(modelName, type)
   }
 
-  fun unloadSecondaryModel() = ServerService.unloadSecondaryModel()
+  fun unloadSecondaryModel(type: ModelType) = ServerService.unloadSecondaryModel(type)
 
   fun getBearerToken(): String = preferencesRepository.getBearerToken()
   fun getCorsAllowedOrigins(): String = preferencesRepository.getCorsAllowedOrigins()

@@ -23,6 +23,7 @@ import com.ollitert.llm.server.service.inference.*
 import android.content.Context
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.data.allowlist.ModelCatalogMerger
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
@@ -124,7 +125,7 @@ class ModelLifecycleSelectModelTest {
   fun aRequestForTheModelOfTheOtherTypeNamesTheRightOne() {
     val embedder = Model(name = "Embedder", capabilities = setOf(ModelCapability.EMBEDDING))
     fun error(active: Model, neighbor: Model) =
-      (selectByName(active, neighbor.name.lowercase(), neighbor.name) as ModelLifecycle.ModelSelection.Error).message
+      (selectByName(active, neighbor.name.lowercase(), mapOf(active.name to active.type, neighbor.name to neighbor.type)) as ModelLifecycle.ModelSelection.Error).message
 
     assertTrue(error(active = testModel, neighbor = embedder).startsWith("'Embedder' is an embedding model and cannot chat"))
     assertTrue(error(active = embedder, neighbor = testModel).startsWith("'Gemma-4-E2B-it' is a chat model"))

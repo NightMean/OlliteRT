@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.prefs.UI_TIMER_TICK_MS
 import com.ollitert.llm.server.data.prefs.formatHostForUrl
 import com.ollitert.llm.server.ui.common.SCREEN_CONTENT_MAX_WIDTH
@@ -60,9 +61,9 @@ import java.util.Locale
 @Composable
 fun StatusScreen(
   serverViewModel: ServerViewModel,
-  isMainEmbedding: Boolean,
+  mainType: ModelType,
   onReloadModel: () -> Unit,
-  onReloadSecondaryModel: (String) -> Unit,
+  onReloadSecondaryModel: (name: String, type: ModelType) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val status by serverViewModel.status.collectAsStateWithLifecycle()
@@ -96,7 +97,7 @@ fun StatusScreen(
   val isIdleUnloaded by serverViewModel.isIdleUnloaded.collectAsStateWithLifecycle()
   val loadingStartedAtElapsedMs by serverViewModel.loadingStartedAtElapsedMs.collectAsStateWithLifecycle()
   val lastError by serverViewModel.lastError.collectAsStateWithLifecycle()
-  val secondaryModel by serverViewModel.secondaryModel.collectAsStateWithLifecycle()
+  val secondaryModels by serverViewModel.secondaryModels.collectAsStateWithLifecycle()
   val embeddingMetrics by serverViewModel.embeddingMetrics.collectAsStateWithLifecycle()
 
   val isStopped = status == ServerStatus.STOPPED
@@ -115,7 +116,6 @@ fun StatusScreen(
   }
 
   val loadingElapsedSeconds = elapsedSecondsSince(loadingStartedAtElapsedMs)
-  val secondLoadingElapsedSeconds = elapsedSecondsSince((secondaryModel as? SecondaryModelState.Loading)?.startedAtElapsedMs ?: 0L)
 
   var authOn by remember { mutableStateOf(serverViewModel.getBearerToken().isNotBlank()) }
   var corsOrigins by remember { mutableStateOf(serverViewModel.getCorsAllowedOrigins()) }
@@ -131,7 +131,7 @@ fun StatusScreen(
   }
 
   var showReloadDialog by remember { mutableStateOf(false) }
-  var secondaryModelToReload by remember { mutableStateOf<String?>(null) }
+  var secondaryModelToReload by remember { mutableStateOf<Pair<String, ModelType>?>(null) }
 
   val endpointUrl = bindAddress?.let { "http://${formatHostForUrl(it)}:$port/v1" }
 
@@ -192,14 +192,13 @@ fun StatusScreen(
         loadingElapsedSeconds = loadingElapsedSeconds,
         lastError = lastError,
         onReloadClick = { showReloadDialog = true },
-        isEmbedding = isMainEmbedding,
-        second = secondaryModel,
-        secondLoadingElapsedSeconds = secondLoadingElapsedSeconds,
-        onReloadSecondaryClick = {
-          when (val second = secondaryModel) {
-            is SecondaryModelState.Running -> secondaryModelToReload = second.modelName
+        mainType = mainType,
+        secondary = secondaryModels,
+        onReloadSecondaryClick = { type ->
+          when (val state = secondaryModels[type]) {
+            is SecondaryModelState.Running -> secondaryModelToReload = state.modelName to type
             // There are no requests to interrupt.
-            is SecondaryModelState.Failed -> onReloadSecondaryModel(second.modelName)
+            is SecondaryModelState.Failed -> onReloadSecondaryModel(state.modelName, type)
             else -> Unit
           }
         },
@@ -238,8 +237,8 @@ fun StatusScreen(
         avgLatencyMs = avgLatencyMs,
         peakLatencyMs = peakLatencyMs,
         embedding = embeddingMetrics,
-        isMainEmbedding = isMainEmbedding,
-        showEmbeddings = secondaryModel is SecondaryModelState.Running || embeddingMetrics.requests > 0,
+        isMainEmbedding = mainType == ModelType.EMBEDDING,
+        showEmbeddings = secondaryModels[ModelType.EMBEDDING] is SecondaryModelState.Running || embeddingMetrics.requests > 0,
       )
     }
   }
@@ -255,12 +254,12 @@ fun StatusScreen(
     )
   }
 
-  secondaryModelToReload?.let { name ->
+  secondaryModelToReload?.let { (name, type) ->
     ReloadModelConfirmDialog(
-      text = stringResource(R.string.status_dialog_reload_embedding_body, name),
+      text = stringResource(R.string.status_dialog_reload_secondary_body, name),
       onConfirm = {
         secondaryModelToReload = null
-        onReloadSecondaryModel(name)
+        onReloadSecondaryModel(name, type)
       },
       onDismiss = { secondaryModelToReload = null },
     )
@@ -269,7 +268,7 @@ fun StatusScreen(
 
 /** Counts up every second, or stays 0 if [startedAtElapsedMs] is 0. */
 @Composable
-private fun elapsedSecondsSince(startedAtElapsedMs: Long): Long {
+internal fun elapsedSecondsSince(startedAtElapsedMs: Long): Long {
   var seconds by remember { mutableLongStateOf(0L) }
   LaunchedEffect(startedAtElapsedMs) {
     if (startedAtElapsedMs > 0) {

@@ -25,9 +25,9 @@ import com.ollitert.llm.server.data.model.isSpeech
 import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 import com.ollitert.llm.server.service.thermal.toJson
+import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerMetrics
-import com.ollitert.llm.server.common.availableName
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -112,26 +112,25 @@ private fun modelItems(activeModel: Model?, idleUnloadedModelName: String?): Lis
     LlmHttpModelItem(
       id = it,
       created = ServerMetrics.modelCreatedAtEpoch.value,
-      capabilities = ServerMetrics.mainModelType.value.let {
-        LlmHttpModelCapabilities(
-          embedding = it == ModelType.EMBEDDING,
-          speech_to_text = it == ModelType.SPEECH_TO_TEXT,
-          text_to_speech = it == ModelType.TEXT_TO_SPEECH,
-        )
-      },
+      capabilities = capabilitiesOf(ServerMetrics.mainModelType.value),
     )
   }
-  val secondState = ServerMetrics.secondaryModel.value
-  val second = secondState.availableName?.let {
+  val secondary = ServerMetrics.secondaryModels.value
+  return listOfNotNull(main) + secondary.available.map { (name, type) ->
     LlmHttpModelItem(
-      id = it,
+      id = name,
       created = ServerMetrics.modelCreatedAtEpoch.value,
-      capabilities = LlmHttpModelCapabilities(embedding = true),
-      update_available = secondState.hasUpdate,
+      capabilities = capabilitiesOf(type),
+      update_available = secondary[type].hasUpdate,
     )
   }
-  return listOfNotNull(main, second)
 }
+
+private fun capabilitiesOf(type: ModelType) = LlmHttpModelCapabilities(
+  embedding = type == ModelType.EMBEDDING,
+  speech_to_text = type == ModelType.SPEECH_TO_TEXT,
+  text_to_speech = type == ModelType.TEXT_TO_SPEECH,
+)
 
 /** The start of the field names of each type that is not chat. */
 private val HEALTH_KEYS = mapOf(
@@ -145,15 +144,13 @@ private val SecondaryModelState.hasUpdate get() = (this as? SecondaryModelState.
 /** The model of a [type] other than chat and its state, in the words of the main "status" field. */
 private fun modelStatus(type: ModelType, mainName: String?, mainStatus: String): Pair<String, String>? {
   if (ServerMetrics.mainModelType.value == type) return mainName?.let { it to mainStatus }
-  return if (type == ModelType.EMBEDDING) secondaryModelStatus() else null
-}
-
-private fun secondaryModelStatus(): Pair<String, String>? = when (val second = ServerMetrics.secondaryModel.value) {
-  SecondaryModelState.None -> null
-  is SecondaryModelState.Waiting -> second.modelName to "loading"
-  is SecondaryModelState.Loading -> second.modelName to "loading"
-  is SecondaryModelState.Running -> second.modelName to if (second.isIdleUnloaded) "idle" else "ok"
-  is SecondaryModelState.Failed -> second.modelName to "error"
+  return when (val state = ServerMetrics.secondaryModels.value[type]) {
+    SecondaryModelState.None -> null
+    is SecondaryModelState.Waiting -> state.modelName to "loading"
+    is SecondaryModelState.Loading -> state.modelName to "loading"
+    is SecondaryModelState.Running -> state.modelName to if (state.isIdleUnloaded) "idle" else "ok"
+    is SecondaryModelState.Failed -> state.modelName to "error"
+  }
 }
 
 /**
@@ -207,7 +204,7 @@ object PayloadBuilders {
         put("allowlist_source", JsonPrimitive(modelCatalogMerger.lastSource))
       }
       val modelUpdateAvailable = (activeModel != null && activeModel.updatable && !activeModel.downloadRefused) ||
-        ServerMetrics.secondaryModel.value.hasUpdate
+        ServerMetrics.secondaryModels.value.states.values.any { it.hasUpdate }
       put("model_update_available", JsonPrimitive(modelUpdateAvailable))
       put("compatibility", JsonPrimitive("openai"))
       put("endpoints", JsonArray(listOf(
@@ -336,7 +333,7 @@ object PayloadBuilders {
       put("top_p", JsonPrimitive(inferenceConfig.configTopP()?.toDouble() ?: 0.0))
       put("thinking_enabled", JsonPrimitive(inferenceConfig.configThinkingEnabled() ?: false))
       put("thinking_budget", JsonPrimitive(inferenceConfig.thinkingBudgetTokens() ?: 0))
-      ServerMetrics.mainEmbeddingSettings.value?.vectorSize?.let { put("vector_size", JsonPrimitive(it)) }
+      (ServerMetrics.mainSettings.value as? EmbeddingSettings)?.vectorSize?.let { put("vector_size", JsonPrimitive(it)) }
       // Keep the field present after a clear so clients can distinguish an
       // intentionally random seed from a server that lacks this setting.
       put("default_seed", ServerPrefs.getDefaultSeed(context)?.let(::JsonPrimitive) ?: JsonNull)

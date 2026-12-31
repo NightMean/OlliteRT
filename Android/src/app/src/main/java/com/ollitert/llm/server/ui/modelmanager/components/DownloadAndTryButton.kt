@@ -82,7 +82,8 @@ import com.ollitert.llm.server.common.isWifiConnected
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
-import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.data.model.isChat
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.runtime.npu.usesNpu
 import com.ollitert.llm.server.ui.common.ErrorAlertDialog
@@ -286,7 +287,7 @@ fun DownloadAndTryButton(
   val withEnoughSharedRam = rememberSharedRamCheck()
   val checkMemoryAndClickDownloadButton = {
     val request = if (needToDownloadFirst) null else neighborsAfterStart(model, running, startAdds)?.let { neighbors ->
-      modelManagerViewModel.getModelByName(neighbors.kept)?.let { kept ->
+      neighbors.kept.mapNotNull(modelManagerViewModel::getModelByName).takeIf { it.isNotEmpty() }?.let { kept ->
         SharedRamRequest(added = model, kept = kept, freed = neighbors.freed?.let(modelManagerViewModel::getModelByName))
       }
     }
@@ -327,7 +328,7 @@ fun DownloadAndTryButton(
         containerColor = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.error,
         onClick = {
-          if (!stopsServer) runActions?.stopSecond?.invoke()
+          if (!stopsServer) runActions?.stopSecondary?.invoke(model.type)
           else if (RequestLogStore.entries.value.any { it.isPending }) showStopActiveDialog = true
           else runActions?.stopServer?.invoke()
         },
@@ -351,7 +352,7 @@ fun DownloadAndTryButton(
             maxFontSize = maxFontSize,
           )
           if (cardState is ModelCardState.SwitchOrAdd) ModelRunButton(
-            textRes = if (model.isEmbedding) R.string.button_add_secondary_model else R.string.button_add_chat_model,
+            textRes = if (model.isChat) R.string.button_add_chat_model else R.string.button_add_secondary_model,
             icon = Icons.Rounded.Add,
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,

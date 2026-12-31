@@ -406,7 +406,7 @@ class PayloadBuildersTest {
   fun modelEndpointsShowTheEmbeddingModelNextToTheChatModel() {
     val json = Json { encodeDefaults = true }
     fun list(second: SecondaryModelState): List<Pair<String, Boolean>> {
-      ServerMetrics.setSecondaryModel(second)
+      ServerMetrics.setSecondaryModel(ModelType.EMBEDDING, second)
       val body = PayloadBuilders.modelsList(Model(name = "Chat"), idleUnloadedModelName = null, json)
       return Json.decodeFromString<LlmHttpModelList>(body).data.map { it.id to it.capabilities.embedding }
     }
@@ -417,6 +417,8 @@ class PayloadBuildersTest {
       assertEquals(listOf("Chat" to false, "Embed" to true), list(running))
       // An idle model loads again with the next request.
       assertEquals(listOf("Chat" to false, "Embed" to true), list(running.copy(isIdleUnloaded = true)))
+      ServerMetrics.setSecondaryModel(ModelType.SPEECH_TO_TEXT, SecondaryModelState.Running("Listener"))
+      assertEquals(listOf("Chat" to false, "Embed" to true, "Listener" to false), list(running))
       assertNotNull(PayloadBuilders.modelDetail(null, "embed", json, idleUnloadedModelName = "Chat"))
       assertNotNull(PayloadBuilders.modelDetail(null, "chat", json, idleUnloadedModelName = "Chat"))
       assertNull(PayloadBuilders.modelDetail(null, "other", json, idleUnloadedModelName = "Chat"))
@@ -433,12 +435,12 @@ class PayloadBuildersTest {
     }
     try {
       assertEquals(null to null, embedding())
-      ServerMetrics.setSecondaryModel(SecondaryModelState.Running("Embed"))
+      ServerMetrics.setSecondaryModel(ModelType.EMBEDDING, SecondaryModelState.Running("Embed"))
       assertEquals("Embed" to "ok", embedding())
-      ServerMetrics.setSecondaryModel(SecondaryModelState.Failed("Embed", "text"))
+      ServerMetrics.setSecondaryModel(ModelType.EMBEDDING, SecondaryModelState.Failed("Embed", "text"))
       assertEquals("Embed" to "error", embedding())
 
-      ServerMetrics.setSecondaryModel(SecondaryModelState.None)
+      ServerMetrics.setSecondaryModel(ModelType.EMBEDDING, SecondaryModelState.None)
       ServerMetrics.setMainModel(ModelType.EMBEDDING)
       assertEquals("Main" to "stopped", embedding(mainName = "Main"))
       // Anthropic clients can only chat.

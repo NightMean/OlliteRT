@@ -16,6 +16,8 @@
 
 package com.ollitert.llm.server.floatingmonitor
 
+import com.ollitert.llm.server.common.SecondaryModels
+import com.ollitert.llm.server.common.NonChatSettings
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
@@ -30,13 +32,11 @@ import android.view.WindowManager
 import com.ollitert.llm.server.MainActivity
 import com.ollitert.llm.server.OlliteRTLifecycleProvider
 import com.ollitert.llm.server.common.EmbeddingMetrics
-import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.common.FloatingInferenceSettings
 import com.ollitert.llm.server.common.FloatingMonitorBounds
 import com.ollitert.llm.server.common.FloatingMonitorPlacement
 import com.ollitert.llm.server.common.FloatingMonitorRest
 import com.ollitert.llm.server.common.ModelLoadPhase
-import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.service.thermal.ThermalGuard
@@ -69,8 +69,8 @@ internal data class FloatingMonitorSnapshot(
   val startedAtElapsedMs: Long = 0L,
   val inferenceSettings: FloatingInferenceSettings = FloatingInferenceSettings(),
   /** Null if the main model is a chat model. */
-  val mainEmbedding: EmbeddingSettings? = null,
-  val secondaryModel: SecondaryModelState = SecondaryModelState.None,
+  val mainSettings: NonChatSettings? = null,
+  val secondaryModels: SecondaryModels = SecondaryModels(),
   val embeddingMetrics: EmbeddingMetrics = EmbeddingMetrics(),
 )
 
@@ -104,8 +104,8 @@ class FloatingMonitorController @Inject constructor(
     observe(ServerMetrics.errorCount) { snapshot = snapshot.copy(errorCount = it) }
     observe(ServerMetrics.startedAtElapsedMs) { snapshot = snapshot.copy(startedAtElapsedMs = it) }
     observe(ServerMetrics.inferenceSettings) { snapshot = snapshot.copy(inferenceSettings = it) }
-    observe(ServerMetrics.mainEmbeddingSettings) { snapshot = snapshot.copy(mainEmbedding = it) }
-    observe(ServerMetrics.secondaryModel) { snapshot = snapshot.copy(secondaryModel = it) }
+    observe(ServerMetrics.mainSettings) { snapshot = snapshot.copy(mainSettings = it) }
+    observe(ServerMetrics.secondaryModels) { snapshot = snapshot.copy(secondaryModels = it) }
     observe(ServerMetrics.embeddingMetrics) { snapshot = snapshot.copy(embeddingMetrics = it) }
     observe(lifecycleProvider.appInForeground) { reconcile() }
     reconcile()

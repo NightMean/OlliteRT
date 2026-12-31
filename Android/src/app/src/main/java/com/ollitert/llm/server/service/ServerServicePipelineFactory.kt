@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service
 
+import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.service.http.NonChatRequestRunner
@@ -63,6 +64,7 @@ object ServerServicePipelineFactory {
     emitDebugStackTrace: (Throwable, String, String?) -> Unit,
     buildSystemInstruction: (String) -> Contents?,
     acquireModel: (type: ModelType, requestedModel: String?) -> ModelAccess,
+    currentSpeaker: () -> Model?,
   ): ServerPipeline {
     val executor = Executors.newSingleThreadExecutor()
     val runner = InferenceRunner(
@@ -115,9 +117,7 @@ object ServerServicePipelineFactory {
       audioTranscriptionHandler = audioTranscriptionHandler,
       anthropicEndpointHandlers = anthropicEndpointHandlers,
       embeddingsHandler = EmbeddingsHandler(json, nonChatRunner),
-      textToSpeechHandler = TextToSpeechHandler(json, nonChatRunner) {
-        modelLifecycle.currentModel?.takeIf { it.type == ModelType.TEXT_TO_SPEECH }
-      },
+      textToSpeechHandler = TextToSpeechHandler(json, nonChatRunner, currentSpeaker),
       speechToTextHandler = SpeechToTextHandler(nonChatRunner),
     )
     return ServerPipeline(executor = executor, runner = runner, server = server)

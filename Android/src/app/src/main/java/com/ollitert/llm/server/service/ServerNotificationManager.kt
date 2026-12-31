@@ -35,7 +35,8 @@ import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_LONG_CHARS
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
-import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.formatHostForUrl
@@ -53,7 +54,7 @@ data class LoadNotificationState(
 
 private data class RunningNotificationState(
   val modelName: String,
-  val isEmbedding: Boolean,
+  val modelType: ModelType,
   val contentIntent: PendingIntent,
   val stopIntent: PendingIntent,
   val copyIntent: PendingIntent,
@@ -90,12 +91,12 @@ class ServerNotificationManager(private val context: Context, private val therma
       }
   }
 
-  internal suspend fun observeSecondaryModelChanges() {
-    ServerMetrics.secondaryModel.collect {
+  internal suspend fun observeSecondaryModels() {
+    ServerMetrics.secondaryModels.collect {
       try {
         refreshRunning()
       } catch (e: RuntimeException) {
-        Log.w(TAG, "Could not show the secondary model in the notification", e)
+        Log.w(TAG, "Could not show the secondary models in the notification", e)
       }
     }
   }
@@ -200,7 +201,7 @@ class ServerNotificationManager(private val context: Context, private val therma
     if (activeLoad !== notifState) return
     runningNotificationState = RunningNotificationState(
       modelName = model.name,
-      isEmbedding = model.isEmbedding,
+      modelType = model.type,
       contentIntent = notifState.contentIntent,
       stopIntent = notifState.stopIntent,
       copyIntent = notifState.copyIntent,
@@ -243,8 +244,8 @@ class ServerNotificationManager(private val context: Context, private val therma
     NotificationHelper.refreshRunning(
       context = context,
       modelName = state.modelName,
-      isEmbedding = state.isEmbedding,
-      secondaryModel = ServerMetrics.secondaryModel.value,
+      modelType = state.modelType,
+      secondaryModels = ServerMetrics.secondaryModels.value,
       endpointUrl = state.endpointUrl,
       contentIntent = state.contentIntent,
       stopIntent = state.stopIntent,

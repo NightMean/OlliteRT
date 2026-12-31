@@ -18,10 +18,8 @@
 package com.ollitert.llm.server.service.inference
 
 import com.ollitert.llm.server.common.ServerMetrics
-import com.ollitert.llm.server.common.availableName
 import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.model.isChat
-import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.model.isThinkingEnabled
 import com.ollitert.llm.server.data.model.type
@@ -60,7 +58,7 @@ import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.runtime.NonChatModelLoader
 import com.ollitert.llm.server.runtime.LlmModelInstance
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
-import com.ollitert.llm.server.runtime.activeEmbeddingSettings
+import com.ollitert.llm.server.runtime.activeSettings
 import com.ollitert.llm.server.runtime.npu.NpuRuntime
 import com.ollitert.llm.server.runtime.npu.usesNpu
 import kotlinx.coroutines.CoroutineScope
@@ -574,7 +572,7 @@ class ModelLifecycle(
     ServerMetrics.setThinkingEnabled(model.isThinkingEnabled)
     ServerMetrics.setSpeculativeDecodingEnabled(model.isSpeculativeDecodingEnabled)
     ServerMetrics.setInferenceSettings(model.configValues)
-    ServerMetrics.setMainModel(model.type, model.activeEmbeddingSettings)
+    ServerMetrics.setMainModel(model.type, model.activeSettings)
   }
 
   /**
@@ -825,7 +823,7 @@ class ModelLifecycle(
         ?: return ModelSelection.Error(503, "No model is currently loaded")
 
       wrongTypeError(active, type)?.let { return it }
-      return selectByName(active, requestedModel, neighborName = if (type != ModelType.CHAT) null else ServerMetrics.secondaryModel.value.availableName)
+      return selectByName(active, requestedModel, neighbors = availableModels())
     }
   }
 
@@ -885,10 +883,10 @@ class ModelLifecycle(
 /**
  * A client can leave the name out, or write it in another way (e.g. "gemma-4-e2b" for "Gemma_4_E2B_it").
  *
- * @param neighborName The model of the other type that runs next to [active]. The client can see it in
- *   the model list, so an error must not say that it is not loaded.
+ * @param neighbors The models of other types that run next to [active]. The client can see them in
+ *   the model list, so an error must not say that they are not loaded.
  */
-internal fun selectByName(active: Model, requestedModel: String?, neighborName: String?): ModelLifecycle.ModelSelection {
+internal fun selectByName(active: Model, requestedModel: String?, neighbors: Map<String, ModelType>): ModelLifecycle.ModelSelection {
   val requested = requestedModel?.trim().orEmpty()
   if (requested.isEmpty() || requested.equals("local", ignoreCase = true) ||
     requested.equals("default", ignoreCase = true)
@@ -905,11 +903,11 @@ internal fun selectByName(active: Model, requestedModel: String?, neighborName: 
   if (requestedKey == activeKey || requestedKey == legacyStorageKey) {
     return ModelLifecycle.ModelSelection.Ok(active)
   }
-  if (neighborName != null && requestedKey == BridgeUtils.normalizeModelKey(neighborName)) {
+  neighbors.entries.find { (name, type) -> type != active.type && requestedKey == BridgeUtils.normalizeModelKey(name) }?.let { (name, type) ->
     return ModelLifecycle.ModelSelection.Error(
       400,
-      if (active.isEmbedding) "'$neighborName' is a chat model and cannot make embeddings. Please select '${active.name}' for them."
-      else "${cannotChatText(neighborName, ModelType.EMBEDDING)}, or select '${active.name}' to chat.",
+      if (active.isChat) "${cannotChatText(name, type)}, or select '${active.name}' to chat."
+      else "'$name' is a ${type.label} model. Please select the ${active.type.label} model '${active.name}' for this request.",
     )
   }
   return ModelLifecycle.ModelSelection.Error(

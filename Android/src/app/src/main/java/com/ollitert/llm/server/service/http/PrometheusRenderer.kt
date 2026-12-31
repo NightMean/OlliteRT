@@ -19,7 +19,6 @@ package com.ollitert.llm.server.service.http
 import android.os.SystemClock
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
-import com.ollitert.llm.server.common.availableName
 import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.model.isSpeech
 import com.ollitert.llm.server.service.*
@@ -224,14 +223,14 @@ object PrometheusRenderer {
     gauge(
       "ollitert_embedding_model_available",
       "Whether an embedding model can answer requests (0 or 1). An idle model loads again with the next request.",
-      if (isEmbeddingModelAvailable()) 1L else 0L,
+      if (isAvailable(ModelType.EMBEDDING)) 1L else 0L,
     )
 
     for (type in ModelType.entries) if (type.isSpeech) {
       gauge(
         "ollitert_${type.name.lowercase(Locale.US)}_model_available",
         "Whether a ${type.label} model can answer requests (0 or 1). An idle model loads again with the next request.",
-        if (isMainModelAvailable(type)) 1L else 0L,
+        if (isAvailable(type)) 1L else 0L,
       )
     }
 
@@ -294,11 +293,9 @@ object PrometheusRenderer {
     }
   }
 
-  private fun isEmbeddingModelAvailable(): Boolean =
-    ServerMetrics.secondaryModel.value.availableName != null || isMainModelAvailable(ModelType.EMBEDDING)
-
-  private fun isMainModelAvailable(type: ModelType): Boolean =
-    ServerMetrics.status.value == ServerStatus.RUNNING && ServerMetrics.mainModelType.value == type
+  private fun isAvailable(type: ModelType): Boolean =
+    type in ServerMetrics.secondaryModels.value.available.values ||
+      (ServerMetrics.status.value == ServerStatus.RUNNING && ServerMetrics.mainModelType.value == type)
 
   // ── Helpers ────────────────────────────────────────────────────────────
 

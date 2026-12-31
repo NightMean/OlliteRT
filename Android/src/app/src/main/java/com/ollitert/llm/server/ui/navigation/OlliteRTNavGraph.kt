@@ -20,7 +20,9 @@ package com.ollitert.llm.server.ui.navigation
 import android.widget.Toast
 import com.ollitert.llm.server.ui.modelmanager.components.ModelRunActions
 import com.ollitert.llm.server.ui.modelmanager.RunningModels
-import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.isChat
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.R
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
@@ -112,7 +114,7 @@ private fun AnimatedContentTransitionScope<*>.slideInLeft(): EnterTransition =
 private fun AnimatedContentTransitionScope<*>.slideOutRight(): ExitTransition =
   slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Right, exitTween())
 
-private fun List<Model>.isEmbedding(name: String?) = any { it.name == name && it.isEmbedding }
+private fun List<Model>.typeOf(name: String?) = find { it.name == name }?.type ?: ModelType.CHAT
 
 private fun activeDownloadsByRepoId(
   models: List<Model>,
@@ -226,7 +228,7 @@ fun OlliteRTNavHost(
       val serverStatus by serverViewModel.status.collectAsStateWithLifecycle()
       val activeModelName by serverViewModel.activeModelName.collectAsStateWithLifecycle()
       val lastError by serverViewModel.lastError.collectAsStateWithLifecycle()
-      val secondaryModel by serverViewModel.secondaryModel.collectAsStateWithLifecycle()
+      val secondaryModels by serverViewModel.secondaryModels.collectAsStateWithLifecycle()
       val modelsUiState by modelManagerViewModel.uiState.collectAsStateWithLifecycle()
       ModelManagerScreen(
         viewModel = modelManagerViewModel,
@@ -250,22 +252,22 @@ fun OlliteRTNavHost(
         running = RunningModels(
           status = serverStatus,
           mainName = activeModelName,
-          isMainEmbedding = modelsUiState.models.isEmbedding(activeModelName),
+          mainType = modelsUiState.models.typeOf(activeModelName),
           lastError = lastError,
-          second = secondaryModel,
+          secondary = secondaryModels,
         ),
         runActions = ModelRunActions(
           stopServer = { serverViewModel.stopServer() },
           add = { model ->
             withNpuReady(model.usesNpu) {
               // A dialog can stay open while the server stops.
-              if (!model.isEmbedding) serverViewModel.addChatModel(model.name)
-              else if (!serverViewModel.loadSecondaryModel(model.name)) {
+              if (model.isChat) serverViewModel.addChatModel(model.name, mainType = modelsUiState.models.typeOf(activeModelName))
+              else if (!serverViewModel.loadSecondaryModel(model.name, model.type)) {
                 Toast.makeText(context, R.string.toast_secondary_model_needs_server, Toast.LENGTH_LONG).show()
               }
             }
           },
-          stopSecond = { serverViewModel.unloadSecondaryModel() },
+          stopSecondary = serverViewModel::unloadSecondaryModel,
         ),
         onSwitchModel = { model ->
           withNpuReady(model.usesNpu) {
@@ -302,24 +304,25 @@ fun OlliteRTNavHost(
       val withEnoughSharedRam = rememberSharedRamCheck()
       StatusScreen(
         serverViewModel = serverViewModel,
-        isMainEmbedding = modelsUiState.models.isEmbedding(activeModelName),
+        mainType = modelsUiState.models.typeOf(activeModelName),
         onReloadModel = {
           // Reload the model atomically within the service (clean up old model, then re-init)
           serverViewModel.reloadServer()
         },
-        onReloadSecondaryModel = { name ->
+        onReloadSecondaryModel = { name, type ->
           val load = {
             // The server can stop while a question is open.
-            if (!serverViewModel.loadSecondaryModel(name)) {
+            if (!serverViewModel.loadSecondaryModel(name, type)) {
               Toast.makeText(context, R.string.toast_secondary_model_needs_server, Toast.LENGTH_LONG).show()
             }
           }
           val model = modelManagerViewModel.getModelByName(name)
-          val main = activeModelName?.let(modelManagerViewModel::getModelByName)
-          if (model == null || main == null) load()
+          val secondary = serverViewModel.secondaryModels.value
+          val neighbors = (listOfNotNull(activeModelName) + secondary.activeNames - name).mapNotNull(modelManagerViewModel::getModelByName)
+          if (model == null || neighbors.isEmpty()) load()
           else {
-            val isRunning = serverViewModel.secondaryModel.value is SecondaryModelState.Running
-            withEnoughSharedRam(SharedRamRequest(added = model, kept = main, freed = model.takeIf { isRunning })) { load() }
+            val isRunning = secondary[type] is SecondaryModelState.Running
+            withEnoughSharedRam(SharedRamRequest(added = model, kept = neighbors, freed = model.takeIf { isRunning })) { load() }
           }
         },
       )

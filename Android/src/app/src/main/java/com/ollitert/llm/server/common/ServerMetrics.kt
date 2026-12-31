@@ -65,9 +65,9 @@ object ServerMetrics {
   private val _activeModelName = sessionFlow<String?>(null)
   val activeModelName: StateFlow<String?> = _activeModelName.asStateFlow()
 
-  // Not a session flow, because this model stays loaded while the server changes its main model.
-  private val _secondaryModel = MutableStateFlow<SecondaryModelState>(SecondaryModelState.None)
-  val secondaryModel: StateFlow<SecondaryModelState> = _secondaryModel.asStateFlow()
+  // Not a session flow, because these models stay loaded while the server changes its main model.
+  private val _secondaryModels = MutableStateFlow(SecondaryModels())
+  val secondaryModels: StateFlow<SecondaryModels> = _secondaryModels.asStateFlow()
 
   // App-level state — not reset on server stop, only on resetForTesting()
   private val _port = MutableStateFlow(SERVER_DEFAULT_PORT)
@@ -258,9 +258,9 @@ object ServerMetrics {
   private val _mainModelType = sessionFlow(ModelType.CHAT)
   val mainModelType: StateFlow<ModelType> = _mainModelType.asStateFlow()
 
-  /** The sizes of the main model if it is an embedding model, or null for another model. */
-  private val _mainEmbeddingSettings = sessionFlow<EmbeddingSettings?>(null)
-  val mainEmbeddingSettings: StateFlow<EmbeddingSettings?> = _mainEmbeddingSettings.asStateFlow()
+  /** The settings of the main model if it cannot chat and has settings. See [inferenceSettings] for a chat model. */
+  private val _mainSettings = sessionFlow<NonChatSettings?>(null)
+  val mainSettings: StateFlow<NonChatSettings?> = _mainSettings.asStateFlow()
 
   /** Human-readable error message when status is ERROR, or null. */
   private val _lastError = MutableStateFlow<String?>(null)
@@ -396,8 +396,8 @@ object ServerMetrics {
   /** A [message] with the text of an exception needs its own [loggableMessage]. */
   @Synchronized fun onServerError(message: String? = null, loggableMessage: String? = message) {
     loggableLastError = loggableMessage
-    // Without a main model, it would wait forever.
-    if (_secondaryModel.value is SecondaryModelState.Waiting) _secondaryModel.value = SecondaryModelState.None
+    // Without a main model, they would wait forever.
+    clearSecondaryModels { it is SecondaryModelState.Waiting }
     applyLifecycleState(stateMachine.process(ServerLifecycleEvent.ErrorOccurred(message)))
   }
 
@@ -411,13 +411,15 @@ object ServerMetrics {
     }
   }
 
-  @Synchronized fun setSecondaryModel(state: SecondaryModelState) {
-    _secondaryModel.value = state
+  @Synchronized fun setSecondaryModel(type: ModelType, state: SecondaryModelState) {
+    _secondaryModels.value = _secondaryModels.value.with(type, state)
   }
 
-  private fun clearSecondaryModelError(modelName: String?) {
-    val second = _secondaryModel.value
-    if (second is SecondaryModelState.Failed && second.modelName == modelName) _secondaryModel.value = SecondaryModelState.None
+  private fun clearSecondaryModelError(modelName: String?) =
+    clearSecondaryModels { it is SecondaryModelState.Failed && it.modelName == modelName }
+
+  private fun clearSecondaryModels(condition: (SecondaryModelState) -> Boolean) {
+    for ((type, state) in _secondaryModels.value.states) if (condition(state)) setSecondaryModel(type, SecondaryModelState.None)
   }
 
   fun incrementRequestCount() {
@@ -499,10 +501,9 @@ object ServerMetrics {
     )
   }
 
-  /** @param embeddingSettings null for a model that is not an embedding model */
-  fun setMainModel(type: ModelType, embeddingSettings: EmbeddingSettings? = null) {
+  fun setMainModel(type: ModelType, settings: NonChatSettings? = null) {
     _mainModelType.value = type
-    _mainEmbeddingSettings.value = embeddingSettings
+    _mainSettings.value = settings
   }
 
   fun recordModelLoadTime(ms: Long) {
@@ -623,7 +624,7 @@ object ServerMetrics {
   @Synchronized fun resetForTesting() {
     onServerStopped()
     stateMachine.reset()
-    _secondaryModel.value = SecondaryModelState.None
+    _secondaryModels.value = SecondaryModels()
     _availableUpdateVersion.value = null
     _availableUpdateUrl.value = null
     _port.value = SERVER_DEFAULT_PORT

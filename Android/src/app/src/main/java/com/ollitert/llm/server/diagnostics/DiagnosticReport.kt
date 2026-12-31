@@ -96,10 +96,9 @@ private fun serverFacts(): Map<String, String> = with(ServerMetrics) {
   mapOf(
     "status" to status.value.name,
     "model" to activeModelName.value.toString(),
-    "secondary_model" to when (val second = secondaryModel.value) {
-      is SecondaryModelState.Failed -> "${second.modelName} (failed)"
-      else -> second.activeName.toString()
-    },
+    "secondary_models" to secondaryModels.value.states.entries.joinToString { (type, state) ->
+      "${type.name}: " + if (state is SecondaryModelState.Failed) "${state.modelName} (failed)" else state.activeName
+    }.ifEmpty { "none" },
     "backend" to activeAccelerator.value.toString(),
     "running_seconds" to if (startedAtElapsedMs.value > 0) secondsSince(startedAtElapsedMs.value) else "0",
     "model_load_ms" to modelLoadTimeMs.value.toString(),

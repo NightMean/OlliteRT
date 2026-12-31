@@ -54,9 +54,13 @@
   <string name="memory_warning_title">Not Enough Memory (RAM)</string>
   <string name="ram_gb">%1$s GB</string>
   <string name="shared_ram_warning_title">Not Enough Memory (RAM) for Both Models</string>
+  <string name="shared_ram_warning_title_all">Not Enough Memory (RAM) for All Models</string>
   <string name="shared_ram_warning_text">%1$s may not fit next to %2$s. If the phone runs out of memory, Android can close the app and the server stops.</string>
   <string name="shared_ram_warning_available">Memory available for models</string>
   <string name="shared_ram_warning_needed">Both models need (estimated)</string>
+  <string name="shared_ram_warning_needed_all">All models need (estimated)</string>
+  <!-- The first argument can be several names with commas between them. -->
+  <string name="names_with_last">%1$s and %2$s</string>
   <string name="max_tokens_warning_message">Setting max tokens above 10000 may cause app to be unstable.</string>
   <string name="model_list_imported_models_title">Imported models</string>
   <string name="model_section_with_count">%1$s, %2$d</string>
@@ -191,7 +195,7 @@
   <string name="button_stop_server">Stop Server</string>
   <string name="button_stop_secondary_model">Stop Secondary Model</string>
   <string name="button_switch_model">Switch Model</string>
-  <string name="toast_secondary_model_needs_server">The server does not run. Start a chat model first, then load this model as secondary.</string>
+  <string name="toast_secondary_model_needs_server">The server does not run. Start another model first, then load this model as secondary.</string>
   <string name="button_add_secondary_model">Load as Secondary</string>
   <string name="button_add_chat_model">Add Chat Model</string>
   <string name="model_hint_switch_stops">Switch stops %1$s</string>
@@ -304,11 +308,15 @@
   <string name="notif_thermal_waiting">Waiting for thermal readings</string>
   <string name="notif_thermal_waiting_battery">Waiting for a battery reading below %1$d °C</string>
   <string name="notif_server_body_model">Model: %1$s</string>
-  <string name="notif_server_body_embedding">Embedding: %1$s</string>
-  <string name="notif_server_body_embedding_loading">Embedding: %1$s (loading…)</string>
-  <string name="notif_server_body_embedding_low_ram">Not enough free RAM for the embedding model</string>
-  <string name="notif_server_body_embedding_failed">Embedding model could not load. Open the app for details</string>
+  <!-- The first argument is a short model type, such as "Embedding" or "STT". -->
+  <string name="notif_server_body_model_of_type">%1$s: %2$s</string>
+  <!-- The argument is a complete line about a model, such as "STT: Parakeet". -->
+  <string name="notif_server_body_model_loading">%1$s (loading…)</string>
+  <string name="notif_server_body_low_ram">Not enough free RAM for the %1$s model</string>
+  <string name="notif_server_body_load_failed">%1$s model could not load. Open the app for details</string>
   <string name="notif_server_body_two_models">Models: %1$s + %2$s</string>
+  <!-- With the main model and at least two more. -->
+  <string name="notif_server_body_more_models">Models: %1$s + %2$d more</string>
   <plurals name="notif_server_body_requests">
     <item quantity="one">Requests: %1$d request</item>
     <item quantity="other">Requests: %1$d requests</item>
@@ -657,10 +665,11 @@
   <string name="status_loaded_in">Loaded in %1$s</string>
   <string name="status_loaded_in_with_size">%1$s · Loaded in %2$s</string>
   <string name="status_model_role" translatable="false">%1$s · %2$s</string>
-  <string name="status_loads_after_chat_model">Loads after the chat model</string>
+  <string name="status_loads_after_main_model">Loads after the main model</string>
   <string name="status_start_model_hint">Start a model from the Models tab</string>
   <string name="status_reload_model_tooltip">Reload model</string>
-  <string name="status_reload_embedding_tooltip">Reload embedding model</string>
+  <!-- The argument is a short model type, such as "Embedding" or "STT". -->
+  <string name="status_reload_secondary_tooltip">Reload %1$s model</string>
 
   <!-- Status: Endpoint card -->
   <string name="status_active_api_endpoint">Active API Endpoint</string>
@@ -723,7 +732,7 @@
   <!-- Status: Reload dialog -->
   <string name="status_dialog_reload_title">Reload Model</string>
   <string name="status_dialog_reload_body">This will restart the server and reload %1$s. Any in-flight requests will be interrupted.</string>
-  <string name="status_dialog_reload_embedding_body">This will reload %1$s and interrupt its requests. It does not affect the chat model.</string>
+  <string name="status_dialog_reload_secondary_body">This will reload %1$s and interrupt its requests. It does not affect other models.</string>
   <string name="status_dialog_reload_confirm">Reload</string>
 
   <!-- Logs screen labels -->
@@ -1307,7 +1316,7 @@
   <string name="error_autostart_boot_prefix">"Auto-start on boot failed: "</string>
   <string name="error_autostart_launch_prefix">"Auto-start on launch failed: "</string>
   <string name="error_secondary_model_missing">The model file is not on this phone any more. Download or import the model again.</string>
-  <string name="error_secondary_model_not_embedding">Only an embedding model can run as the secondary model.</string>
+  <string name="error_secondary_model_wrong_type">The type of this model has changed. Start it again on the Models screen.</string>
   <!-- Both arguments are model types, such as "Embedding" and "Chat". -->
   <string name="error_model_saved_with_wrong_type">The type of this file is %1$s, but it was imported as %2$s. Delete the model and import the file again.</string>
   <string name="error_secondary_model_low_ram">Not enough free RAM to load</string>

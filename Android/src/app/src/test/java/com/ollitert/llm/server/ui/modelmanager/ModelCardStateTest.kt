@@ -17,9 +17,11 @@
 package com.ollitert.llm.server.ui.modelmanager
 
 import com.ollitert.llm.server.common.SecondaryModelState
+import com.ollitert.llm.server.common.SecondaryModels
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
+import com.ollitert.llm.server.data.model.ModelType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,7 +44,7 @@ class ModelCardStateTest {
   @Test
   fun chatModelRunsAlone() = assertCards(
     RunningModels(ServerStatus.RUNNING, "chat"),
-    ModelCardState.StopServer(alsoStops = null),
+    ModelCardState.StopServer(alsoStops = emptyList()),
     ModelCardState.Start,
     ModelCardState.SwitchOrAdd("chat"),
     ModelCardState.SwitchOrAdd("chat"),
@@ -50,17 +52,17 @@ class ModelCardStateTest {
 
   @Test
   fun embeddingModelRunsAlone() = assertCards(
-    RunningModels(ServerStatus.RUNNING, "embedding", isMainEmbedding = true),
+    RunningModels(ServerStatus.RUNNING, "embedding", mainType = ModelType.EMBEDDING),
     ModelCardState.SwitchOrAdd("embedding"),
     ModelCardState.SwitchOrAdd("embedding"),
-    ModelCardState.StopServer(alsoStops = null),
+    ModelCardState.StopServer(alsoStops = emptyList()),
     ModelCardState.Start,
   )
 
   @Test
   fun bothRun() = assertCards(
-    RunningModels(ServerStatus.RUNNING, "chat", second = SecondaryModelState.Running("embedding")),
-    ModelCardState.StopServer(alsoStops = "embedding"),
+    RunningModels(ServerStatus.RUNNING, "chat", secondary = embeddingIs(SecondaryModelState.Running("embedding"))),
+    ModelCardState.StopServer(alsoStops = listOf("embedding")),
     ModelCardState.Start,
     ModelCardState.StopSecondary(keepsRunning = "chat"),
     ModelCardState.ReplaceSecond("embedding"),
@@ -68,8 +70,8 @@ class ModelCardStateTest {
 
   @Test
   fun secondaryModelLoads() = assertCards(
-    RunningModels(ServerStatus.RUNNING, "chat", second = SecondaryModelState.Loading("embedding")),
-    ModelCardState.StopServer(alsoStops = "embedding"),
+    RunningModels(ServerStatus.RUNNING, "chat", secondary = embeddingIs(SecondaryModelState.Loading("embedding"))),
+    ModelCardState.StopServer(alsoStops = listOf("embedding")),
     ModelCardState.Start,
     ModelCardState.LoadingSecondary,
     ModelCardState.ReplaceSecond("embedding"),
@@ -77,15 +79,15 @@ class ModelCardStateTest {
 
   @Test
   fun secondaryModelWaitsForTheMainModel() {
-    val running = RunningModels(ServerStatus.LOADING, "chat", second = SecondaryModelState.Waiting("embedding"))
+    val running = RunningModels(ServerStatus.LOADING, "chat", secondary = embeddingIs(SecondaryModelState.Waiting("embedding")))
     assertCards(running, ModelCardState.Loading, ModelCardState.Start, ModelCardState.LoadingSecondary, ModelCardState.Start)
     assertTrue(running.isInUse(embedding))
   }
 
   @Test
   fun failedSecondaryModelCanBeAddedAgain() = assertCards(
-    RunningModels(ServerStatus.RUNNING, "chat", second = SecondaryModelState.Failed("embedding", "error")),
-    ModelCardState.StopServer(alsoStops = null),
+    RunningModels(ServerStatus.RUNNING, "chat", secondary = embeddingIs(SecondaryModelState.Failed("embedding", "error"))),
+    ModelCardState.StopServer(alsoStops = emptyList()),
     ModelCardState.Start,
     ModelCardState.SwitchOrAdd("chat"),
     ModelCardState.SwitchOrAdd("chat"),
@@ -94,34 +96,55 @@ class ModelCardStateTest {
   /** The user must be able to stop the secondary model while the main model changes or has failed. */
   @Test
   fun secondaryModelKeepsItsStopButtonWithoutAMainModel() {
-    val second = SecondaryModelState.Running("embedding")
+    val secondary = embeddingIs(SecondaryModelState.Running("embedding"))
     for (status in listOf(ServerStatus.STOPPED, ServerStatus.LOADING, ServerStatus.ERROR)) {
-      val running = RunningModels(status, "chat", second = second)
+      val running = RunningModels(status, "chat", secondary = secondary)
       assertEquals(ModelCardState.StopSecondary(keepsRunning = null), modelCardState(embedding, running))
       assertTrue(running.isInUse(embedding))
     }
-    assertFalse(RunningModels(ServerStatus.ERROR, "chat", second = second).isInUse(chat))
+    assertFalse(RunningModels(ServerStatus.ERROR, "chat", secondary = secondary).isInUse(chat))
   }
 
   @Test
   fun ramCheckKnowsWhichModelsRunTogetherAfterAStart() {
-    fun neighbors(model: Model, second: SecondaryModelState = SecondaryModelState.None, add: Boolean = false, main: String = "chat") =
-      neighborsAfterStart(model, RunningModels(ServerStatus.RUNNING, main, isMainEmbedding = main == "embedding", second = second), add)
-    val second = SecondaryModelState.Running("embedding")
+    fun neighbors(model: Model, secondary: SecondaryModels = SecondaryModels(), add: Boolean = false, main: String = "chat") =
+      neighborsAfterStart(model, RunningModels(ServerStatus.RUNNING, main, mainType = if (main == "embedding") ModelType.EMBEDDING else ModelType.CHAT, secondary = secondary), add)
+    val secondary = embeddingIs(SecondaryModelState.Running("embedding"))
 
-    assertEquals(Neighbors(kept = "chat"), neighbors(embedding, add = true))
-    assertEquals(Neighbors(kept = "embedding"), neighbors(chat, add = true, main = "embedding"))
-    assertEquals(Neighbors(kept = "chat", freed = "embedding"), neighbors(otherEmbedding, second))
-    assertEquals(Neighbors(kept = "embedding", freed = "chat"), neighbors(otherChat, second))
+    assertEquals(Neighbors(kept = listOf("chat")), neighbors(embedding, add = true))
+    assertEquals(Neighbors(kept = listOf("embedding")), neighbors(chat, add = true, main = "embedding"))
+    assertEquals(Neighbors(kept = listOf("chat"), freed = "embedding"), neighbors(otherEmbedding, secondary))
+    assertEquals(Neighbors(kept = listOf("embedding"), freed = "chat"), neighbors(otherChat, secondary))
     // The main model has failed, so it needs no RAM.
-    val failed = RunningModels(ServerStatus.ERROR, "chat", second = second)
-    assertEquals(Neighbors(kept = "embedding"), neighborsAfterStart(otherChat, failed, add = false))
+    val failed = RunningModels(ServerStatus.ERROR, "chat", secondary = secondary)
+    assertEquals(Neighbors(kept = listOf("embedding")), neighborsAfterStart(otherChat, failed, add = false))
     assertEquals(null, neighborsAfterStart(otherEmbedding, failed, add = false))
     // The model runs alone.
     assertEquals(null, neighbors(embedding))
     assertEquals(null, neighbors(otherChat))
     assertEquals(null, neighborsAfterStart(chat, RunningModels(), add = false))
   }
+
+  @Test
+  fun eachTypeHasItsOwnPlaceNextToTheMainModel() {
+    val listener = Model(name = "listener", capabilities = setOf(ModelCapability.SPEECH_TO_TEXT))
+    val speaker = Model(name = "speaker", capabilities = setOf(ModelCapability.TEXT_TO_SPEECH))
+    val otherSpeaker = Model(name = "otherSpeaker", capabilities = setOf(ModelCapability.TEXT_TO_SPEECH))
+    val secondary = embeddingIs(SecondaryModelState.Running("embedding"))
+      .with(ModelType.TEXT_TO_SPEECH, SecondaryModelState.Running("speaker"))
+    val running = RunningModels(ServerStatus.RUNNING, "chat", secondary = secondary)
+
+    assertEquals(ModelCardState.StopServer(alsoStops = listOf("embedding", "speaker")), modelCardState(chat, running))
+    assertEquals(ModelCardState.SwitchOrAdd("chat"), modelCardState(listener, running))
+    assertEquals(ModelCardState.StopSecondary(keepsRunning = "chat"), modelCardState(speaker, running))
+    assertEquals(ModelCardState.ReplaceSecond("speaker"), modelCardState(otherSpeaker, running))
+
+    assertEquals(Neighbors(listOf("chat", "embedding", "speaker")), neighborsAfterStart(listener, running, add = true))
+    assertEquals(Neighbors(listOf("embedding", "speaker"), freed = "chat"), neighborsAfterStart(listener, running, add = false))
+    assertEquals(Neighbors(listOf("chat", "embedding"), freed = "speaker"), neighborsAfterStart(otherSpeaker, running, add = false))
+  }
+
+  private fun embeddingIs(state: SecondaryModelState) = SecondaryModels().with(ModelType.EMBEDDING, state)
 
   private fun assertCards(
     running: RunningModels,
