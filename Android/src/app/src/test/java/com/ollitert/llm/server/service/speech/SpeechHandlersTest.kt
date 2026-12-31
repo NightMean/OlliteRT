@@ -171,6 +171,7 @@ class SpeechHandlersTest {
 
     assertEquals(400, transcribe(null).statusCode)
     assertEquals(400, transcribe(ByteArray(0)).statusCode)
+    assertEquals(400, transcribe(file.copyOf(45)).statusCode)
     assertEquals(400, transcribe(file, "response_format" to "srt").statusCode)
     assertEquals(400, transcribe(file, "temperature" to "warm").statusCode)
   }

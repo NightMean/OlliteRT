@@ -61,7 +61,9 @@ internal class AudioFileRecording(private val file: ByteArray) : SpeechRecording
 
     val wav = WavAudio.of(file)
     if (wav != null) wav.readMono { convert(it, wav.rateHz) } else decode(::convert)
-    if (!isStopped) resampler?.let { send(it.finish()) }
+    // A valid header or audio track can still contain no complete frames.
+    val last = resampler ?: throw UnreadableAudioException()
+    if (!isStopped) send(last.finish())
   }
 
   private fun decode(convert: (FloatArray, Int) -> Boolean) {
