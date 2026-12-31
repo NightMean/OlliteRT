@@ -20,9 +20,12 @@ import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ErrorCategory
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.TRANSCRIPTIONS_PATH
 import com.ollitert.llm.server.data.model.isChat
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -56,7 +59,10 @@ internal fun Routing.audioRoutes(server: KtorServer) {
     route(TRANSCRIPTIONS_PATH) {
       post {
         if (!requireInferenceRequest(call, json = false) || refuseIfPaused(call)) return@post
-        val bodyAdmission = (if (isForSpeechToTextModel) admitNonChatRequest(ModelType.SPEECH_TO_TEXT) else requestBodyAdmission.tryAcquire()) ?: run {
+        val main = modelLifecycle.currentModel
+        val secondary = ServerMetrics.secondaryModels.value[ModelType.SPEECH_TO_TEXT]
+        val useSpeechModel = useSpeechToTextModel(main, secondary)
+        val bodyAdmission = (if (useSpeechModel) admitNonChatRequest(ModelType.SPEECH_TO_TEXT) else requestBodyAdmission.tryAcquire()) ?: run {
           withGetLogging(call) { httpServiceUnavailable("Too many in-flight requests. Retry later.") }
           return@post
         }
@@ -140,7 +146,7 @@ internal fun Routing.audioRoutes(server: KtorServer) {
           } catch (e: OutOfMemoryError) {
             System.gc()
             Log.e("OlliteRT.Server", "Audio multipart read ran out of memory", e)
-            unloadChatModelAfterOutOfMemory()
+            if (!useSpeechModel) unloadChatModelAfterOutOfMemory(main)
             ServerMetrics.incrementErrorCount(ErrorCategory.NETWORK)
             val response = httpInternalError("out_of_memory", "Try a shorter audio file or a smaller model")
             finalizeLogEntry(logId, startMs, response, "[multipart audio — out of memory]", response.body)
@@ -161,14 +167,20 @@ internal fun Routing.audioRoutes(server: KtorServer) {
           var requestSnapshot = "[multipart audio $actualSize bytes]"
           val captureBody = { text: String -> requestSnapshot = text }
           try {
+            val current = modelLifecycle.currentModel
+            val currentSecondary = ServerMetrics.secondaryModels.value[ModelType.SPEECH_TO_TEXT]
             val response = try {
-              if (isForSpeechToTextModel) speechToTextHandler.handle(upload.fileBytes, upload.fields, captureBody, logId)
-              else transcribeWithChatModel(upload, actualSize, captureBody, logId, prefs)
+              when {
+                !canStillTranscribe(useSpeechModel, main, secondary, current, currentSecondary) ->
+                  httpServiceUnavailable("The transcription model is not ready or has changed. Retry shortly.")
+                useSpeechModel -> speechToTextHandler.handle(upload.fileBytes, upload.fields, captureBody, logId)
+                else -> transcribeWithChatModel(upload, actualSize, captureBody, logId, prefs)
+              }
             } catch (e: CancellationException) {
               throw e
             } catch (e: OutOfMemoryError) {
               Log.e("OlliteRT.Server", "Audio transcription ran out of memory", e)
-              unloadChatModelAfterOutOfMemory()
+              if (!useSpeechModel) unloadChatModelAfterOutOfMemory(current)
               ServerMetrics.incrementErrorCount(ErrorCategory.INFERENCE)
               httpInternalError("out_of_memory", "Try a shorter audio file or a smaller model")
             } catch (e: Exception) {
@@ -193,16 +205,44 @@ internal fun Routing.audioRoutes(server: KtorServer) {
   }
 }
 
-/** True also if neither a chat model nor a speech-to-text model runs, because the handler then tells which one is missing. */
-private val KtorServer.isForSpeechToTextModel: Boolean
-  get() = modelLifecycle.currentModel?.isChat == false ||
-    ServerMetrics.secondaryModels.value[ModelType.SPEECH_TO_TEXT] != SecondaryModelState.None
+/** False also if no model runs, because the chat handler then tells which one is missing. */
+internal fun useSpeechToTextModel(main: Model?, secondary: SecondaryModelState): Boolean = when {
+  main?.isChat == false -> true
+  secondary == SecondaryModelState.None -> false
+  else -> true
+}
 
-private fun KtorServer.unloadChatModelAfterOutOfMemory() {
-  // The audio for a speech-to-text model fills only the memory of the app, which an unload does not free.
-  if (isForSpeechToTextModel) return
-  if (!modelLifecycle.emergencyUnloadOnOom() && ServerMetrics.status.value != ServerStatus.LOADING) {
-    ServerMetrics.onServerError("Out of memory")
+/**
+ * A model can start or stop during the upload. The request keeps its permit, so it cannot change to a
+ * model of the other type. False if the client must retry, instead of an error that looks permanent.
+ */
+internal fun canStillTranscribe(
+  useSpeechModel: Boolean,
+  mainBefore: Model?,
+  secondaryBefore: SecondaryModelState,
+  main: Model?,
+  secondary: SecondaryModelState,
+): Boolean {
+  fun hasSpeechToText(main: Model?, secondary: SecondaryModelState) =
+    main?.type == ModelType.SPEECH_TO_TEXT || secondary != SecondaryModelState.None
+  return when {
+    useSpeechModel -> useSpeechToTextModel(main, secondary) &&
+      (hasSpeechToText(main, secondary) || !hasSpeechToText(mainBefore, secondaryBefore))
+    main == null || !main.isChat -> false
+    main.llmSupportAudio -> true
+    // By name, because a model that wakes from its idle time is a new object.
+    else -> main.name == mainBefore?.name && secondary == SecondaryModelState.None
+  }
+}
+
+private fun KtorServer.unloadChatModelAfterOutOfMemory(main: Model?) {
+  // Keep the identity check and unload together so we cannot unload a replacement.
+  synchronized(modelLifecycle.keepAliveLock) {
+    // By name, because a model that wakes from its idle time is a new object.
+    if (main == null || modelLifecycle.currentModel?.name != main.name) return
+    if (!modelLifecycle.emergencyUnloadOnOom() && ServerMetrics.status.value != ServerStatus.LOADING) {
+      ServerMetrics.onServerError("Out of memory")
+    }
   }
 }
 

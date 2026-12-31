@@ -16,7 +16,10 @@
 
 package com.ollitert.llm.server.service
 
+import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.service.routes.canStillTranscribe
+import com.ollitert.llm.server.service.routes.useSpeechToTextModel
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
 
@@ -60,6 +63,37 @@ class AudioTranscriptionHandlerTest {
     name = "test-text-model",
     capabilities = emptySet(),
   )
+
+  @Test
+  fun aModelChangeDuringTheUploadGivesNoPermanentError() {
+    val none = SecondaryModelState.None
+    val loading = SecondaryModelState.Loading("listener", 0, 0, isReload = false)
+    fun speech(name: String = "listener") = Model(name = name, capabilities = setOf(ModelCapability.SPEECH_TO_TEXT))
+    fun canStill(before: Model?, secondaryBefore: SecondaryModelState, after: Model?, secondaryAfter: SecondaryModelState) =
+      canStillTranscribe(useSpeechToTextModel(before, secondaryBefore), before, secondaryBefore, after, secondaryAfter)
+
+    // The answer comes from a model of the same type, also if it is a new object after its idle time.
+    assertTrue(canStill(speech(), none, speech(), none))
+    assertTrue(canStill(speech(), none, speech("other"), none))
+    assertTrue(canStill(nonAudioModel(), loading, audioModel(), loading))
+    assertTrue(canStill(null, loading, nonAudioModel(), loading))
+    assertTrue(canStill(null, none, audioModel(), none))
+    assertTrue(canStill(audioModel(), none, audioModel(), loading))
+    // No model can transcribe, before and after. The client gets the permanent error that says so.
+    assertTrue(canStill(nonAudioModel(), none, nonAudioModel(), none))
+    val speaker = Model(name = "speaker", capabilities = setOf(ModelCapability.TEXT_TO_SPEECH))
+    assertTrue(canStill(speaker, none, speaker, none))
+
+    assertFalse(canStill(null, none, speech(), none))
+    assertFalse(canStill(null, none, null, none))
+    assertFalse(canStill(audioModel(), none, speech(), none))
+    assertFalse(canStill(speech(), none, audioModel(), none))
+    assertFalse(canStill(speech(), none, speaker, none))
+    assertFalse(canStill(speaker, loading, speaker, none))
+    assertFalse(canStill(nonAudioModel(), none, nonAudioModel(), loading))
+    assertFalse(canStill(nonAudioModel(), loading, nonAudioModel(), none))
+    assertFalse(canStill(audioModel(), none, nonAudioModel(), none))
+  }
 
   @Before
   fun setUp() {

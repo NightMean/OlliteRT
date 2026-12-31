@@ -444,8 +444,11 @@ Accepts an audio file via multipart/form-data and returns a text transcription.
 
 It needs one of these models:
 
-- **A speech-to-text (STT) model**, such as Parakeet. See [Speech Models](../MODELS.md#speech-models). If one runs, alone or next to the chat model, it always answers.
+- **A speech-to-text (STT) model**, such as Parakeet. See [Speech Models](../MODELS.md#speech-models). It takes priority over a chat model.
 - **A chat model with audio capability**, such as Gemma 4 or Gemma 3n. It answers if there is no STT model.
+
+If a model starts or stops during the upload, the server can return `503`.
+Wait for the number of seconds in `Retry-After` and send the recording again.
 
 The complete multipart request is limited to 50 MB, 32 parts, one file, and
 65,536 characters per form field, including uploads using chunked transfer
