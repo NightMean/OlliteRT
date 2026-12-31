@@ -148,7 +148,12 @@ internal class ModelTurns(private val kind: String, private val closeRuntime: ()
       Log.e(TAG, "The $kind model does not stop. Its memory stays in use until its work ends")
       scope.launch {
         turn.lock()
-        closeAndUnlock()
+        try {
+          closeAndUnlock()
+        } catch (e: Exception) {
+          // The caller that handles a synchronous close has already returned.
+          Log.e(TAG, "Failed to close the $kind model after its work ended", e)
+        }
       }
       return
     }
