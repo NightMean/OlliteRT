@@ -236,11 +236,11 @@ object ServerLlmModelHelper {
   }
 
   fun cleanUp(model: Model, onDone: () -> Unit) {
-    (model.instance as? EmbeddingModelInstance)?.let { embeddingModel ->
+    (model.instance as? NonChatModelInstance)?.let { instance ->
       try {
-        embeddingModel.close()
+        instance.close()
       } catch (e: Exception) {
-        Log.e(TAG, "Failed to close the embedding engine", e)
+        Log.e(TAG, "Failed to close '${model.name}'", e)
       }
       model.instance = null
       onDone()

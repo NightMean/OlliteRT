@@ -19,6 +19,7 @@ package com.ollitert.llm.server.service.inference
 
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.availableName
+import com.ollitert.llm.server.data.model.isChat
 import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.model.isThinkingEnabled
@@ -54,7 +55,7 @@ import com.ollitert.llm.server.data.storage.isModelUpdateStagingDirectory
 import com.ollitert.llm.server.data.storage.ModelDownloadLocks
 import com.ollitert.llm.server.data.storage.deleteModelDirectory
 import com.ollitert.llm.server.proto.ImportedModel
-import com.ollitert.llm.server.runtime.EmbeddingEngineFactory
+import com.ollitert.llm.server.runtime.NonChatModelLoader
 import com.ollitert.llm.server.runtime.LlmModelInstance
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import com.ollitert.llm.server.runtime.activeEmbeddingSettings
@@ -440,7 +441,7 @@ class ModelLifecycle(
    * serves request-scoped vision/audio upgrades with config overrides.
    */
   fun initializeEngine(model: Model): String {
-    if (model.isEmbedding) return EmbeddingEngineFactory.load(context, model, ServerMetrics::onCpuFallbackStarted)
+    if (!model.isChat) return NonChatModelLoader.load(context, model, ServerMetrics::onCpuFallbackStarted)
     val eagerVision = ServerPrefs.isEagerVisionInit(context)
     val supportImage = model.llmSupportImage && eagerVision
     val supportAudio = model.llmSupportAudio

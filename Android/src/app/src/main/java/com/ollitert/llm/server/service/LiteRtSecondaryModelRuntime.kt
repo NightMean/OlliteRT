@@ -23,7 +23,7 @@ import com.ollitert.llm.server.data.allowlist.ModelFactory
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.storage.ModelDownloadLocks
-import com.ollitert.llm.server.runtime.EmbeddingEngineFactory
+import com.ollitert.llm.server.runtime.NonChatModelLoader
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import com.ollitert.llm.server.runtime.npu.NpuRuntime
 import com.ollitert.llm.server.runtime.npu.usesNpu
@@ -64,7 +64,7 @@ internal class LiteRtSecondaryModelRuntime(
       return e.message.orEmpty().ifEmpty { e.javaClass.simpleName }
     }
     if (isCancelled()) return ""
-    val error = EmbeddingEngineFactory.load(context, model)
+    val error = NonChatModelLoader.load(context, model)
     if (error.isEmpty()) modelLifecycle.retireOlderVersionsAfterLoad(model)
     return error
   }

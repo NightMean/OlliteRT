@@ -21,6 +21,9 @@ litertlm = "0.21.0"
 # version from the litertlm-android POM; a mismatch can fail as "Failed to allocate tensors".
 # After a change, run scripts/update_qualcomm_npu_libraries.py, because Snapdragon phones download theirs.
 litertNpuRuntime = "2.5.0"
+# From 1.5.0 on, this library uses the LiteRT core of the app instead of its own, so that version
+# must match litertlm. Test an STT and a TTS model after each update.
+mediapipeTasksAudio = "1.4.0"
 markdownRenderer = "0.40.2"
 splashscreen = "1.2.0"
 hilt = "2.60.1"
@@ -58,6 +61,7 @@ androidx-work-runtime = { group = "androidx.work", name = "work-runtime-ktx", ve
 androidx-datastore = { group = "androidx.datastore", name = "datastore", version.ref = "dataStore" }
 litertlm = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }
 litert-npu-runtime-google-tensor = { group = "com.google.ai.edge.litert", name = "litert-npu-runtime-google-tensor", version.ref = "litertNpuRuntime" }
+mediapipe-tasks-audio = { group = "com.google.mediapipe", name = "tasks-audio", version.ref = "mediapipeTasksAudio" }
 litert-npu-runtime-mediatek = { group = "com.google.ai.edge.litert", name = "litert-npu-runtime-mediatek", version.ref = "litertNpuRuntime" }
 markdown-renderer-m3 = { group = "com.mikepenz", name = "multiplatform-markdown-renderer-m3-android", version.ref = "markdownRenderer" }
 androidx-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "splashscreen" }

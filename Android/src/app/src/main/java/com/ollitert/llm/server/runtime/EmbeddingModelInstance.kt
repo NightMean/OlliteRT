@@ -23,16 +23,6 @@ import com.google.ai.edge.litertlm.LiteRtLmJniException
 import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.embeddingSettings
-import com.ollitert.llm.server.diagnostics.Log
-import com.ollitert.llm.server.diagnostics.recordHang
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** Turns one text into a vector of length 1. */
 internal interface TextEmbedder : AutoCloseable {
@@ -69,79 +59,25 @@ internal class LiteRtTextEmbedder(private val engine: EmbeddingEngine) : TextEmb
   }
 }
 
-/** The model was unloaded while the request waited. */
-internal class EmbeddingModelClosedException : IllegalStateException("The embedding model was unloaded")
-
-/** The runtime needs too long for a text. It cannot be stopped, so the model is blocked until it returns. */
-internal class EmbeddingTimeoutException : IllegalStateException("The embedding model did not answer in time")
-
 /** Like [embeddingSettings], with the size of the loaded model if the user did not choose one. */
 internal val Model.activeEmbeddingSettings: EmbeddingSettings?
   get() = embeddingSettings?.let { it.copy(vectorSize = it.vectorSize ?: (instance as? EmbeddingModelInstance)?.vectorSize) }
 
 /**
- * A loaded embedding model. The runtime works on one text at a time. Requests take turns after each
- * text, so a request with one text does not wait for all texts of a larger one.
+ * A loaded embedding model. Requests take turns after each text, so a request with one text does not
+ * wait for all texts of a larger one.
  */
 class EmbeddingModelInstance internal constructor(
   private val embedder: TextEmbedder,
   /** How many numbers the full vector has. */
   val vectorSize: Int,
-) : AutoCloseable {
-  private val turn = Mutex()
+) : NonChatModelInstance {
+  private val turns = ModelTurns("embedding", embedder::close)
 
-  /** Not the scope of a request: the runtime goes on after the client left, and keeps its turn. */
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  @Volatile private var isClosed = false
-  @Volatile private var timedOutWork: Deferred<FloatArray>? = null
-
-  /** The wait for other requests counts for [timeoutMs] too. */
-  internal suspend fun embed(text: String, vectorSize: Int?, timeoutMs: Long): FloatArray {
-    if (timedOutWork?.isActive == true) throw EmbeddingTimeoutException()
-    var work: Deferred<FloatArray>? = null
-    return withTimeoutOrNull(timeoutMs) {
-      turn.lock()
-      scope.async {
-        try {
-          if (isClosed) throw EmbeddingModelClosedException()
-          embedder.embed(text, vectorSize)
-        } finally {
-          turn.unlock()
-        }
-      }.also { work = it }.await()
-    } ?: run {
-      work?.takeIf { it.isActive }?.let {
-        timedOutWork = it
-        recordHang("embedding-timeout", "The embedding model did not answer within $timeoutMs ms")
-      }
-      throw EmbeddingTimeoutException()
-    }
-  }
+  /** @param timeoutMs how long the model can work on one text, also on one of another request */
+  internal suspend fun embed(text: String, vectorSize: Int?, timeoutMs: Long): FloatArray =
+    turns.take(timeoutMs) { embedder.embed(text, vectorSize) }
 
   /** Waits for the text that the runtime works on. Not for the main thread. */
-  override fun close() {
-    if (isClosed) return
-    isClosed = true
-    val hasTurn = runBlocking {
-      withTimeoutOrNull(STOP_TIMEOUT_MS) {
-        turn.lock()
-        true
-      }
-    } == true
-    if (!hasTurn) {
-      // The runtime would wait for the same text, and then no other model could load.
-      Log.e(TAG, "The embedding model does not stop. Its memory stays in use until the app restarts")
-      return
-    }
-    try {
-      embedder.close()
-    } finally {
-      turn.unlock()
-    }
-  }
-
-  private companion object {
-    const val TAG = "OlliteRT.EmbeddingModel"
-    const val STOP_TIMEOUT_MS = 60_000L
-  }
+  override fun close() = turns.close()
 }

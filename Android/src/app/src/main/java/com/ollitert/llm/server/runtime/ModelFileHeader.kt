@@ -35,6 +35,7 @@ internal object ModelFileHeader {
   private const val MAX_HEADER_BYTES = 1L shl 20
   private const val NPU_BUILD_STAMP = "LiteRtStamp"
   private const val STAMP_SEARCH_BYTES = 48 * 1024L
+  private const val TFLITE_DATA_TYPE = 3
   const val VISION_PART_TYPE = "tf_lite_vision_encoder"
   const val AUDIO_PART_TYPE = "tf_lite_audio_encoder_hw"
 
@@ -73,16 +74,30 @@ internal object ModelFileHeader {
     null
   }
 
+  /** The size of all TFLite models in the file, or null for other formats. */
+  fun tfliteBytes(header: ByteArray): Long? = try {
+    if (header.decodeToString(0, MAGIC.length) != MAGIC) null else FlatBuffer(header).tfliteBytes()
+  } catch (_: IndexOutOfBoundsException) {
+    null
+  }
+
   /** The numbers are the field positions in the LiteRT-LM header schema. */
   private class FlatBuffer(private val header: ByteArray) {
     private val buffer =
       ByteBuffer.wrap(header, HEADER_START, header.size - HEADER_START).slice().order(ByteOrder.LITTLE_ENDIAN)
 
-    fun partRange(type: String): LongRange? {
-      val sections = table(table(target(0), 1) ?: return null, 0) ?: return null
-      val part = elements(sections).firstOrNull { modelType(it).equals(type, ignoreCase = true) } ?: return null
-      val begin = buffer.getLong(field(part, 1) ?: return null)
-      val end = buffer.getLong(field(part, 2) ?: return null)
+    fun partRange(type: String): LongRange? =
+      sections()?.firstOrNull { modelType(it).equals(type, ignoreCase = true) }?.let(::range)
+
+    fun tfliteBytes(): Long? = sections()
+      ?.filter { section -> field(section, 3)?.let { buffer.get(it).toInt() } == TFLITE_DATA_TYPE }
+      ?.sumOf { section -> range(section)?.let { it.last + 1 - it.first } ?: 0 }
+
+    private fun sections(): List<Int>? = table(target(0), 1)?.let { table(it, 0) }?.let(::elements)
+
+    private fun range(section: Int): LongRange? {
+      val begin = buffer.getLong(field(section, 1) ?: return null)
+      val end = buffer.getLong(field(section, 2) ?: return null)
       return (begin until end).takeIf { begin >= 0 && !it.isEmpty() }
     }
 

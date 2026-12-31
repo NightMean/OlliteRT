@@ -30,6 +30,7 @@ import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.ServerPrefs
+import com.ollitert.llm.server.data.model.isChat
 import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.model.llmSupportAudio
@@ -137,8 +138,8 @@ internal class ServerModelLoader(
 
   /** Initializes the model engine, with or without warmup depending on user settings. */
   private fun initializeOrWarmUp(model: Model, thisGeneration: Long) {
-    // An embedding model gets its test text with each load, see EmbeddingEngineFactory.
-    val warmup = !model.isEmbedding && ServerPrefs.isWarmupEnabled(context)
+    // Each load tests a model of another type, see NonChatModelLoader.
+    val warmup = model.isChat && ServerPrefs.isWarmupEnabled(context)
     if (warmup && checkNotNull(getInferenceRunner()).warmUpModel(model)) return
     // After a stop or a newer load, another engine would only use memory until it is discarded.
     if (loadGeneration.get() != thisGeneration) return
@@ -150,7 +151,7 @@ internal class ServerModelLoader(
         throw RuntimeException(context.getString(R.string.error_model_init_failed, initErr))
       }
     }
-    if (model.isEmbedding) return
+    if (!model.isChat) return
     RequestLogStore.addEvent(
       if (warmup) "Warmup skipped — Thermal protection prevented warmup from finishing"
       else "Warmup skipped — Model loaded without test inference (disabled in Settings)",

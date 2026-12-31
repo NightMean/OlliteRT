@@ -69,6 +69,23 @@ class CpuWeightCacheTest {
     assertEquals(505_406_000L, CpuWeightCache.missingBytes(model, folder.root))
   }
 
+  @Test
+  fun aSpeechModelNeedsSpaceForAllItsParts() {
+    val model = File(folder.root, "speech.litertlm").apply { writeBytes(QWEN_HEADER) }
+    val caches = folder.newFolder("caches")
+    val all = checkNotNull(CpuWeightCache.missingSpeechBytes(model, caches))
+    val parts = listOf("tf_lite_prefill_decode", "tf_lite_embedder").sumOf { type ->
+      checkNotNull(ModelFileHeader.partRange(QWEN_HEADER, type)).let { it.last + 1 - it.first }
+    }
+    assertEquals(parts, all)
+
+    File(caches, "a.xnnpack_cache").writeBytes(ByteArray(200))
+    File(caches, "b.xnnpack_cache").writeBytes(ByteArray(88))
+    File(caches, "a_mldrift_weight_cache.bin").writeBytes(ByteArray(500))
+
+    assertEquals(all - 288, CpuWeightCache.missingSpeechBytes(model, caches))
+  }
+
   /** The main part gets the name that it has in an embedding model. */
   private fun ByteArray.withTextEncoder(): ByteArray {
     val name = "tf_lite_text_encoder"
@@ -82,9 +99,12 @@ class CpuWeightCacheTest {
   @Test
   fun returnsNullForDamagedOrOtherFiles() {
     assertNull(CpuWeightCache.mainPartBytes(ByteArray(656)))
+    assertNull(ModelFileHeader.tfliteBytes(ByteArray(656)))
     for (size in 8 until QWEN_HEADER.size step 8) CpuWeightCache.mainPartBytes(QWEN_HEADER.copyOf(size))
     for (index in 32 until QWEN_HEADER.size) {
-      CpuWeightCache.mainPartBytes(QWEN_HEADER.copyOf().also { it[index] = 0x7f })
+      val damaged = QWEN_HEADER.copyOf().also { it[index] = 0x7f }
+      CpuWeightCache.mainPartBytes(damaged)
+      ModelFileHeader.tfliteBytes(damaged)
     }
   }
 }

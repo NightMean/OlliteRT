@@ -489,7 +489,8 @@ object LiteRtEngineFactory {
     // Before the native calls, because they can end the app without an error.
     val setup = "${describe(engineConfig)}, MTP=$speculativeDecodingEnabled"
     val incidentKind = "load-${engineConfig.backend?.let { it::class.simpleName }}"
-    Log.noteWithState(TAG, "$CREATING_ENGINE$setup")
+    // The first text tells the filter of the system log that the runtime has no text of a request.
+    Log.noteWithState(TAG, (if (ModelTurns.isAnyOpen) "Creating the engine next to another model: " else CREATING_ENGINE) + setup)
     val startMs = SystemClock.elapsedRealtime()
     try {
       val initializedEngine = try {

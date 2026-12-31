@@ -52,6 +52,14 @@
 # Keep the LiteRT LM SDK classes (native bridge)
 -keep class com.google.ai.edge.litertlm.** { *; }
 
+# --- MediaPipe speech ---
+# The native library creates these classes and calls their members by name
+-keep class com.google.mediapipe.tasks.audio.** { *; }
+# Left out in build.gradle.kts
+-dontwarn com.google.android.datatransport.**
+# Annotations that the library needs only when it is compiled
+-dontwarn com.google.auto.value.**
+
 # --- Compose ---
 # Compose compiler handles most optimizations; keep runtime stability annotations
 -dontwarn androidx.compose.**

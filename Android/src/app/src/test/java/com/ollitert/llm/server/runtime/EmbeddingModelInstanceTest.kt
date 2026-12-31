@@ -90,15 +90,15 @@ class EmbeddingModelInstanceTest {
 
   @Test
   fun aTextThatNeverEndsBlocksTheNextRequestsOnlyUntilItReturns() = runBlocking {
-    assertThrows(EmbeddingTimeoutException::class.java) { runBlocking { model.embed("slow", null, 50) } }
+    assertThrows(ModelTimeoutException::class.java) { runBlocking { model.embed("slow", null, 50) } }
     // Without a wait of its own.
-    assertThrows(EmbeddingTimeoutException::class.java) { runBlocking { model.embed("next", null, Long.MAX_VALUE) } }
+    assertThrows(ModelTimeoutException::class.java) { runBlocking { model.embed("next", null, Long.MAX_VALUE) } }
     embedder.finished.countDown()
     while (true) {
       try {
         model.embed("next", null, LONG_MS)
         break
-      } catch (_: EmbeddingTimeoutException) {
+      } catch (_: ModelTimeoutException) {
         Thread.yield()
       }
     }
@@ -115,7 +115,7 @@ class EmbeddingModelInstanceTest {
     embedder.finished.countDown()
     closing.join()
     current.await()
-    assertThrows(EmbeddingModelClosedException::class.java) { runBlocking { model.embed("late", null, LONG_MS) } }
+    assertThrows(ModelClosedException::class.java) { runBlocking { model.embed("late", null, LONG_MS) } }
     model.close()
     assertEquals(1, embedder.closeCount.get())
   }

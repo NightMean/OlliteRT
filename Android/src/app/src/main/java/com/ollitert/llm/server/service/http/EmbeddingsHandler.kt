@@ -31,9 +31,9 @@ import com.ollitert.llm.server.diagnostics.describeError
 import com.ollitert.llm.server.diagnostics.recordInferenceFailure
 import com.ollitert.llm.server.runtime.EmbeddingEngineFactory
 import com.ollitert.llm.server.runtime.EmbeddingInputTooLongException
-import com.ollitert.llm.server.runtime.EmbeddingModelClosedException
+import com.ollitert.llm.server.runtime.ModelClosedException
 import com.ollitert.llm.server.runtime.EmbeddingModelInstance
-import com.ollitert.llm.server.runtime.EmbeddingTimeoutException
+import com.ollitert.llm.server.runtime.ModelTimeoutException
 import com.ollitert.llm.server.service.inference.BridgeUtils
 import com.ollitert.llm.server.service.inference.EmbeddingModelAccess
 import com.ollitert.llm.server.service.inference.InferenceMetricsCollector
@@ -157,7 +157,7 @@ internal class EmbeddingsHandler(
       }
     } catch (e: CancellationException) {
       throw e
-    } catch (_: EmbeddingModelClosedException) {
+    } catch (_: ModelClosedException) {
       modelClosedResponse()
     } catch (e: EmbeddingInputTooLongException) {
       RequestLogStore.update(logId) {
@@ -168,7 +168,7 @@ internal class EmbeddingsHandler(
         "A text in 'input' has ${e.tokens} tokens, but '${model.name}' takes ${e.maxTokens}. " +
           "Send shorter texts, or increase \"Max Tokens\" for the model in OlliteRT.",
       )
-    } catch (_: EmbeddingTimeoutException) {
+    } catch (_: ModelTimeoutException) {
       // The OpenAI libraries would send the same texts up to two more times.
       failed(
         500, ErrorKind.TIMEOUT,

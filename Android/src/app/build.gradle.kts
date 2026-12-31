@@ -170,6 +170,8 @@ android {
       useLegacyPackaging = true
       // Only needed to compile models on the device. The app runs NPU models compiled in advance.
       excludes += "**/libLiteRtCompilerPlugin_*.so"
+      // Only for MediaPipe tasks that the app does not use. Speech has its own library.
+      excludes += "**/libmediapipe_tasks_jni.so"
     }
   }
 
@@ -308,6 +310,10 @@ dependencies {
   implementation(libs.litertlm)
   implementation(libs.litert.npu.runtime.google.tensor)
   implementation(libs.litert.npu.runtime.mediatek)
+  implementation(libs.mediapipe.tasks.audio) {
+    // Sends usage data to Google. The classes for speech do not use it.
+    exclude(group = "com.google.android.datatransport")
+  }
   implementation(libs.markdown.renderer.m3)
   implementation(libs.androidx.splashscreen)
   implementation(libs.protobuf.javalite)
