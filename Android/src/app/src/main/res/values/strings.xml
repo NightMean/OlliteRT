@@ -1189,6 +1189,16 @@
   <string name="text_to_speech_settings_explanation">Most apps send their own voice and speed. The server uses these values when an app sends none, or a voice that this model does not have.</string>
   <string name="voice_name_female">%1$s (female)</string>
   <string name="voice_name_male">%1$s (male)</string>
+  <string name="cd_play_voice">Play %1$s</string>
+  <string name="cd_stop_voice">Stop</string>
+  <string name="voice_load_title">Load %1$s to hear this voice?</string>
+  <string name="voice_load_switch">Stops %1$s and loads %2$s</string>
+  <string name="voice_load_only_one">Only one Text-to-Speech model can run at a time.</string>
+  <string name="voice_load_replace">Stops %1$s. %2$s keeps running.</string>
+  <string name="voice_preview_failed">Could not play the voice. See the Logs for the cause.</string>
+  <string name="voice_preview_silent">The model gave only silence. Save another accelerator, then try again.</string>
+  <string name="voice_preview_muted">Increase the media volume to hear the voice</string>
+  <string name="voice_preview_sound_in_use">Another app uses the sound now. Try again later.</string>
   <string name="cd_copy_voice_id">Copy voice ID %1$s</string>
   <string name="inference_settings_label_top_k" translatable="false">TOP-K</string>
   <string name="inference_settings_label_top_p" translatable="false">TOP-P</string>

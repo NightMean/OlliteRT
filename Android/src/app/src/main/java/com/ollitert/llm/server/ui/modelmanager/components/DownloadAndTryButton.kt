@@ -77,7 +77,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.allowlist.isHuggingFaceUrl
-import com.ollitert.llm.server.common.SharedRamRequest
 import com.ollitert.llm.server.common.isWifiConnected
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelDownloadStatus
@@ -88,14 +87,9 @@ import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.runtime.npu.usesNpu
 import com.ollitert.llm.server.ui.common.ErrorAlertDialog
 import com.ollitert.llm.server.ui.common.LoadingBlockingOverlay
-import com.ollitert.llm.server.ui.common.MemoryWarningAlert
 import com.ollitert.llm.server.ui.common.WifiWarningAlert
 import com.ollitert.llm.server.ui.common.checkNotificationPermissionAndStartDownload
-import com.ollitert.llm.server.ui.common.isMemoryLow
-import com.ollitert.llm.server.ui.common.isMemoryWarningSuppressed
 import com.ollitert.llm.server.ui.common.rememberNpuSetup
-import com.ollitert.llm.server.ui.common.rememberSharedRamCheck
-import com.ollitert.llm.server.ui.common.suppressMemoryWarning
 import com.ollitert.llm.server.ui.modelmanager.DownloadGateCoordinator
 import com.ollitert.llm.server.ui.modelmanager.DownloadGateOutcome
 import com.ollitert.llm.server.ui.modelmanager.ModelCardState
@@ -170,7 +164,6 @@ fun DownloadAndTryButton(
   var showModelNotFoundDialog by remember { mutableStateOf(false) }
   var showStopActiveDialog by remember { mutableStateOf(false) }
   var hfTokenDialogReason by remember { mutableStateOf<HfTokenDialogReason?>(null) }
-  var showMemoryWarning by remember { mutableStateOf(false) }
   var showStorageWarning by remember { mutableStateOf(false) }
   var showWifiWarning by remember { mutableStateOf(false) }
   var startAdds by remember { mutableStateOf(false) }
@@ -208,7 +201,7 @@ fun DownloadAndTryButton(
   // Starring the card can move it outside the viewport before its access check returns.
   if (
     checkingToken || showAgreementAckSheet || showErrorDialog || showAccessErrorDialog || showModelNotFoundDialog ||
-    showStopActiveDialog || hfTokenDialogReason != null || showMemoryWarning || showStorageWarning || showWifiWarning
+    showStopActiveDialog || hfTokenDialogReason != null || showStorageWarning || showWifiWarning
   ) KeepInList()
 
   val agreementAckLauncher: ActivityResultLauncher<Intent> =
@@ -279,26 +272,12 @@ fun DownloadAndTryButton(
   // Starting a model asks too, because an imported file or a changed licence comes without a download.
   val handleClickButton = { withNpuReady(needToDownloadFirst && model.usesNpu) { downloadOrStart() } }
 
-  val checkPhoneRamAndStart = {
-    if (isMemoryLow(context = context, model = model) && !isMemoryWarningSuppressed(context, model.name)) showMemoryWarning = true
-    else handleClickButton()
-  }
-
-  val withEnoughSharedRam = rememberSharedRamCheck()
+  // The server can change while a question about RAM is open.
+  val currentClick by rememberUpdatedState(handleClickButton)
+  val withEnoughRam = rememberStartRamCheck(model, modelManagerViewModel::getModelByName)
   val checkMemoryAndClickDownloadButton = {
-    val request = if (needToDownloadFirst) null else neighborsAfterStart(model, running, startAdds)?.let { neighbors ->
-      neighbors.kept.mapNotNull(modelManagerViewModel::getModelByName).takeIf { it.isNotEmpty() }?.let { kept ->
-        SharedRamRequest(added = model, kept = kept, freed = neighbors.freed?.let(modelManagerViewModel::getModelByName))
-      }
-    }
-    if (request != null) {
-      // One question about RAM is enough.
-      withEnoughSharedRam(request) { wasAsked -> if (wasAsked) handleClickButton() else checkPhoneRamAndStart() }
-    } else if (needToDownloadFirst && isStorageLow(model)) {
-      showStorageWarning = true
-    } else {
-      checkPhoneRamAndStart()
-    }
+    if (needToDownloadFirst && isStorageLow(model)) showStorageWarning = true
+    else withEnoughRam(if (needToDownloadFirst) null else neighborsAfterStart(model, running, startAdds)) { currentClick() }
   }
 
   fun start(add: Boolean) {
@@ -555,20 +534,6 @@ fun DownloadAndTryButton(
       reason = reason,
       onNavigateToProviderTokens = onNavigateToProviderTokens,
       onDismiss = { hfTokenDialogReason = null },
-    )
-  }
-
-  if (showMemoryWarning) {
-    MemoryWarningAlert(
-      model = model,
-      onProceeded = { dontAskAgain ->
-        if (dontAskAgain) {
-          suppressMemoryWarning(context, model.name)
-        }
-        handleClickButton()
-        showMemoryWarning = false
-      },
-      onDismissed = { showMemoryWarning = false },
     )
   }
 

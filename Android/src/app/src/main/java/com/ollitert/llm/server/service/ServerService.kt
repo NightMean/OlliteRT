@@ -132,7 +132,8 @@ class ServerService : Service() {
   private val notificationManager by lazy { ServerNotificationManager(this, thermalGuard) }
 
   // Model lifecycle: keep-alive, model selection, image decoding — see ModelLifecycle.kt
-  private lateinit var modelLifecycle: ModelLifecycle
+  internal lateinit var modelLifecycle: ModelLifecycle
+    private set
 
   // Convenience accessors for model state (delegates to modelLifecycle)
   private inline var defaultModel: Model?

@@ -69,10 +69,15 @@ import kotlin.math.roundToInt
 /** The slider moves in steps of 0.05. The text field also takes values between them. */
 private const val SLIDER_STEPS_PER_UNIT = 20
 
-/** The settings of a text-to-speech model. */
+/**
+ * The settings of a text-to-speech model.
+ *
+ * @param previewControls for the given speed
+ */
 @Composable
 internal fun TextToSpeechSettingsSheet(
   model: Model,
+  previewControls: @Composable (speed: Float) -> VoicePreviewControls,
   onDismiss: () -> Unit,
   onApply: (configValues: Map<String, Any>, isReset: Boolean) -> Unit,
   onEditDefaults: (() -> Unit)?,
@@ -101,7 +106,10 @@ internal fun TextToSpeechSettingsSheet(
   }
 
   SettingsSheet(onDismiss, onEditDefaults, onReset = { showReset = true }) {
-    VoicePicker(model.voices, voiceId, onSelected = { voiceId = it })
+    VoicePicker(
+      model.voices, voiceId, onSelected = { voiceId = it },
+      previewControls = previewControls(speed.coerceIn(MIN_SPEECH_SPEED, MAX_SPEECH_SPEED)),
+    )
     SpeedSetting(
       speed = speed,
       onSpeedChange = {

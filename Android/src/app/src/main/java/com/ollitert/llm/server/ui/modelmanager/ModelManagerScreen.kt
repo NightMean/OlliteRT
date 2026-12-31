@@ -303,7 +303,14 @@ fun ModelManagerScreen(
   if (settingsModel != null) {
     // The key keeps restored values with their model.
     key(settingsModelKey) {
-      ModelSettings(settingsModel, viewModel, running, onDismiss = { settingsModelKey = null })
+      ModelSettings(
+        model = settingsModel,
+        modelManagerViewModel = viewModel,
+        running = running,
+        onAdd = cardActions.add,
+        onSwitch = onSwitchModel,
+        onDismiss = { settingsModelKey = null },
+      )
     }
   }
 

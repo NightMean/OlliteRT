@@ -23,6 +23,13 @@ import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.runtime.ModelClosedException
+import com.ollitert.llm.server.runtime.speech.SpeechAudio
+import com.ollitert.llm.server.runtime.speech.TextToSpeechInstance
+import com.ollitert.llm.server.service.inference.ModelAccess
+import com.ollitert.llm.server.service.inference.acquireModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Intent-launching entry points for [ServerService], split out of the companion
@@ -113,6 +120,23 @@ fun ServerService.Companion.unloadSecondaryModel(type: ModelType) {
 /** For settings of a secondary model that need no new load. */
 fun ServerService.Companion.updateSecondaryModelConfigValues(modelName: String, type: ModelType, configValues: Map<String, Any>) {
       activeInstance?.secondaryModels?.get(type)?.updateConfigValues(modelName, configValues)
+    }
+
+/**
+ * Speaks for a screen of the app, so without a request in the Logs. Loads the model again if it is idle.
+ * Throws an error if the server cannot use the model now.
+ */
+internal suspend fun ServerService.Companion.speak(
+  modelName: String, text: String, voiceId: String, speed: Float, timeoutMs: Long,
+): SpeechAudio = withContext(Dispatchers.IO) {
+      val service = activeInstance ?: throw ModelClosedException()
+      when (val access = acquireModel(service.modelLifecycle, service.secondaryModels, ModelType.TEXT_TO_SPEECH, modelName)) {
+        is ModelAccess.Refused -> throw IllegalStateException(access.error.message)
+        is ModelAccess.Ready -> access.use {
+          val instance = it.model.instance as? TextToSpeechInstance ?: throw ModelClosedException()
+          instance.speak(text, voiceId, speed, timeoutMs)
+        }
+      }
     }
 
 fun ServerService.Companion.resetKeepAliveTimer(context: Context) {

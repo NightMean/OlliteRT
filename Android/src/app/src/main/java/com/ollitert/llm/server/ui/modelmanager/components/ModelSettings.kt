@@ -49,6 +49,7 @@ import com.ollitert.llm.server.ui.modelmanager.EmbeddingSettingsSheet
 import com.ollitert.llm.server.ui.modelmanager.InferenceSettingsSheet
 import com.ollitert.llm.server.ui.modelmanager.speech.SpeechToTextSettingsSheet
 import com.ollitert.llm.server.ui.modelmanager.speech.TextToSpeechSettingsSheet
+import com.ollitert.llm.server.ui.modelmanager.speech.rememberVoicePreviewControls
 import com.ollitert.llm.server.ui.modelmanager.checkLocalModelFile
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
 import com.ollitert.llm.server.data.allowlist.correctedBy
@@ -64,12 +65,19 @@ import com.ollitert.llm.server.service.queueReloadAfterLoad
 import com.ollitert.llm.server.ui.common.rememberNpuSetup
 import com.ollitert.llm.server.service.reload
 
-/** Inference settings of one model, including the defaults dialog of imported and discovered models. */
+/**
+ * Inference settings of one model, including the defaults dialog of imported and discovered models.
+ *
+ * @param onAdd loads a model next to the main model, to hear its voices
+ * @param onSwitch loads a model instead of the main model, to hear its voices
+ */
 @Composable
 internal fun ModelSettings(
   model: Model,
   modelManagerViewModel: ModelManagerViewModel,
   running: RunningModels,
+  onAdd: (Model) -> Unit,
+  onSwitch: (Model) -> Unit,
   onDismiss: () -> Unit,
 ) {
   val context = LocalContext.current
@@ -319,7 +327,15 @@ internal fun ModelSettings(
       onEditDefaults = onEditDefaults,
     )
     ModelType.SPEECH_TO_TEXT -> SpeechToTextSettingsSheet(model, onDismiss, ::applyValues, onEditDefaults)
-    ModelType.TEXT_TO_SPEECH -> TextToSpeechSettingsSheet(model, onDismiss, ::applyValues, onEditDefaults)
+    ModelType.TEXT_TO_SPEECH -> TextToSpeechSettingsSheet(
+      model = model,
+      previewControls = { speed ->
+        rememberVoicePreviewControls(model, speed, running, modelManagerViewModel::getModelByName, onAdd, onSwitch)
+      },
+      onDismiss = onDismiss,
+      onApply = ::applyValues,
+      onEditDefaults = onEditDefaults,
+    )
     ModelType.CHAT -> InferenceSettingsSheet(
       model = model,
       customPromptsEnabled = modelManagerViewModel.isCustomPromptsEnabled(),
