@@ -236,7 +236,7 @@ class KtorServer internal constructor(
 
   internal suspend fun withGetLogging(
     call: ApplicationCall,
-    handler: suspend () -> HttpResponse,
+    handler: suspend (logId: String) -> HttpResponse,
   ) {
     withGetLogging(
       call = call,

@@ -31,6 +31,7 @@ import com.ollitert.llm.server.data.model.isFemale
 import com.ollitert.llm.server.data.model.name
 import com.ollitert.llm.server.data.prefs.configSpeed
 import com.ollitert.llm.server.data.prefs.configVoice
+import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.runtime.ModelClosedException
 import com.ollitert.llm.server.runtime.speech.SpeechTooLongException
 import com.ollitert.llm.server.runtime.speech.TextToSpeechInstance
@@ -103,7 +104,7 @@ internal class TextToSpeechHandler(
   }
 
   /** Handles GET /v1/audio/voices, which Open WebUI uses. The OpenAI API has no list of voices. */
-  fun listVoices(): HttpResponse {
+  fun listVoices(logId: String): HttpResponse {
     val model = currentModel() ?: run {
       if (ServerMetrics.status.value == ServerStatus.LOADING ||
         ServerMetrics.secondaryModels.value[ModelType.TEXT_TO_SPEECH] != SecondaryModelState.None
@@ -120,6 +121,7 @@ internal class TextToSpeechHandler(
         }
       }
     }
+    RequestLogStore.update(logId) { it.copy(modelName = model.name) }
     return httpOkJson(list.toString())
   }
 

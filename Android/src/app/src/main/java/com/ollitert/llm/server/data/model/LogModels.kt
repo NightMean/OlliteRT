@@ -53,7 +53,7 @@ const val VOICES_PATH = "/v1/audio/voices"
 const val TRANSCRIPTIONS_PATH = "/v1/audio/transcriptions"
 
 /** The answer can come from a model next to the main one. */
-private val PATHS_WITH_OWN_MODEL = setOf(EMBEDDINGS_PATH, SPEECH_PATH, TRANSCRIPTIONS_PATH)
+private val PATHS_WITH_OWN_MODEL = setOf(EMBEDDINGS_PATH, SPEECH_PATH, VOICES_PATH, TRANSCRIPTIONS_PATH)
 
 /** Who stopped a request that was still running. */
 enum class CancelSource {

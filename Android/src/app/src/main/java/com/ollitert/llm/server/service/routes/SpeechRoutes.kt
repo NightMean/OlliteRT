@@ -36,7 +36,7 @@ internal fun Routing.speechRoutes(server: KtorServer) {
     }
     get(VOICES_PATH) {
       if (!requireAuth(call)) return@get
-      withGetLogging(call) { textToSpeechHandler.listVoices() }
+      withGetLogging(call) { logId -> textToSpeechHandler.listVoices(logId) }
     }
   }
 }

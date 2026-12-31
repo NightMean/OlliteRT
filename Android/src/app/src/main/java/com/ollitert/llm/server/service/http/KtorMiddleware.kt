@@ -377,7 +377,7 @@ suspend fun withGetLogging(
   keepAliveUnloadedModelName: String?,
   nextLogId: () -> String,
   emitDebugStackTrace: (Throwable, String, String?) -> Unit,
-  handler: suspend () -> HttpResponse,
+  handler: suspend (logId: String) -> HttpResponse,
 ) {
   withGetLoggingForSettings(
     call = call,
@@ -397,7 +397,7 @@ internal suspend fun withGetLoggingForSettings(
   keepAliveUnloadedModelName: String?,
   nextLogId: () -> String,
   emitDebugStackTrace: (Throwable, String, String?) -> Unit,
-  handler: suspend () -> HttpResponse,
+  handler: suspend (logId: String) -> HttpResponse,
 ) {
   val startMs = SystemClock.elapsedRealtime()
   val logId = nextLogId()
@@ -414,7 +414,7 @@ internal suspend fun withGetLoggingForSettings(
 
   // Only for a request that fails, because dashboards call these routes every few seconds.
   val response = try {
-    handler()
+    handler(logId)
   } catch (e: kotlinx.coroutines.CancellationException) {
     call.logReceived(logId)
     RequestLogStore.unregisterCancellation(logId)

@@ -26,6 +26,7 @@ import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.model.RequestLogEntry
 import com.ollitert.llm.server.data.model.SPEECH_PATH
+import com.ollitert.llm.server.data.model.VOICES_PATH
 import com.ollitert.llm.server.data.model.Voice
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.ServerPrefs
@@ -39,6 +40,7 @@ import com.ollitert.llm.server.runtime.speech.SpeechTranscriber
 import com.ollitert.llm.server.runtime.speech.TextToSpeechInstance
 import com.ollitert.llm.server.service.http.HttpResponse
 import com.ollitert.llm.server.service.http.NonChatRequestRunner
+import com.ollitert.llm.server.service.http.finalizeLogEntry
 import com.ollitert.llm.server.service.inference.ModelAccess
 import com.ollitert.llm.server.service.thermal.ThermalGuard
 import io.mockk.every
@@ -160,7 +162,11 @@ class SpeechHandlersTest {
 
   @Test
   fun listsTheVoicesOfTheModelThatRuns() {
-    val body = (textToSpeech.listVoices() as HttpResponse.Json).body
+    RequestLogStore.update(LOG_ID) { it.copy(method = "GET", path = "$VOICES_PATH?model=tts-1") }
+    val response = textToSpeech.listVoices(LOG_ID) as HttpResponse.Json
+    val body = response.body
+    finalizeLogEntry(LOG_ID, 0, response, null, body, defaultModelName = "Chat")
+    assertEquals(speaker.name, RequestLogStore.entries.value.single().modelName)
     val voices = Json.parseToJsonElement(body).jsonObject.getValue("voices").jsonArray.map { voice ->
       voice.jsonObject.mapValues { it.value.jsonPrimitive.content }
     }
@@ -173,11 +179,11 @@ class SpeechHandlersTest {
       voices,
     )
     ServerLlmModelHelper.cleanUp(speaker) {}
-    assertEquals(body, (textToSpeech.listVoices() as HttpResponse.Json).body)
+    assertEquals(body, (textToSpeech.listVoices(LOG_ID) as HttpResponse.Json).body)
     runningSpeaker = null
-    assertEquals(400, textToSpeech.listVoices().statusCode)
+    assertEquals(400, textToSpeech.listVoices(LOG_ID).statusCode)
     ServerMetrics.onServerStarting(0, speaker.name)
-    assertEquals(503, textToSpeech.listVoices().statusCode)
+    assertEquals(503, textToSpeech.listVoices(LOG_ID).statusCode)
   }
 
   @Test
