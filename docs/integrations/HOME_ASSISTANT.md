@@ -16,7 +16,7 @@ OlliteRT provides a built-in REST API for monitoring and controlling the server 
 
 Two ways to use OlliteRT with Home Assistant:
 
-1. **As an LLM brain** — Use OlliteRT as a conversation agent for voice assistants and automations via [Local OpenAI LLM](https://github.com/skye-harris/hass_local_openai_llm) (recommended), [Home LLM](https://github.com/acon96/home-llm/), or [Extended OpenAI Conversation](https://github.com/jekalmin/extended_openai_conversation). See the [Client Setup Guide](../CLIENT_SETUP.md#home-assistant) for setup.
+1. **As an LLM brain, ears, and voice** — Use OlliteRT as a conversation agent for voice assistants and automations via [Local OpenAI LLM](https://github.com/skye-harris/hass_local_openai_llm) (recommended), [Home LLM](https://github.com/acon96/home-llm/), or [Extended OpenAI Conversation](https://github.com/jekalmin/extended_openai_conversation). See the [Client Setup Guide](../CLIENT_SETUP.md#home-assistant) for setup.
 
 2. **As a monitored server** — Poll OlliteRT's health endpoint for status, metrics, and control via REST sensors and commands (documented below).
 
@@ -32,6 +32,10 @@ OlliteRT's `GET /health?metrics=true` endpoint returns a JSON payload with serve
 | Model | `model` | Currently loaded (or idle-unloaded) model name |
 | Embedding Model | `embedding_model` | Embedding model, alone or next to the chat model. Absent if there is none |
 | Embedding Model Status | `embedding_model_status` | State of the embedding model, with the values of `status` |
+| STT Model | `speech_to_text_model` | Speech-to-text model, alone or next to the chat model. Absent if there is none |
+| STT Model Status | `speech_to_text_model_status` | State of the speech-to-text model, with the values of `status` |
+| TTS Model | `text_to_speech_model` | Text-to-speech model, alone or next to the chat model. Absent if there is none |
+| TTS Model Status | `text_to_speech_model_status` | State of the text-to-speech model, with the values of `status` |
 | Uptime | `uptime_seconds` | Seconds since server entered RUNNING state |
 | Update Available | `update_available` | `true` if a newer OlliteRT version exists (app update, not model update) |
 | Version | `version` | OlliteRT version string (e.g. `"1.2.0"`) |
@@ -56,8 +60,12 @@ OlliteRT's `GET /health?metrics=true` endpoint returns a JSON payload with serve
 | Is Inferring | `metrics.is_inferring` | `true` if a request is currently being processed |
 | Text Requests | `metrics.requests_text` | Total text-only requests |
 | Image Requests | `metrics.requests_image` | Total image multimodal requests |
-| Audio Requests | `metrics.requests_audio` | Total audio multimodal requests |
+| Audio Requests | `metrics.requests_audio` | Total audio requests to a chat model |
 | Embedding Requests | `metrics.requests_embedding` | Total embedding requests that returned vectors |
+| STT Requests | `metrics.requests_speech_to_text` | Total transcriptions by a speech-to-text model |
+| STT Latency (last) | `metrics.speech_to_text_latency_last_ms` | Time for the last transcription (ms) |
+| TTS Requests | `metrics.requests_text_to_speech` | Total texts that a text-to-speech model spoke |
+| TTS Latency (last) | `metrics.text_to_speech_latency_last_ms` | Time for the last spoken text (ms) |
 | Prompt Tokens | `metrics.prompt_tokens_total` | Total prompt tokens (estimated) |
 | Generation Tokens | `metrics.generation_tokens_total` | Total generated tokens (estimated) |
 
@@ -78,6 +86,14 @@ rest:
         value_template: "{{ value_json.embedding_model | default('none') }}"
       - name: "OlliteRT Embedding Model Status"
         value_template: "{{ value_json.embedding_model_status | default('none') }}"
+      - name: "OlliteRT STT Model"
+        value_template: "{{ value_json.speech_to_text_model | default('none') }}"
+      - name: "OlliteRT STT Model Status"
+        value_template: "{{ value_json.speech_to_text_model_status | default('none') }}"
+      - name: "OlliteRT TTS Model"
+        value_template: "{{ value_json.text_to_speech_model | default('none') }}"
+      - name: "OlliteRT TTS Model Status"
+        value_template: "{{ value_json.text_to_speech_model_status | default('none') }}"
       - name: "OlliteRT Uptime"
         value_template: "{{ value_json.uptime_seconds | default(0) }}"
         unit_of_measurement: "s"
@@ -95,6 +111,10 @@ rest:
         value_template: "{{ value_json.metrics.requests_total | default(0) }}"
       - name: "OlliteRT Embedding Requests"
         value_template: "{{ value_json.metrics.requests_embedding | default(0) }}"
+      - name: "OlliteRT STT Requests"
+        value_template: "{{ value_json.metrics.requests_speech_to_text | default(0) }}"
+      - name: "OlliteRT TTS Requests"
+        value_template: "{{ value_json.metrics.requests_text_to_speech | default(0) }}"
       - name: "OlliteRT Errors"
         value_template: "{{ value_json.metrics.errors_total | default(0) }}"
       - name: "OlliteRT TTFB"
@@ -119,7 +139,7 @@ Control OlliteRT remotely from HA automations and scripts.
 | Endpoint | Method | Description | Payload |
 |:---------|:-------|:------------|:--------|
 | `/v1/server/stop` | `POST` | Stop the server | None |
-| `/v1/server/reload` | `POST` | Reload the current model. Also loads an embedding model again that failed next to it | None |
+| `/v1/server/reload` | `POST` | Reload the current model. Also loads a model again that failed next to it | None |
 | `/v1/server/thinking` | `POST` | Toggle thinking mode | `{"enabled": true}` or `{"enabled": false}` |
 | `/v1/server/config` | `GET` | Read current model/server configuration | None |
 | `/v1/server/config` | `POST` | Update inference and behavior settings | Any subset of fields (see below) |
@@ -151,7 +171,7 @@ Use `GET` to read the current configuration. For compatibility, `POST` with an e
 | `custom_prompts_enabled` | boolean | Enable custom system prompts |
 | `system_prompt` | string | Per-model system instruction text |
 
-These fields are about the main model, not about an embedding model next to it. If the main model is an embedding model, `max_tokens` takes only the sizes of the model, and you cannot set the sampling, thinking, and system prompt fields.
+These fields are about the main model, not about the models next to it. If the main model is an embedding model, `max_tokens` takes only the sizes of the model, and you cannot set the sampling, thinking, and system prompt fields.
 
 > [!IMPORTANT]
 > If enabled - All server control endpoints require bearer token authentication. Without auth, anyone on your network can control the server. See the [Security Guide](../SECURITY.md) for details.
