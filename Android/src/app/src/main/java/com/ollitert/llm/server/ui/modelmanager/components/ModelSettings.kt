@@ -35,7 +35,7 @@ import com.ollitert.llm.server.ui.modelmanager.EditModelDefaultsDialog
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.allowlist.DiscoveredModelEntry
 import com.ollitert.llm.server.data.model.Model
-import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.data.allowlist.isDiscoveredSource
 import com.ollitert.llm.server.data.model.EventCategory
@@ -47,6 +47,8 @@ import kotlinx.serialization.json.put
 import com.ollitert.llm.server.ui.modelmanager.ModelManagerViewModel
 import com.ollitert.llm.server.ui.modelmanager.EmbeddingSettingsSheet
 import com.ollitert.llm.server.ui.modelmanager.InferenceSettingsSheet
+import com.ollitert.llm.server.ui.modelmanager.speech.SpeechToTextSettingsSheet
+import com.ollitert.llm.server.ui.modelmanager.speech.TextToSpeechSettingsSheet
 import com.ollitert.llm.server.ui.modelmanager.checkLocalModelFile
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
 import com.ollitert.llm.server.data.allowlist.correctedBy
@@ -307,17 +309,18 @@ internal fun ModelSettings(
       onDismiss()
     }
   }
-  if (model.isEmbedding) {
-    EmbeddingSettingsSheet(
+  // Only a chat model has a prompt.
+  fun applyValues(newConfigValues: Map<String, Any>, isReset: Boolean) = apply(newConfigValues, initialSystemPrompt, isReset)
+  when (model.type) {
+    ModelType.EMBEDDING -> EmbeddingSettingsSheet(
       model = model,
       onDismiss = onDismiss,
-      onApply = { newConfigValues, isReset ->
-        withEnoughRam(newConfigValues) { apply(newConfigValues, initialSystemPrompt, isReset) }
-      },
+      onApply = { newConfigValues, isReset -> withEnoughRam(newConfigValues) { applyValues(newConfigValues, isReset) } },
       onEditDefaults = onEditDefaults,
     )
-  } else {
-    InferenceSettingsSheet(
+    ModelType.SPEECH_TO_TEXT -> SpeechToTextSettingsSheet(model, onDismiss, ::applyValues, onEditDefaults)
+    ModelType.TEXT_TO_SPEECH -> TextToSpeechSettingsSheet(model, onDismiss, ::applyValues, onEditDefaults)
+    ModelType.CHAT -> InferenceSettingsSheet(
       model = model,
       customPromptsEnabled = modelManagerViewModel.isCustomPromptsEnabled(),
       initialSystemPrompt = initialSystemPrompt,

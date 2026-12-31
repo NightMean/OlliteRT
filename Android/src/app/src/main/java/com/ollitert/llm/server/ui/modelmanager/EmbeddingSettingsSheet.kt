@@ -16,18 +16,10 @@
 
 package com.ollitert.llm.server.ui.modelmanager
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,7 +29,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
@@ -49,7 +40,6 @@ import com.ollitert.llm.server.data.prefs.vectorSizeInt
 import com.ollitert.llm.server.runtime.GpuAvailability
 import com.ollitert.llm.server.ui.common.GpuUnavailableDialog
 import com.ollitert.llm.server.ui.common.WarningBanner
-import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
 /** The settings of an embedding model. It writes no text, so it has no sampling settings and no prompt. */
 @Composable
@@ -104,22 +94,7 @@ internal fun EmbeddingSettingsSheet(
       )
     }
     if (vectorSize != savedVectorSize) WarningBanner(stringResource(R.string.embedding_vector_size_changed))
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(16.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        .padding(horizontal = 16.dp, vertical = 14.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Icon(Icons.Outlined.Info, contentDescription = null, tint = OlliteRTPrimary, modifier = Modifier.size(24.dp))
-      Text(
-        stringResource(R.string.embedding_settings_explanation),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
+    SettingsInfoBox(stringResource(R.string.embedding_settings_explanation))
     AcceleratorSelectionCard(
       availableAccelerators = accelerators,
       selectedAccelerator = accelerator,
@@ -134,7 +109,7 @@ internal fun EmbeddingSettingsSheet(
         stringResource(
           when {
             !canChangeAccelerator -> R.string.embedding_reload_max_tokens
-            !canChangeTokens -> R.string.embedding_reload_accelerator
+            !canChangeTokens -> R.string.reload_accelerator
             else -> R.string.embedding_reload_both
           },
         ),

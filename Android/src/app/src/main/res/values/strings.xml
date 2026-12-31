@@ -168,7 +168,7 @@
   <string name="dialog_reset_defaults_body_server_active">This will reset the port, server bearer token, Hugging Face and ModelScope tokens, inference settings, system prompts, and all toggles to their defaults.\n\nIt also deletes all saved logs and removes your custom model sources. Downloaded models are not deleted, and the app language stays the same.\n\nThe server will be stopped.</string>
   <string name="button_reset">Reset</string>
   <string name="dialog_reset_inference_title">Reset to Defaults</string>
-  <string name="dialog_reset_inference_body">This will reset all inference settings to their default values for this model. The model will reload to apply the changes.</string>
+  <string name="dialog_reset_inference_body">This will reset all inference settings to their default values for this model. The model may reload to apply the changes.</string>
   <string name="dialog_user_agreement_title">Access to a gated model</string>
   <string name="dialog_user_agreement_body">Open the model page on Hugging Face to request access or check your request. Once Hugging Face grants access, return here to download the model.</string>
   <string name="button_open_user_agreement">Open model page</string>
@@ -1179,7 +1179,17 @@
   <string name="embedding_vector_size_changed">Apps must index your documents again after you change the vector size.</string>
   <string name="embedding_reload_both">Changes to Max Tokens or Accelerator will reload the model</string>
   <string name="embedding_reload_max_tokens">Changes to Max Tokens will reload the model</string>
-  <string name="embedding_reload_accelerator">Changes to Accelerator will reload the model</string>
+  <string name="reload_accelerator">Changes to Accelerator will reload the model</string>
+  <string name="speech_settings_label_language">LANGUAGE</string>
+  <string name="speech_settings_label_voice">DEFAULT VOICE</string>
+  <string name="speech_settings_label_speed">DEFAULT SPEED</string>
+  <string name="speech_settings_language_automatic">Automatic</string>
+  <string name="speech_settings_language_other">Other</string>
+  <string name="speech_to_text_settings_explanation">The model recognizes the language of each recording. If an app sends a language, the model does not use it.</string>
+  <string name="text_to_speech_settings_explanation">Most apps send their own voice and speed. The server uses these values when an app sends none, or a voice that this model does not have.</string>
+  <string name="voice_name_female">%1$s (female)</string>
+  <string name="voice_name_male">%1$s (male)</string>
+  <string name="cd_copy_voice_id">Copy voice ID %1$s</string>
   <string name="inference_settings_label_top_k" translatable="false">TOP-K</string>
   <string name="inference_settings_label_top_p" translatable="false">TOP-P</string>
   <string name="inference_settings_allow_thinking">Allow Thinking</string>

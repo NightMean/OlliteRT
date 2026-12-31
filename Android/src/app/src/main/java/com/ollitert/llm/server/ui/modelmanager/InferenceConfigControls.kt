@@ -45,6 +45,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
@@ -69,10 +70,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,6 +111,8 @@ internal fun ParameterInputBox(
   showBorder: Boolean = false,
   // Says why the user cannot change the setting. The box is then disabled, but still shows its value.
   disabledReason: String? = null,
+  // False if the caller shows a ParameterLabel for more than this box. The label is then only for screen readers.
+  showLabel: Boolean = true,
   // A new key replaces the typed text with the value, also while the box has the focus.
   resetKey: Any? = null,
 ) {
@@ -174,7 +180,7 @@ internal fun ParameterInputBox(
   val errorColor = MaterialTheme.colorScheme.error
 
   Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    ParameterLabel(
+    if (showLabel) ParameterLabel(
       label = label,
       hint = hint,
       color = if (showError) errorColor else OlliteRTPrimary.copy(alpha = contentAlpha),
@@ -261,7 +267,7 @@ private val parameterTextStyle =
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ParameterLabel(label: String, hint: String?, color: Color, hintColor: Color) {
+internal fun ParameterLabel(label: String, hint: String?, color: Color, hintColor: Color) {
   FlowRow(
     modifier = Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.SpaceBetween,
@@ -289,49 +295,88 @@ internal fun ParameterDropdownBox(
   options: List<Int>,
   onSelected: (Int) -> Unit,
   modifier: Modifier = Modifier,
+) = ParameterDropdownBox(
+  label = label,
+  text = if (value == 0) null else value.toString(),
+  options = options.map { MenuOption(it, it.toString()) },
+  selected = value,
+  onSelected = onSelected,
+  modifier = modifier,
+)
+
+/** @param text the shown value, or null if it is not known */
+@Composable
+internal fun <T> ParameterDropdownBox(
+  label: String,
+  text: String?,
+  options: List<MenuOption<T>>,
+  selected: T,
+  onSelected: (T) -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  val enabled = options.size > 1
+  var expanded by remember { mutableStateOf(false) }
+  BoxWithConstraints(modifier) {
+    ParameterButtonBox(label, text, enabled = options.size > 1, onClick = { expanded = true })
+    OptionsMenu(
+      expanded = expanded,
+      options = options,
+      selectedValue = selected,
+      onSelected = onSelected,
+      onDismiss = { expanded = false },
+      modifier = Modifier.width(maxWidth),
+    )
+  }
+}
+
+/**
+ * The closed box of a [ParameterDropdownBox]. If it is not [enabled], the model decides the value.
+ *
+ * @param isOpen whether the list is open, for a list that is not a menu. Null for a menu.
+ */
+@Composable
+internal fun ParameterButtonBox(
+  label: String,
+  text: String?,
+  enabled: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  isOpen: Boolean? = null,
+) {
   val contentAlpha = if (enabled) 1f else DISABLED_ALPHA
   val setByModel = stringResource(R.string.inference_settings_hint_set_by_model)
-  var expanded by remember { mutableStateOf(false) }
-  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+  val openState = isOpen?.let { stringResource(if (it) R.string.cd_collapse else R.string.cd_expand) }
+  val shape = RoundedCornerShape(12.dp)
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
     ParameterLabel(
       label = label,
-      hint = if (enabled || value == 0) null else setByModel,
+      hint = if (enabled || text == null) null else setByModel,
       color = OlliteRTPrimary.copy(alpha = contentAlpha),
       hintColor = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    BoxWithConstraints {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(12.dp))
-          .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = contentAlpha))
-          .clickable(enabled = enabled, role = Role.DropdownList) { expanded = true }
-          .padding(horizontal = 14.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = if (value == 0) setByModel else value.toString(),
-          style = parameterTextStyle,
-          color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
-          maxLines = 1,
-          modifier = Modifier.weight(1f),
-        )
-        Icon(
-          if (enabled) Icons.Outlined.ExpandMore else Icons.Outlined.Lock,
-          contentDescription = null,
-          tint = if (enabled) OlliteRTPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
-          modifier = Modifier.size(18.dp),
-        )
-      }
-      OptionsMenu(
-        expanded = expanded,
-        options = options.map { MenuOption(it, it.toString()) },
-        selectedValue = value,
-        onSelected = onSelected,
-        onDismiss = { expanded = false },
-        modifier = Modifier.width(maxWidth),
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = contentAlpha))
+        .then(if (isOpen == true) Modifier.border(1.5.dp, OlliteRTPrimary, shape) else Modifier)
+        .clickable(enabled = enabled, role = Role.DropdownList, onClick = onClick)
+        .semantics { if (openState != null) stateDescription = openState }
+        .padding(horizontal = 14.dp, vertical = 14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = text ?: setByModel,
+        style = parameterTextStyle,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      Icon(
+        if (!enabled) Icons.Outlined.Lock else if (isOpen == true) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+        contentDescription = null,
+        tint = if (enabled) OlliteRTPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
+        modifier = Modifier.size(18.dp),
       )
     }
   }
