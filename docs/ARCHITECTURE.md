@@ -69,11 +69,14 @@ com.ollitert.llm.server/
 ├── di/                 # Hilt dependency injection modules + dispatcher qualifiers
 ├── floatingmonitor/    # Optional movable overlay monitor (controller, model section, permission, state, view)
 ├── runtime/            # LiteRT SDK bridge (ServerLlmModelHelper, LiteRtEngineFactory, GPU probe)
+│   ├── npu/            # NPU libraries of the device
+│   └── speech/         # Speech-to-text and text-to-speech models (MediaPipe)
 ├── service/            # Foreground service, HTTP server, request handling, inference
 │   ├── formats/        # Streaming & protocol format encoders
 │   ├── http/           # Ktor CIO server, middleware, endpoint handlers, payload builders, metrics
 │   ├── inference/      # Inference runner/gateway, prompt building/compaction, tool calling, lifecycle
-│   └── routes/         # Ktor routing DSL definitions (management, models, chat, audio, embeddings, control)
+│   ├── routes/         # Ktor routing DSL definitions (management, models, chat, audio, speech, embeddings, control)
+│   └── speech/         # Speech endpoints, audio file decoding, WAV output
 ├── ui/                 # Feature-first presentation layer
 │   ├── benchmark/      # Model benchmarking screen
 │   ├── gettingstarted/ # One-time onboarding screen
@@ -138,11 +141,16 @@ The heart of the app. Runs as an Android foreground service with a persistent no
 | `http/ResponseRenderer.kt` | Renders LLM responses to JSON with capabilities metadata |
 | `http/FinishReason.kt` | Infers finish reason (`stop`, `length`, `tool_calls`) from token counts |
 | `http/ApiModels.kt` | Kotlin data classes for OpenAI API request/response format |
-| `inference/AudioTranscriptionHandler.kt` | Audio transcription endpoint (`/v1/audio/transcriptions`) |
+| `inference/AudioTranscriptionHandler.kt` | Audio transcription endpoint (`/v1/audio/transcriptions`) with a chat model |
+| `speech/SpeechToTextHandler.kt` | The same endpoint with a speech-to-text model |
+| `speech/TextToSpeechHandler.kt` | Speech endpoint (`/v1/audio/speech`) and the list of voices (`/v1/audio/voices`) |
+| `speech/AudioFileRecording.kt` | Decodes an uploaded audio file in parts, as mono audio with the rate that speech models need |
+| `http/NonChatRequestRunner.kt` | Runs a request to an embedding or speech model until its answer, a stop, or an error |
 | `http/EmbeddingsHandler.kt` | Embeddings endpoint (`/v1/embeddings`); request parsing and response format live in `http/EmbeddingApi.kt` |
-| `SecondaryModelSlot.kt` | Holds the embedding model that runs next to the main model: load, idle unload, reload, and retry. Outlives changes of the main model |
+| `SecondaryModelSlots.kt` | One slot for each model type that can run next to the main model: embedding, speech-to-text, and text-to-speech |
+| `SecondaryModelSlot.kt` | Holds one model that runs next to the main model: load, idle unload, reload, and retry. Outlives changes of the main model |
 | `LiteRtSecondaryModelRuntime.kt` | Connects `SecondaryModelSlot` to the model list, settings, and LiteRT runtime |
-| `inference/EmbeddingModelAccess.kt` | Reserves the model that answers an embedding request: the main model or the second one |
+| `inference/ModelAccess.kt` | Reserves the model that answers an embedding or speech request: the main model or a secondary one |
 | `inference/TranscriptionFormatter.kt` | Formats transcription output (json, text, verbose_json) |
 | `inference/AudioPreprocessor.kt` | Audio format detection and stereo-to-mono downmix |
 | `inference/SchemaInjectionBridge.kt` | SDK tool schema injection — converts OpenAI tool specs to LiteRT `ToolProvider`, builds native `Message` history, converts native `ToolCall` objects back to API format |
@@ -172,7 +180,12 @@ The heart of the app. Runs as an Android foreground service with a persistent no
 |:-----|:---------------|
 | `ServerLlmModelHelper.kt` | Bridge to LiteRT LM SDK — model initialization, inference, cleanup, conversation management. Type aliases for inference callbacks |
 | `EmbeddingEngineFactory.kt` | Creates the LiteRT LM engine of an embedding model and checks that its accelerator returns usable vectors |
-| `EmbeddingModelInstance.kt` | A loaded embedding model — one text at a time, with a timeout and safe closing |
+| `EmbeddingModelInstance.kt` | A loaded embedding model |
+| `speech/SpeechEngineFactory.kt` | Loads speech-to-text and text-to-speech models |
+| `speech/SpeechToTextInstance.kt` | A loaded speech-to-text model |
+| `speech/SpeechPieces.kt` | Splits a recording at pauses into pieces that fit into the model |
+| `speech/TextToSpeechInstance.kt` | A loaded text-to-speech model and its voices |
+| `ModelTurns.kt` | Lets requests use a model that is not a chat model one after the other, with a timeout and safe closing |
 | `npu/NpuRuntime.kt` | Provides the NPU libraries of the device. The libraries for Google Tensor and MediaTek chips are in the APK. Qualcomm libraries are downloaded after the user accepts their license |
 | `npu/NpuLibraryStore.kt` | Downloads single files out of published packages, checks them, and stores them |
 
@@ -239,7 +252,7 @@ All screens use Jetpack Compose with Material 3. State is managed via `@HiltView
 - **`Dispatchers.Default`** — JSON parsing, search filtering
 - **Single-thread executor** — All LiteRT inference (SDK is not thread-safe)
 
-Requests are processed one at a time. The inference lock serializes all model interactions.
+Each model processes one request at a time. The inference lock serializes all interactions with the chat model. Embedding and speech models have their own order of requests, so they can work while the chat model answers.
 
 ## Persistence
 
@@ -320,6 +333,7 @@ platform API.
 | Library | Purpose |
 |:--------|:--------|
 | **[LiteRT LM](https://github.com/google-ai-edge/LiteRT-LM)** | On-device LLM inference runtime (see [SDK Compatibility](SDK_COMPATIBILITY.md)) |
+| **[MediaPipe Tasks Audio](https://github.com/google-ai-edge/mediapipe)** | Speech-to-text and text-to-speech models |
 | **[Ktor CIO](https://ktor.io/)** | Coroutine-based HTTP server (CORS, content negotiation, status pages plugins) |
 | **[Hilt](https://dagger.dev/hilt/)** | Dependency injection |
 | **[Jetpack Compose](https://developer.android.com/compose)** | UI framework (Material 3) |

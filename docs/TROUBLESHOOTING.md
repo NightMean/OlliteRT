@@ -9,6 +9,7 @@
 - [Model Sources & Updates](#model-sources--updates)
 - [Tool Calling](#tool-calling-experimental)
 - [Voice Transcription](#voice-transcription)
+- [Voice Output](#voice-output)
 
 ## Connection Issues
 
@@ -61,9 +62,13 @@ A server control endpoint (`/v1/server/reload`, `/v1/server/thinking`, `/v1/serv
 
 A client called `/v1/embeddings`, but only a chat model runs. Start an [embedding model](MODELS.md#embedding-models), or load it as the secondary model on the Models screen.
 
-### "503 The embedding model ... is not loaded"
+### "400 No speech-to-text model is running" or "400 No text-to-speech model is running"
 
-The embedding model could not load next to the chat model. The Status screen shows the reason and can load it again. After an auto-start, OlliteRT also tries again by itself with a later request. If there is not enough free RAM, select **CPU** and a lower **Max Tokens** value in the settings of the embedding model, or use a smaller chat model.
+A client sent a recording or a text to speak, but no model for it runs. Start a [speech model](MODELS.md#speech-models), or load it as a secondary model on the Models screen. A chat model with audio capability can also transcribe, but no chat model can speak.
+
+### "503 The ... model ... is not loaded"
+
+An embedding or speech model could not load next to the main model. The Status screen shows the reason and can load it again. After an auto-start, OlliteRT also tries again by itself with a later request. If there is not enough free RAM, use a smaller chat model. For an embedding model, you can also select **CPU** and a lower **Max Tokens** value in its settings.
 
 ### "400 Bad Request" for a long conversation or an image
 
@@ -140,6 +145,8 @@ When a conversation exceeds the model's context window, the request may fail wit
 - **Correct API format** — images must be sent as base64-encoded `data:image/...;base64,...` URIs in the API request content array. Clients like Open WebUI handle this automatically, but if you're using a custom client, make sure it sends images in the correct format
 
 ### Audio not working
+
+These points are about chat models with audio capability. For speech-to-text models, see [Voice Transcription](#voice-transcription).
 
 - **Check model capabilities** — only models with Audio capability support audio input (Gemma 4, Gemma 3n). See the [Model Guide](MODELS.md#supported-models) for which models support what
 - **Imported models** — capabilities are not auto-detected for imported models. Tap the edit icon on the model card to enable audio. The model itself must actually support the capability
@@ -282,12 +289,26 @@ Multimodal models treat audio as conversational input by default — they respon
 ### Transcription endpoint returns an error
 
 1. **Check the URL** — your client's base URL must point to `http://PHONE_IP:8000/v1`. The client appends `/audio/transcriptions` automatically
-2. **Check the model** — the model loaded on OlliteRT must support Audio capability. See the [Model Guide](MODELS.md#supported-models) for which models support audio
+2. **Check the model** — a [speech-to-text model](MODELS.md#speech-models) or a chat model with Audio capability must run on OlliteRT. See the [Model Guide](MODELS.md#supported-models) for which models support audio
 3. **Bearer auth** — if authentication is enabled, make sure your client sends the `Authorization: Bearer your-token` header
 4. **Client-specific setup** — see [Client Setup](CLIENT_SETUP.md#home-assistant) for per-client configuration guides (Home Assistant, Open WebUI, etc.)
 
 ### Transcription is empty or garbled
 
-- **Check audio format** — WAV, MP3, OGG (Vorbis), and FLAC are supported. See [Multimodal → Audio not working](#audio-not-working) for format details
-- **Check model capabilities** — only models with Audio capability support audio input (Gemma 4, Gemma 3n). See the [Model Guide](MODELS.md#supported-models)
-- **Try a different model** — transcription quality varies between models. Larger models generally produce better results
+- **Check the language** — a speech-to-text model understands only the languages on its card, and recognizes the language itself
+- **Check audio format** — a speech-to-text model accepts WAV, MP3, OGG, FLAC, M4A, and WebM. A chat model does not accept M4A and WebM. See [Multimodal → Audio not working](#audio-not-working) for more details about chat models
+- **Try a different model** — transcription quality varies between models. If a chat model transcribes for you, try a speech-to-text model
+
+## Voice Output
+
+### The voice reads the text with a wrong accent or wrong words
+
+Each voice is made for one language, and the model does not recognize the language of the text. Select a voice for that language in your client. If the client sends no voice, or one that the model does not have, OlliteRT uses the default voice in the settings of the model.
+
+### The client asks for MP3, but gets a WAV file
+
+OlliteRT can only create WAV files, or raw samples with `pcm`. Most clients play the WAV file anyway. If yours does not, select WAV as the audio format in its settings.
+
+### The first words come late
+
+The model speaks the complete text before the server sends it. Select an option in your client that sends the text sentence by sentence, or use a smaller model such as Phonon.

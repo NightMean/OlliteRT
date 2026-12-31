@@ -254,6 +254,10 @@ LiteRT loads the first NPU library that it finds in a folder. `NpuRuntime.kt` th
 
 For the supported chips, see [NPU Support](SDK_COMPATIBILITY.md#npu-support).
 
+## Speech Library
+
+`mediapipeTasksAudio` in `Android/src/gradle/libs.versions.toml` runs the speech models. From version `1.5.0` on, it uses the LiteRT core inside LiteRT LM instead of its own. Update it only together with LiteRT LM, and test a speech-to-text and a text-to-speech model on a device after each update of one of them.
+
 ## R8 & ProGuard
 
 Release builds (`*Release` variants) are minified and shrunk with R8. ProGuard rules are in `Android/src/app/proguard-rules.pro` with keep rules for kotlinx.serialization, Kotlin Reflect, Ktor CIO, Protobuf Lite, Hilt/Dagger, LiteRT LM, and Compose.

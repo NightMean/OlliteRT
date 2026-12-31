@@ -8,6 +8,7 @@
 - [RAM Requirements](#ram-requirements)
 - [Context Window](#context-window)
 - [Embedding Models](#embedding-models)
+- [Speech Models](#speech-models)
 - [Model Variants](#model-variants)
 - [Favorite Models](#favorite-models)
 - [Importing Your Own Models](#importing-your-own-models)
@@ -29,6 +30,10 @@
 | **Qwen 2.5 1.5B** | 1.5 GB | 4K | Text | 6 GB | Good text quality for its size, longer context than Gemma 3 1B |
 | **DeepSeek-R1 1.5B** | 1.7 GB | 4K | Text | 6 GB | Reasoning-focused, includes chain-of-thought |
 | **EmbeddingGemma 2** | 0.5 GB | 2K | Embedding | 6 GB | Document search and RAG, alone or next to a chat model |
+| **Parakeet TDT 0.6B v3** | 0.6 GB | — | Speech-to-text | 4 GB | Fast transcription in 25 European languages |
+| **Kokoro 82M** | 0.3 GB | — | Text-to-speech | 4 GB | The most voices: 54, in 8 languages (English with US and UK voices) |
+| **PocketTTS 100M** | 0.8 GB | — | Text-to-speech | 4 GB | 14 voices in 7 languages, runs on the CPU |
+| **Phonon 31M** | 0.1 GB | — | Text-to-speech | 4 GB | Smallest speech model, 5 English voices, runs on the CPU |
 
 The models in this table are downloaded from Hugging Face ([litert-community](https://huggingface.co/litert-community) and [google](https://huggingface.co/google) for Gemma 3n). OlliteRT runs `.litertlm` files on the device with Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) runtime.
 
@@ -40,6 +45,7 @@ The models in this table are downloaded from Hugging Face ([litert-community](ht
 |:--------------|:------------------|:----|
 | Chat UI (e.g. Open WebUI) | Gemma 4 E2B or E4B | Best conversational quality, thinking mode for complex questions |
 | Image/audio analysis | Gemma 4 E2B or Gemma 3n E2B | Both support vision and audio input |
+| Voice assistant (e.g. Home Assistant) | Parakeet and Phonon next to Gemma 4 E2B | Parakeet understands your voice, Gemma answers, Phonon speaks. For other languages than English, use Kokoro or PocketTTS |
 | Low-RAM device (6 GB) | Gemma 3 1B or Qwen 2.5 1.5B | Only text-capable models fit in 6 GB |
 | Fastest possible responses | Gemma 3 1B | Smallest model, lowest latency |
 | Longer conversations | Gemma 4 E2B/E4B | 32K context vs 1K–4K on smaller models |
@@ -55,6 +61,8 @@ The models in this table are downloaded from Hugging Face ([litert-community](ht
 | **Thinking** | Chain-of-thought reasoning mode — the model shows its reasoning process before answering (toggle per model in inference settings) |
 | **Tools** | **Experimental.** Function/tool calling via SDK schema injection (default) or prompt-based fallback. With schema injection enabled, tool schemas are registered directly with the LiteRT SDK for structured output. Best with Gemma 4 models, smaller models may not follow tool instructions reliably. See [Troubleshooting → Tool Calling](TROUBLESHOOTING.md#tool-calling-experimental) for tips |
 | **Embedding** | Turns text into vectors for document search and RAG. The model cannot chat. See [Embedding Models](#embedding-models) |
+| **Speech-to-text (STT)** | Turns recordings into text. The model cannot chat. See [Speech Models](#speech-models) |
+| **Text-to-speech (TTS)** | Reads text aloud. The model cannot chat. See [Speech Models](#speech-models) |
 | **MTP** | Multi-Token Prediction (speculative decoding) — the model predicts multiple tokens at once for faster decode speed without quality loss. Requires a model file that includes an MTP draft head. Toggle per model in inference settings. See [FAQ → What is speculative decoding?](FAQ.md#what-is-speculative-decoding--mtp) |
 
 ## RAM Requirements
@@ -91,7 +99,7 @@ An embedding model turns a text into a list of numbers, called a **vector**. Tex
 - If you stop the chat model, the server stops, and the embedding model stops too.
 - Both models need RAM at the same time. OlliteRT warns you when the free RAM is probably not enough.
 - An embedding model starts on the CPU. You can select the GPU in its settings. It is faster for long texts, but the model then needs several times more RAM, so a chat model often does not fit next to it.
-- To start both models automatically, select a **Secondary Model** in Settings → Auto-Launch & Behavior. If there is not enough free RAM at that time, only the chat model starts.
+- To start both models automatically, select a **Secondary Embedding Model** in Settings → Auto-Launch & Behavior. If there is not enough free RAM at that time, only the chat model starts.
 - [Keep-alive](FAQ.md#what-is-keep-alive--idle-unload) unloads each model after its own idle time.
 
 These models have two settings of their own instead of a context window:
@@ -100,6 +108,30 @@ These models have two settings of their own instead of a context window:
 - **Vector Size** — how many numbers a vector has. A smaller vector needs less storage in your app but finds the right texts less often. If you change it, your app must create the vectors of all documents again.
 
 OlliteRT shows only the sizes that the model file supports. For the API, see [Embeddings](api/API.md#embeddings--post-v1embeddings).
+
+## Speech Models
+
+A **speech-to-text (STT)** model, also called ASR, turns a recording into text. A **text-to-speech (TTS)** model reads a text aloud. Together with a chat model, they give you a voice assistant that runs completely on your phone. See [Client Setup](CLIENT_SETUP.md#home-assistant) for Home Assistant and Open WebUI.
+
+- Speech models run alone or next to a chat model, in the same way as an [embedding model](#embedding-models). One model of each type can run at the same time: chat, embedding, STT, and TTS.
+- To start them automatically, select a **Secondary Speech-to-Text (STT) Model** and a **Secondary Text-to-Speech (TTS) Model** in Settings → Auto-Launch & Behavior.
+- The card of a speech model shows its languages.
+
+**Speech-to-text:**
+
+- The model recognizes the language of a recording itself. If an app sends a language, the model does not use it.
+- It accepts WAV, MP3, OGG, FLAC, M4A, and WebM files.
+- Gemma 4 and Gemma 3n can also transcribe. An STT model is faster, and it does not answer the question in your recording by mistake.
+
+**Text-to-speech:**
+
+- Each voice is made for one language. Select a voice for the language of your texts, because the model does not recognize the language.
+- Open the settings of the model to select its default voice and speed. Tap the play button to hear a voice, and the copy button to copy its ID for an app.
+- PocketTTS loads each language when it is used for the first time. That text takes longer, and each language needs more RAM. OlliteRT keeps two languages loaded.
+- An app can send its own voice and speed. The server uses the default values when the app sends none, or a voice that the model does not have.
+- The audio is always WAV. Most apps play it also when they ask for MP3.
+
+For the API, see [Audio Transcriptions](api/API.md#audio-transcriptions--post-v1audiotranscriptions) and [Speech](api/API.md#speech--post-v1audiospeech).
 
 ## Model Variants
 
@@ -160,7 +192,7 @@ Tap the **+** button on the Models screen to explore Hugging Face or ModelScope,
 
 When importing a `.litertlm` file, the import dialog lets you configure the model before adding it:
 
-- **Model type** — chat or embedding. An embedding model has its own settings for [Max Tokens and Vector Size](#embedding-models) instead of the ones below
+- **Model type** — chat, embedding, speech-to-text, or text-to-speech. OlliteRT finds it in the file. Models of the last three types have [their](#embedding-models) [own](#speech-models) settings instead of the ones below
 - **Name** — editable model name (file extension is preserved automatically). If the name conflicts with an existing imported model, you're prompted to replace it. Names that conflict with built-in models and names with only periods are rejected
 - **Default max tokens** — sets the model's context window size (prompt and output combined). For NPU files, this is locked to the compiled context size when detected from the file
 - **Sampling & accelerators** — configure default Top-K, Top-P, temperature, and compatible accelerators (sampling controls are disabled for NPU-only models)

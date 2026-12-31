@@ -1,6 +1,6 @@
 # Prometheus Metrics
 
-OlliteRT exposes a `GET /metrics` endpoint with up to 39 metrics (13 counters and 26 gauges) in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Always enabled, no authentication required.
+OlliteRT exposes a `GET /metrics` endpoint with up to 47 metrics (19 counters and 28 gauges) in [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) (`text/plain; version=0.0.4`). Always enabled, no authentication required.
 
 ## Table of Contents
 
@@ -33,7 +33,7 @@ scrape_configs:
 
 ## Metrics Reference
 
-### Counters (13)
+### Counters (19)
 
 Cumulative values that increase monotonically. Reset when the server stops.
 
@@ -48,12 +48,18 @@ Cumulative values that increase monotonically. Reset when the server stops.
 | `ollitert_errors_by_category_total{category="..."}` | Errors by category (`model_load`, `inference`, `network`, `system`) |
 | `ollitert_request_text_total` | Text-only requests |
 | `ollitert_request_image_total` | Image multimodal requests |
-| `ollitert_request_audio_total` | Audio multimodal requests |
+| `ollitert_request_audio_total` | Audio requests to a chat model |
 | `ollitert_embedding_requests_total` | Embedding requests that returned vectors |
 | `ollitert_embedding_tokens_total` | Tokens in embedding requests (estimated) |
 | `ollitert_embedding_seconds_total` | Cumulative time for embedding requests (seconds) |
+| `ollitert_speech_to_text_requests_total` | Transcriptions by a speech-to-text model |
+| `ollitert_speech_to_text_audio_seconds_total` | Total length of the recordings (seconds) |
+| `ollitert_speech_to_text_seconds_total` | Cumulative time for transcriptions (seconds) |
+| `ollitert_text_to_speech_requests_total` | Texts that a text-to-speech model spoke |
+| `ollitert_text_to_speech_audio_seconds_total` | Total length of the spoken audio (seconds) |
+| `ollitert_text_to_speech_seconds_total` | Cumulative time to speak the texts (seconds) |
 
-### Gauges (26)
+### Gauges (28)
 
 Point-in-time values that can go up or down.
 
@@ -75,6 +81,8 @@ Point-in-time values that can go up or down.
 | `ollitert_model_speculative_decoding_enabled` | Speculative decoding (MTP) enabled (0 or 1) |
 | `ollitert_model_idle_unloaded` | Model unloaded due to keep-alive idle timeout (0 or 1) |
 | `ollitert_embedding_model_available` | An embedding model can answer requests (0 or 1). An idle model counts as available |
+| `ollitert_speech_to_text_model_available` | The same for a speech-to-text model |
+| `ollitert_text_to_speech_model_available` | The same for a text-to-speech model |
 | `ollitert_memory_native_heap_bytes` | Native heap allocated bytes (LiteRT model weights) |
 | `ollitert_memory_app_heap_used_bytes` | JVM heap used bytes |
 | `ollitert_memory_app_total_pss_bytes` | Total process PSS (JVM + native + mmap'd pages) |
@@ -110,6 +118,11 @@ ollitert_request_audio_total
 **Average time for an embedding request over the last 5 minutes:**
 ```promql
 rate(ollitert_embedding_seconds_total[5m]) / rate(ollitert_embedding_requests_total[5m])
+```
+
+**How many times faster than real time the speech-to-text model was over the last hour:**
+```promql
+rate(ollitert_speech_to_text_audio_seconds_total[1h]) / rate(ollitert_speech_to_text_seconds_total[1h])
 ```
 
 **Native heap memory (model weights):**

@@ -8,6 +8,7 @@ OlliteRT implements the OpenAI Chat Completions / Responses / Audio / Embeddings
 - [Home Assistant](#home-assistant)
   - [Conversation Agent](#conversation-agent)
   - [Voice Transcription (STT)](#voice-transcription-stt)
+  - [Voice Output (TTS)](#voice-output-tts)
 - [Open WebUI](#open-webui)
 - [OpenClaw](#openclaw)
 - [Claude Code](#claude-code)
@@ -36,7 +37,7 @@ If you're having trouble connecting, see [Troubleshooting → Connection Issues]
 
 ## Home Assistant
 
-OlliteRT integrates with Home Assistant in two ways — as a [conversation agent](#conversation-agent) for LLM-powered automations, and as a [speech-to-text engine](#voice-transcription-stt) for voice pipelines. Each can be set up independently or combined in the same Assist pipeline.
+OlliteRT integrates with Home Assistant in three ways — as a [conversation agent](#conversation-agent) for LLM-powered automations, as a [speech-to-text engine](#voice-transcription-stt), and as a [text-to-speech engine](#voice-output-tts) for voice pipelines. Each can be set up independently or combined in the same Assist pipeline.
 
 **See also:** [Home Assistant REST API](integrations/HOME_ASSISTANT.md) — monitor server status, reload models, and adjust inference settings directly from HA automations using built-in REST sensors and commands.
 
@@ -149,6 +150,8 @@ These steps apply to all integrations above.
 > [!NOTE]
 > Home Assistant currently requires a custom integration for Speech-to-Text to work with OlliteRT. The recommended option is [OpenAI STT for Home Assistant](https://github.com/NightMean/OpenAI_STT_HASS).
 
+Use a [speech-to-text model](MODELS.md#speech-models) such as Parakeet next to your chat model, or a chat model with audio capability such as Gemma 4.
+
 **Step 1 — Install [OpenAI STT for Home Assistant](https://github.com/NightMean/OpenAI_STT_HASS) via [HACS](https://hacs.xyz/) and Restart Home Assistant**
 
 **Step 2 — Configure the integration** (Settings → Devices & Services → Add Integration → search "OpenAI STT"):
@@ -160,12 +163,37 @@ These steps apply to all integrations above.
 | **API Key** | Your bearer token (if auth is enabled — enter any value if required but auth is disabled) |
 | **Model** | Auto-discovered from OlliteRT — select the model from the dropdown |
 
-**Step 3 — Enable Force Transcription** in OlliteRT Settings → Model Behaviour. This instructs the model to transcribe audio rather than respond to it conversationally.
+**Step 3 — Enable Force Transcription** in OlliteRT Settings → Model Behaviour. This instructs a chat model to transcribe audio rather than respond to it conversationally. Skip this step if you use a speech-to-text model.
 
 **Step 4 — Set the STT provider** in your Assist pipeline (Settings → Voice assistants → edit your assistant):
 
 **Step 5 — Test it.** Use the voice input in the Assist UI and verify the transcribed text appears correctly.
 See [Troubleshooting → Voice Transcription](TROUBLESHOOTING.md#voice-transcription) if it doesn't respond correctly.
+
+### Voice Output (TTS)
+
+> [!NOTE]
+> Home Assistant currently requires a custom integration to use OlliteRT for Text-to-Speech, such as [OpenAI TTS](https://github.com/sfortis/openai_tts). It needs a [text-to-speech model](MODELS.md#speech-models), such as Phonon or Kokoro.
+
+**Step 1 — Install [OpenAI TTS](https://github.com/sfortis/openai_tts) via [HACS](https://hacs.xyz/) and restart Home Assistant**
+
+**Step 2 — Configure the integration** (Settings → Devices & Services → Add Integration → search "OpenAI TTS"). Start the text-to-speech model first, so that the integration can read its voices:
+
+| Field | Value |
+|:------|:------|
+| **Provider** | Custom / Self-hosted |
+| **API Endpoint** | `http://PHONE_IP:8000/v1/audio/speech` (the complete address, not only `/v1`) |
+| **API Key** | Your bearer token (if auth is enabled) |
+
+**Step 3 — Add a TTS agent** to the new entry, with these options:
+
+| Field | Value |
+|:------|:------|
+| **Model** | Any name — OlliteRT uses the model that runs |
+| **Voice** | A voice for the language of your assistant |
+| **Audio format** | `wav` |
+
+**Step 4 — Set the TTS provider** in your Assist pipeline (Settings → Voice assistants → edit your assistant).
 
 ## Open WebUI
 
@@ -181,7 +209,18 @@ See [Troubleshooting → Voice Transcription](TROUBLESHOOTING.md#voice-transcrip
 
 > [!TIP]
 > Open WebUI supports streaming, markdown rendering, and conversation history — making it a great desktop companion for OlliteRT.
-> Voice input and audio transcription work out of the box — no additional configuration needed. Just use the voice mode button in the chat UI.
+
+**Voice input and output:**
+
+By default, Open WebUI transcribes on its own server and speaks with the voices of your browser. To use the [speech models](MODELS.md#speech-models) on your phone instead, open the admin settings, go to **Audio**, and set:
+
+| Setting | Speech-to-Text | Text-to-Speech |
+|:--------|:---------------|:---------------|
+| **Engine** | OpenAI | OpenAI |
+| **API Base URL** | `http://PHONE_IP:8000/v1` | `http://PHONE_IP:8000/v1` |
+| **API Key** | Your bearer token (enter any value if auth is disabled) | Your bearer token (enter any value if auth is disabled) |
+| **Model** | The name of your STT model | The name of your TTS model |
+| **Voice** | — | A voice from the list, for the language of your answers |
 
 **Tool Calling:**
 
@@ -402,6 +441,22 @@ curl http://PHONE_IP:8000/v1/chat/completions \
 curl http://PHONE_IP:8000/v1/embeddings \
   -H "Content-Type: application/json" \
   -d '{"input": "The garden needs water."}'
+```
+
+**Speech to text** (needs a [speech-to-text model](MODELS.md#speech-models), or a chat model with audio capability):
+
+```bash
+curl http://PHONE_IP:8000/v1/audio/transcriptions \
+  -F file=@recording.wav
+```
+
+**Text to speech** (needs a [text-to-speech model](MODELS.md#speech-models)):
+
+```bash
+curl http://PHONE_IP:8000/v1/audio/speech \
+  -H "Content-Type: application/json" \
+  -d '{"input": "The washing machine is done."}' \
+  --output speech.wav
 ```
 
 **List models:**

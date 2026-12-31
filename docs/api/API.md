@@ -13,6 +13,7 @@ OlliteRT exposes an OpenAI-compatible HTTP API. The listener address, client IP 
 - [Anthropic Messages](#anthropic-messages--post-v1messages)
 - [Anthropic Token Counter](#anthropic-token-counter--post-v1messagescount_tokens)
 - [Audio Transcriptions](#audio-transcriptions--post-v1audiotranscriptions)
+- [Speech](#speech--post-v1audiospeech)
 - [Embeddings](#embeddings--post-v1embeddings)
 - [Models](#models--get-v1models)
 - [Model Detail](#model-detail--get-v1modelsid)
@@ -34,7 +35,9 @@ OlliteRT exposes an OpenAI-compatible HTTP API. The listener address, client IP 
 | `POST` | `/generate` | Simple text generation (`{"prompt": "..."}`) |
 | `POST` | `/v1/messages` | Anthropic Messages API (streaming + non-streaming) |
 | `POST` | `/v1/messages/count_tokens` | Anthropic input-token estimator |
-| `POST` | `/v1/audio/transcriptions` | Audio transcription |
+| `POST` | `/v1/audio/transcriptions` | Speech to text |
+| `POST` | `/v1/audio/speech` | Text to speech |
+| `GET`  | `/v1/audio/voices` | Voices of the text-to-speech model |
 | `POST` | `/v1/embeddings` | OpenAI Embeddings API |
 | `GET`  | `/v1/models` | List available models |
 | `GET`  | `/v1/models/{id}` | Get detail for a specific model |
@@ -50,11 +53,12 @@ OlliteRT exposes an OpenAI-compatible HTTP API. The listener address, client IP 
 | `GET`  | `/v1/server/config` | Read model and server configuration (requires REST API Integration) |
 | `POST` | `/v1/server/config` | Update model and server configuration (requires REST API Integration) |
 
-At most two inference requests, including token-count and audio requests, may be in
-flight at once. Additional requests receive HTTP 503 with `Retry-After` and can
-be retried. A streaming request occupies its slot until the stream ends.
-[Embedding requests](#embeddings--post-v1embeddings) have their own limit of two.
-More of them wait for up to five minutes instead of an immediate `503`.
+At most two requests to the chat model, including token-count and audio requests,
+may be in flight at once. Additional requests receive HTTP 503 with `Retry-After`
+and can be retried. A streaming request occupies its slot until the stream ends.
+Requests to an embedding, speech-to-text, or text-to-speech model have their own
+limit of two for each of these types. More of them wait for up to five minutes
+instead of an immediate `503`.
 Server-control requests have a separate single-request limit. Request body reads
 time out after two minutes; this does not limit inference or stream duration.
 
@@ -438,24 +442,30 @@ Counts are estimated as `chars / 4` (the same heuristic OlliteRT uses across the
 
 Accepts an audio file via multipart/form-data and returns a text transcription.
 
+It needs one of these models:
+
+- **A speech-to-text (STT) model**, such as Parakeet. See [Speech Models](../MODELS.md#speech-models). If one runs, alone or next to the chat model, it always answers.
+- **A chat model with audio capability**, such as Gemma 4 or Gemma 3n. It answers if there is no STT model.
+
 The complete multipart request is limited to 50 MB, 32 parts, one file, and
 65,536 characters per form field, including uploads using chunked transfer
 encoding. Requests exceeding these limits receive HTTP 413.
-
-Requires a model with audio capability (e.g. Gemma 4, Gemma 3n).
 
 ### Request Body (multipart/form-data)
 
 | Field | Type | Required | Description |
 |:------|:-----|:--------:|:------------|
 | `file` | file | Yes | Audio file to transcribe (max 50 MB) |
-| `model` | string | No | Model name (ignored — uses the currently loaded model) |
-| `language` | string | No | Language hint (e.g. `en`, `de`, `ja`) |
-| `prompt` | string | No | Context hint to guide transcription |
-| `temperature` | number | No | Sampling temperature override |
+| `model` | string | No | Model name (ignored — uses the model that runs) |
+| `language` | string | No | Language hint (e.g. `en`, `de`, `ja`). An STT model finds the language itself |
+| `prompt` | string | No | Context hint to guide transcription. No effect on an STT model |
+| `temperature` | number | No | Sampling temperature override. No effect on an STT model |
 | `response_format` | string | No | `json` (default), `text`, or `verbose_json` |
 
-Supported audio formats: **WAV**, **MP3**, **OGG** (Vorbis), **FLAC**. Stereo WAV (16-bit PCM) is automatically downmixed to mono; other formats should be mono before sending.
+| Model | Audio formats |
+|:------|:--------------|
+| STT model | WAV, MP3, OGG, FLAC, M4A, WebM, mono or stereo, up to 4 hours |
+| Chat model | WAV, MP3, OGG (Vorbis), FLAC. Stereo WAV (16-bit PCM) is automatically downmixed to mono; other formats should be mono before sending |
 
 ### Response Formats
 
@@ -489,7 +499,7 @@ The transcribed text from the audio file.
 }
 ```
 
-> `duration` reflects LLM inference time, not audio length. The model returns raw text without word-level timing, so the output contains a single segment spanning the full duration.
+> `duration` is the length of the audio for an STT model, and the inference time for a chat model. The models return text without word-level timing, so the output contains a single segment spanning the full duration. `language` repeats the value of the request.
 
 > **Note:** `srt` and `vtt` formats are not supported — the LiteRT runtime does not provide word-level timing data required for subtitle generation. Requesting these formats returns HTTP 400.
 
@@ -501,6 +511,47 @@ curl http://PHONE_IP:8000/v1/audio/transcriptions \
   -F file=@recording.wav \
   -F response_format=json
 ```
+
+## Speech — `POST /v1/audio/speech`
+
+Speaks a text. It needs a text-to-speech (TTS) model that runs alone or next to a chat model. See [Speech Models](../MODELS.md#speech-models).
+
+| Parameter | Type | Default | Description |
+|:----------|:-----|:--------|:------------|
+| `input` | string | *required* | The text, up to 4096 characters. Send a longer text in several requests |
+| `voice` | string or object | **Default Voice** of the model | ID of a voice, in upper or lower case, or an object with the `id`. If the model does not have this voice, for example `alloy`, it speaks with its default voice |
+| `speed` | number | **Default Speed** of the model | `0.25` to `4.0` |
+| `response_format` | string | `wav` | `wav`, or `pcm` for 16-bit little-endian mono samples without a header. `mp3`, `opus`, `aac`, and `flac` also give a WAV file |
+| `stream_format` | string | `audio` | Only `audio`. `sse` returns `400` |
+| `model` | string | TTS model | Ignored — uses the model that runs |
+
+```bash
+curl http://PHONE_IP:8000/v1/audio/speech \
+  -H "Content-Type: application/json" \
+  -d '{"input": "The washing machine is done.", "voice": "af_heart"}' \
+  --output speech.wav
+```
+
+- The answer arrives when the complete text is spoken, not while the model speaks. Send long texts sentence by sentence to hear the first one sooner.
+- The voice decides the language. A voice for English cannot read a German text correctly.
+- The sample rate depends on the model. It is in the header of the WAV file.
+- The audio can have a length of up to 15 minutes.
+- A request waits while the model loads. If the wait takes too long or the load fails, the answer is `503`.
+
+### Voices — `GET /v1/audio/voices`
+
+Returns the voices of the TTS model. This endpoint is not a part of the OpenAI API, but clients such as Open WebUI use it. Without a TTS model, it returns `400`.
+
+```json
+{
+  "voices": [
+    {"id": "af_heart", "name": "Heart (en-US, female)", "language": "en-US"},
+    {"id": "ef_dora", "name": "Dora (es-ES, female)", "language": "es-ES"}
+  ]
+}
+```
+
+`language` is omitted if it is not known.
 
 ## Embeddings — `POST /v1/embeddings`
 
@@ -539,7 +590,7 @@ curl http://PHONE_IP:8000/v1/embeddings \
 
 ## Models — `GET /v1/models`
 
-Returns the running models with their capabilities and update status. If an embedding model runs next to the chat model, the list has both, and the chat model comes first.
+Returns the running models with their capabilities and update status. If other models run next to the chat model, the list has all of them, and the chat model comes first.
 
 ```json
 {
@@ -554,7 +605,9 @@ Returns the running models with their capabilities and update status. If an embe
       "audio": true,
       "thinking": true,
       "speculative_decoding": true,
-      "embedding": false
+      "embedding": false,
+      "speech_to_text": false,
+      "text_to_speech": false
     },
     "update_available": false
   }]
@@ -567,14 +620,14 @@ Returns the running models with their capabilities and update status. If an embe
 | `object` | string | Always `"model"` |
 | `created` | integer | Unix timestamp |
 | `owned_by` | string | Always `"ollitert"` |
-| `capabilities` | object | `image`, `audio`, `thinking`, `speculative_decoding` booleans. `thinking` indicates the model supports chain-of-thought AND it is currently enabled in settings (not just model capability). `speculative_decoding` indicates MTP is supported AND enabled. `embedding` indicates a model that answers only `/v1/embeddings` and cannot chat. |
+| `capabilities` | object | `image`, `audio`, `thinking`, `speculative_decoding` booleans. `thinking` indicates the model supports chain-of-thought AND it is currently enabled in settings (not just model capability). `speculative_decoding` indicates MTP is supported AND enabled. `embedding`, `speech_to_text`, and `text_to_speech` indicate a model that cannot chat. It answers only `/v1/embeddings`, `/v1/audio/transcriptions`, or `/v1/audio/speech`. |
 | `update_available` | boolean | `true` if the allowlist has a newer version of this model that the app can download |
 
 ## Model Detail — `GET /v1/models/{id}`
 
 Returns detail for a specific model by name. The model ID is case-insensitive. Returns `404` if the model is not loaded (or not idle-unloaded by keep-alive).
 
-The response has the same shape as a single entry from the `/v1/models` list. Requests with an `anthropic-version` header get the Anthropic format, also for the `404` error. They do not show embedding models.
+The response has the same shape as a single entry from the `/v1/models` list. Requests with an `anthropic-version` header get the Anthropic format, also for the `404` error. They show only chat models.
 
 ## Health — `GET /health`
 
@@ -597,6 +650,10 @@ Returns server health status. Also available at `/v1/health`.
 | `model` | string | Currently loaded (or idle-unloaded) model name. Omitted if no model. |
 | `embedding_model` | string | Embedding model, alone or next to the chat model. Omitted if there is none. |
 | `embedding_model_status` | string | State of the embedding model, with the values of `status` |
+| `speech_to_text_model` | string | Speech-to-text model, alone or next to the chat model. Omitted if there is none. |
+| `speech_to_text_model_status` | string | State of the speech-to-text model, with the values of `status` |
+| `text_to_speech_model` | string | Text-to-speech model, alone or next to the chat model. Omitted if there is none. |
+| `text_to_speech_model_status` | string | State of the text-to-speech model, with the values of `status` |
 | `uptime_seconds` | integer | Seconds since server entered RUNNING state. Omitted if not running. |
 | `update_available` | boolean | `true` if a newer OlliteRT version exists |
 | `thermal` | object | Present when [Thermal Protection](#thermal-protection) is enabled. Check `thermal.accepting` before sending work. |
@@ -618,11 +675,19 @@ Appends server info and a `metrics` object to the base response:
 | `metrics.generation_tokens_total` | integer | Total generated tokens (estimated) |
 | `metrics.requests_text` | integer | Total text-only requests |
 | `metrics.requests_image` | integer | Total image multimodal requests |
-| `metrics.requests_audio` | integer | Total audio multimodal requests |
+| `metrics.requests_audio` | integer | Total audio requests to a chat model |
 | `metrics.requests_embedding` | integer | Total embedding requests that returned vectors |
 | `metrics.embedding_tokens_total` | integer | Total tokens in embedding requests (estimated) |
 | `metrics.embedding_latency_last_ms` | integer | Time for the last embedding request (ms) |
 | `metrics.embedding_latency_avg_ms` | integer | Average time for an embedding request (ms) |
+| `metrics.requests_speech_to_text` | integer | Total transcriptions by a speech-to-text model |
+| `metrics.speech_to_text_audio_seconds_total` | number | Total length of the recordings (seconds) |
+| `metrics.speech_to_text_latency_last_ms` | integer | Time for the last transcription (ms) |
+| `metrics.speech_to_text_latency_avg_ms` | integer | Average time for a transcription (ms) |
+| `metrics.requests_text_to_speech` | integer | Total texts that a text-to-speech model spoke |
+| `metrics.text_to_speech_audio_seconds_total` | number | Total length of the spoken audio (seconds) |
+| `metrics.text_to_speech_latency_last_ms` | integer | Time for the last spoken text (ms) |
+| `metrics.text_to_speech_latency_avg_ms` | integer | Average time for a spoken text (ms) |
 | `metrics.ttfb_last_ms` | number | Last request time to first token (ms) |
 | `metrics.ttfb_avg_ms` | number | Average time to first token (ms) |
 | `metrics.decode_tokens_per_second` | number | Last request decode throughput (tokens/s) |
@@ -661,7 +726,7 @@ following fields in a non-empty `POST` body to update them:
 | `thinking_enabled` | boolean | Read/write | Chain-of-thought mode when the model supports it |
 | `thinking_budget` | integer | Read/write | Token budget for thinking; `0` clears the override |
 | `speculative_decoding_enabled` | boolean | Read-only | Whether speculative decoding is enabled |
-| `vector_size` | integer | Read-only | Vector size of an embedding model. Omitted for a chat model |
+| `vector_size` | integer | Read-only | Vector size of an embedding model. Omitted for other models |
 | `auto_truncate_history` | boolean | Read/write | Drop older messages to fit context |
 | `auto_trim_prompts` | boolean | Read/write | Hard-trim prompts when context overflows |
 | `warmup_enabled` | boolean | Read/write | Run warmup inference after model load |
@@ -674,7 +739,7 @@ following fields in a non-empty `POST` body to update them:
 when configured and `null` when random seeding is active. Configuration updates
 are validated as a unit; an invalid request changes no configuration fields.
 
-This endpoint is about the main model, not about an embedding model next to it.
+This endpoint is about the main model, not about the models next to it.
 If the main model is an embedding model, `max_tokens` takes only the sizes of the
 model, and the settings for sampling, thinking, and the system prompt return `400`.
 
