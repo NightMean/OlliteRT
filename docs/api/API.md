@@ -59,6 +59,9 @@ and can be retried. A streaming request occupies its slot until the stream ends.
 Requests to an embedding, speech-to-text, or text-to-speech model have their own
 limit of two for each of these types. More of them wait for up to five minutes
 instead of an immediate `503`.
+While the main model starts, requests for it can return `503` immediately.
+A request for a secondary model that has started loading waits up to two minutes.
+If the load fails or the wait expires, the server returns `503`.
 Server-control requests have a separate single-request limit. Request body reads
 time out after two minutes; this does not limit inference or stream duration.
 
@@ -502,7 +505,7 @@ The transcribed text from the audio file.
 }
 ```
 
-> `duration` is the length of the audio for an STT model, and the inference time for a chat model. The models return text without word-level timing, so the output contains a single segment spanning the full duration. `language` repeats the value of the request.
+> `duration` is the length of the recording in seconds. A chat model reports this value for PCM WAV files and `0` when the duration is unknown. The models return text without word-level timing, so the output contains a single segment spanning the full duration. `language` repeats the value of the request.
 
 > **Note:** `srt` and `vtt` formats are not supported — the LiteRT runtime does not provide word-level timing data required for subtitle generation. Requesting these formats returns HTTP 400.
 
@@ -539,7 +542,6 @@ curl http://PHONE_IP:8000/v1/audio/speech \
 - The voice decides the language. A voice for English cannot read a German text correctly.
 - The sample rate depends on the model. It is in the header of the WAV file.
 - If the generated audio exceeds 15 minutes, the server returns `400`. Split the text into shorter requests.
-- A request waits while the model loads. If the wait takes too long or the load fails, the answer is `503`.
 
 ### Voices — `GET /v1/audio/voices`
 
@@ -589,7 +591,6 @@ curl http://PHONE_IP:8000/v1/embeddings \
 - The model does not know if a text is a question or a document. If the model card asks for a prefix, such as `task: search result | query: `, add it to the text yourself.
 - A text that is longer than **Max Tokens** of the model returns `400`. The server does not cut it, because the vector would then miss a part of the text.
 - The number of tokens in `usage` is an estimate.
-- A request waits while the embedding model loads. If the wait takes too long or the load fails, the answer is `503`.
 
 ## Models — `GET /v1/models`
 

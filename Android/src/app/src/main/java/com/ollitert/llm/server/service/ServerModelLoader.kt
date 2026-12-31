@@ -31,7 +31,6 @@ import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.model.isChat
-import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.isSpeculativeDecodingEnabled
 import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.llmSupportImage
@@ -207,7 +206,7 @@ internal class ServerModelLoader(
 
   /** Logs the active system prompt if custom prompts are enabled. */
   private fun logActiveSystemPrompt(model: Model) {
-    if (model.isEmbedding) return
+    if (!model.isChat) return
     val sysPrompt = if (ServerPrefs.isCustomPromptsEnabled(context))
       ServerPrefs.getSystemPrompt(context, model.prefsKey) else ""
     if (sysPrompt.isNotBlank()) {

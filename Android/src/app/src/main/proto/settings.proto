@@ -50,7 +50,6 @@ message LlmConfig {
   bool support_speculative_decoding = 12;
 }
 
-// Zero and an empty list mean that the file did not show the value.
 message SpeechToTextConfig {
   repeated string compatible_accelerators = 1;
 }
@@ -69,6 +68,7 @@ message TextToSpeechConfig {
   float default_speed = 4;
 }
 
+// Zero and an empty list mean that the file did not show the value.
 message EmbeddingConfig {
   repeated string compatible_accelerators = 1;
   int32 default_max_tokens = 2;
