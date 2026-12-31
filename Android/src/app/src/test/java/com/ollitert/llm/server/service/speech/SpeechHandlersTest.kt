@@ -30,6 +30,7 @@ import com.ollitert.llm.server.data.model.Voice
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.repository.RequestLogStore
+import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import com.ollitert.llm.server.runtime.speech.MediaPipeSynthesizer
 import com.ollitert.llm.server.runtime.speech.SpeechAudio
 import com.ollitert.llm.server.runtime.speech.SpeechSynthesizer
@@ -171,6 +172,8 @@ class SpeechHandlersTest {
       ),
       voices,
     )
+    ServerLlmModelHelper.cleanUp(speaker) {}
+    assertEquals(body, (textToSpeech.listVoices() as HttpResponse.Json).body)
     runningSpeaker = null
     assertEquals(400, textToSpeech.listVoices().statusCode)
     ServerMetrics.onServerStarting(0, speaker.name)

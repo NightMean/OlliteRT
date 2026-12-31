@@ -110,7 +110,7 @@ internal class TextToSpeechHandler(
       ) return httpServiceUnavailable("The text-to-speech model is not loaded yet. Retry later.")
       return noModelError(ModelType.TEXT_TO_SPEECH).toHttpResponse()
     }
-    val voices = (model.instance as? TextToSpeechInstance)?.voices ?: model.voices
+    val voices = (model.instance as? TextToSpeechInstance)?.voices ?: model.idleVoices ?: model.voices
     val list = buildJsonObject {
       putJsonArray("voices") {
         for (voice in voices) addJsonObject {

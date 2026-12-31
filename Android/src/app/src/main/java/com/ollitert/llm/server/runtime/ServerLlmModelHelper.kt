@@ -33,6 +33,7 @@ import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.repository.RequestLogStore
+import com.ollitert.llm.server.runtime.speech.TextToSpeechInstance
 import kotlinx.coroutines.CoroutineScope
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
@@ -237,6 +238,7 @@ object ServerLlmModelHelper {
 
   fun cleanUp(model: Model, onDone: () -> Unit) {
     (model.instance as? NonChatModelInstance)?.let { instance ->
+      if (instance is TextToSpeechInstance) model.idleVoices = instance.voices
       try {
         instance.close()
       } catch (e: Exception) {

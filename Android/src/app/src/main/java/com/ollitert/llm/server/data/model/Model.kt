@@ -309,6 +309,9 @@ data class Model(
     normalizedName = modelStorageDirectoryName(name)
   }
 
+  /** The engine can report different locales from the catalog. Keep them during idle unload. */
+  @Volatile internal var idleVoices: List<Voice>? = null
+
   /** True when the model only runs on an NPU. */
   val isNpuOnly: Boolean
     get() = accelerators.isNpuOnly
