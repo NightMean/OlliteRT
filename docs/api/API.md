@@ -535,7 +535,7 @@ curl http://PHONE_IP:8000/v1/audio/speech \
 - The answer arrives when the complete text is spoken, not while the model speaks. Send long texts sentence by sentence to hear the first one sooner.
 - The voice decides the language. A voice for English cannot read a German text correctly.
 - The sample rate depends on the model. It is in the header of the WAV file.
-- The audio can have a length of up to 15 minutes.
+- If the generated audio exceeds 15 minutes, the server returns `400`. Split the text into shorter requests.
 - A request waits while the model loads. If the wait takes too long or the load fails, the answer is `503`.
 
 ### Voices — `GET /v1/audio/voices`

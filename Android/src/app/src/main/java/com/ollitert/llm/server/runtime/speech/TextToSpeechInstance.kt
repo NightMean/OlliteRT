@@ -38,6 +38,12 @@ internal fun toPcm16(samples: FloatArray): ShortArray = ShortArray(samples.size)
   (samples[it].coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort()
 }
 
+/** The audio needs up to 90 MB of the memory of the app, which has 256 MB on many phones. */
+private const val MAX_AUDIO_SECONDS = 15 * 60
+
+internal class SpeechTooLongException :
+  IllegalArgumentException("The speech is longer than ${MAX_AUDIO_SECONDS / 60} minutes. Send a shorter text")
+
 /** Speaks with one fixed speed. */
 internal interface SpeechSynthesizer : AutoCloseable {
   val voices: List<Voice>
@@ -67,7 +73,7 @@ internal class MediaPipeSynthesizer(private val task: TextToSpeech) : SpeechSynt
         rate = part.sampleRateHz
         seconds += part.samples.size.toDouble() / rate
         check(seconds <= maxSeconds) { "The model does not stop speaking" }
-        check(seconds <= MAX_AUDIO_SECONDS) { "The speech is longer than ${MAX_AUDIO_SECONDS / 60} minutes. Send a shorter text" }
+        if (seconds > MAX_AUDIO_SECONDS) throw SpeechTooLongException()
       }
     }
     return SpeechAudio(parts, rate)
@@ -79,9 +85,6 @@ internal class MediaPipeSynthesizer(private val task: TextToSpeech) : SpeechSynt
     /** For a text without any sound. */
     const val DEFAULT_RATE_HZ = 24_000
     const val MIN_AUDIO_LIMIT_SECONDS = 60
-
-    /** The audio needs up to 90 MB of the memory of the app, which has 256 MB on many phones. */
-    const val MAX_AUDIO_SECONDS = 15 * 60
   }
 }
 

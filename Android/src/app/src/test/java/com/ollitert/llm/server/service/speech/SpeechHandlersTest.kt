@@ -17,6 +17,9 @@
 package com.ollitert.llm.server.service.speech
 
 import android.content.Context
+import com.google.mediapipe.tasks.audio.texttospeech.AudioChunk
+import com.google.mediapipe.tasks.audio.texttospeech.TextToSpeech
+import com.google.mediapipe.tasks.audio.texttospeech.TtsStream
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
@@ -27,6 +30,7 @@ import com.ollitert.llm.server.data.model.Voice
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.repository.RequestLogStore
+import com.ollitert.llm.server.runtime.speech.MediaPipeSynthesizer
 import com.ollitert.llm.server.runtime.speech.SpeechAudio
 import com.ollitert.llm.server.runtime.speech.SpeechSynthesizer
 import com.ollitert.llm.server.runtime.speech.SpeechToTextInstance
@@ -125,6 +129,21 @@ class SpeechHandlersTest {
     val metrics = ServerMetrics.speechMetrics(ModelType.TEXT_TO_SPEECH).value
     assertEquals(3L to 3000L, metrics.requests to metrics.audioMs)
     assertEquals("Speaker", RequestLogStore.entries.value.single().modelName)
+  }
+
+  @Test
+  fun distinguishesLongSpeechFromAnEngineThatNeverStops() {
+    val stream = mockk<TtsStream>(relaxUnitFun = true)
+    // One sample per second keeps the simulated recording small.
+    every { stream.readNext() } returns AudioChunk(FloatArray(901), 1) andThen null
+    val task = mockk<TextToSpeech> {
+      every { listVoices() } returns emptyList()
+      every { openStream(any(), any(), any()) } returns stream
+    }
+    speaker.instance = TextToSpeechInstance(MediaPipeSynthesizer(task), 1f, null, ::FakeSynthesizer)
+    assertEquals(400, speak("""{"input":"${"a".repeat(1000)}"}""").statusCode)
+    every { stream.readNext() } returns AudioChunk(FloatArray(70), 1) andThen null
+    assertEquals(500, speak("""{"input":"Hello"}""").statusCode)
   }
 
   @Test

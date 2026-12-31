@@ -32,6 +32,7 @@ import com.ollitert.llm.server.data.model.name
 import com.ollitert.llm.server.data.prefs.configSpeed
 import com.ollitert.llm.server.data.prefs.configVoice
 import com.ollitert.llm.server.runtime.ModelClosedException
+import com.ollitert.llm.server.runtime.speech.SpeechTooLongException
 import com.ollitert.llm.server.runtime.speech.TextToSpeechInstance
 import com.ollitert.llm.server.service.http.HttpResponse
 import com.ollitert.llm.server.service.http.InvalidRequestException
@@ -81,7 +82,11 @@ internal class TextToSpeechHandler(
       val voice = voiceFor(request.voice, instance.voices, model)
       val speed = request.speed ?: model.configValues.configSpeed() ?: DEFAULT_SPEECH_SPEED
       val startMs = SystemClock.elapsedRealtime()
-      val audio = instance.speak(request.text, voice.takeIf { it.isNotEmpty() }, speed, timeoutMs)
+      val audio = try {
+        instance.speak(request.text, voice.takeIf { it.isNotEmpty() }, speed, timeoutMs)
+      } catch (e: SpeechTooLongException) {
+        return@run httpBadRequest(e.message.orEmpty(), e)
+      }
       val durationMs = SystemClock.elapsedRealtime() - startMs
       if (audio.isSilent) Log.w(TAG, "'${model.name}' gave only silence on ${model.loadedAccelerator}")
       val answer = if (request.isPcm) HttpResponse.Binary(200, "audio/pcm", encodePcm16(audio.parts))
