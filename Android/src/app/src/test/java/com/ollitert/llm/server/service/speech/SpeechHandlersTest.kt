@@ -154,6 +154,8 @@ class SpeechHandlersTest {
     )
     runningSpeaker = null
     assertEquals(400, textToSpeech.listVoices().statusCode)
+    ServerMetrics.onServerStarting(0, speaker.name)
+    assertEquals(503, textToSpeech.listVoices().statusCode)
   }
 
   @Test

@@ -20,6 +20,7 @@ import com.ollitert.llm.server.service.http.httpServiceUnavailable
 import com.ollitert.llm.server.common.SecondaryModelState
 import android.os.SystemClock
 import com.ollitert.llm.server.common.ServerMetrics
+import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.DEFAULT_SPEECH_SPEED
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelType
@@ -98,9 +99,12 @@ internal class TextToSpeechHandler(
 
   /** Handles GET /v1/audio/voices, which Open WebUI uses. The OpenAI API has no list of voices. */
   fun listVoices(): HttpResponse {
-    val model = currentModel() ?: return if (ServerMetrics.secondaryModels.value[ModelType.TEXT_TO_SPEECH] == SecondaryModelState.None) {
-      noModelError(ModelType.TEXT_TO_SPEECH).toHttpResponse()
-    } else httpServiceUnavailable("The text-to-speech model is not loaded yet. Retry later.")
+    val model = currentModel() ?: run {
+      if (ServerMetrics.status.value == ServerStatus.LOADING ||
+        ServerMetrics.secondaryModels.value[ModelType.TEXT_TO_SPEECH] != SecondaryModelState.None
+      ) return httpServiceUnavailable("The text-to-speech model is not loaded yet. Retry later.")
+      return noModelError(ModelType.TEXT_TO_SPEECH).toHttpResponse()
+    }
     val voices = (model.instance as? TextToSpeechInstance)?.voices ?: model.voices
     val list = buildJsonObject {
       putJsonArray("voices") {

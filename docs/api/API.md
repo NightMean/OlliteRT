@@ -540,7 +540,7 @@ curl http://PHONE_IP:8000/v1/audio/speech \
 
 ### Voices — `GET /v1/audio/voices`
 
-Returns the voices of the TTS model. This endpoint is not a part of the OpenAI API, but clients such as Open WebUI use it. Without a TTS model, it returns `400`.
+Returns the voices of the TTS model. This endpoint is not a part of the OpenAI API, but clients such as Open WebUI use it. If the server is starting or the TTS model is not ready, it returns `503`. A running server without a TTS model returns `400`.
 
 ```json
 {
