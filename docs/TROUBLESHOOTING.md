@@ -68,7 +68,7 @@ A client sent a recording or a text to speak, but no model for it runs. Start a 
 
 ### "503 The ... model ... is not loaded"
 
-An embedding or speech model could not load next to the main model. The Status screen shows the reason and can load it again. After an auto-start, OlliteRT also tries again by itself with a later request. If there is not enough free RAM, use a smaller chat model. For an embedding model, you can also select **CPU** and a lower **Max Tokens** value in its settings.
+An embedding or speech model could not load next to the main model. The Status screen shows the reason and can load it again. If a speech-to-text model fails to load, a running chat model with audio capability can still transcribe recordings in its supported formats. After a failed auto-start, the first request after five minutes tries to load the failed model again. If there is not enough free RAM, use a smaller chat model. For an embedding model, you can also select **CPU** and a lower **Max Tokens** value in its settings.
 
 ### "400 Bad Request" for a long conversation or an image
 

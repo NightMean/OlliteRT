@@ -113,9 +113,6 @@ internal class SecondaryModelSlot(
   /** After a failed reload, requests fail fast until this time. */
   private var nextReloadAtMs = 0L
 
-  /** Set after a failed auto start, because nobody is there to load the model again. */
-  private var nextAutoStartAtMs: Long? = null
-
   /** The model that waits for the main model. Stays set if the main model fails, for the next start. */
   private var waiting: SecondaryModelState.Waiting? = null
 
@@ -236,7 +233,7 @@ internal class SecondaryModelSlot(
       is SecondaryModelState.Waiting ->
         refused(503, "The ${type.label} model loads after the main model. Retry shortly.", LOADING_RETRY_SECONDS)
       is SecondaryModelState.Failed ->
-        if (nextAutoStartAtMs?.let { SystemClock.elapsedRealtime() >= it } == true) null
+        if (state.canRetry(SystemClock.elapsedRealtime())) null
         else refused(
           503,
           "The ${type.label} model '${state.modelName}' is not loaded. The Status screen of OlliteRT shows the reason and can load it again.",
@@ -260,7 +257,6 @@ internal class SecondaryModelSlot(
   private fun clear() {
     generation++
     nextReloadAtMs = 0
-    nextAutoStartAtMs = null
     waiting = null
     queued = null
     idleTimer?.cancel()
@@ -299,7 +295,6 @@ internal class SecondaryModelSlot(
    */
   private fun startLoad(modelName: String, isAutoStart: Boolean = false): Job {
     val ownGeneration = generation
-    nextAutoStartAtMs = null
     waiting = null
     queued = SecondaryModelState.Waiting(modelName, isAutoStart)
     // Read before the job starts: a later cleanup waits for the job.
@@ -407,8 +402,8 @@ internal class SecondaryModelSlot(
         nextReloadAtMs = SystemClock.elapsedRealtime() + RELOAD_RETRY_SECONDS * 1000L
         state = idleState
       } else {
-        if (isAutoStart) retryAutoStartLater()
-        state = SecondaryModelState.Failed(modelName, message)
+        val retryAt = if (isAutoStart) SystemClock.elapsedRealtime() + AUTO_START_RETRY_MS else null
+        state = SecondaryModelState.Failed(modelName, message, retryAtElapsedMs = retryAt)
       }
       // Not in the error count: the server keeps running, and the success rate uses it for requests.
       addEvent(if (idleState != null) "Keep-alive reload failed" else "Model load failed", modelName, LogLevel.ERROR, message)
@@ -418,13 +413,11 @@ internal class SecondaryModelSlot(
   private fun failForLowRam(modelName: String) {
     Log.noteWithState(TAG, "Secondary model skipped at auto start: not enough free RAM")
     loadJob = null
-    retryAutoStartLater()
-    state = SecondaryModelState.Failed(modelName, context.getString(R.string.error_secondary_model_low_ram), isLowRam = true)
+    state = SecondaryModelState.Failed(
+      modelName, context.getString(R.string.error_secondary_model_low_ram),
+      isLowRam = true, retryAtElapsedMs = SystemClock.elapsedRealtime() + AUTO_START_RETRY_MS,
+    )
     addEvent(context.getString(R.string.event_secondary_model_low_ram, modelName), modelName, LogLevel.WARNING)
-  }
-
-  private fun retryAutoStartLater() {
-    nextAutoStartAtMs = SystemClock.elapsedRealtime() + AUTO_START_RETRY_MS
   }
 
   private fun unloadIdleModel(minutes: Int, timer: Job): Unit = synchronized(lock) {

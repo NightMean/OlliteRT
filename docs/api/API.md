@@ -445,7 +445,7 @@ Accepts an audio file via multipart/form-data and returns a text transcription.
 It needs one of these models:
 
 - **A speech-to-text (STT) model**, such as Parakeet. See [Speech Models](../MODELS.md#speech-models). It takes priority over a chat model.
-- **A chat model with audio capability**, such as Gemma 4 or Gemma 3n. It answers if there is no STT model.
+- **A chat model with audio capability**, such as Gemma 4 or Gemma 3n. It answers if there is no STT model or a secondary STT model failed to load. After a failed auto-start, the first request after five minutes retries the STT model.
 
 If a model starts or stops during the upload, the server can return `503`.
 Wait for the number of seconds in `Retry-After` and send the recording again.

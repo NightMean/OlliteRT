@@ -69,7 +69,15 @@ sealed interface SecondaryModelState {
   ) : SecondaryModelState
 
   /** The main model keeps running. */
-  data class Failed(val modelName: String, val message: String, val isLowRam: Boolean = false) : SecondaryModelState
+  data class Failed(
+    val modelName: String,
+    val message: String,
+    val isLowRam: Boolean = false,
+    /** Only an automatic start retries on a later request. Uses elapsed realtime. */
+    val retryAtElapsedMs: Long? = null,
+  ) : SecondaryModelState {
+    fun canRetry(nowMs: Long) = retryAtElapsedMs != null && nowMs >= retryAtElapsedMs
+  }
 }
 
 /** What a loaded model uses if it cannot chat. */

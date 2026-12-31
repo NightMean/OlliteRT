@@ -65,6 +65,15 @@ class AudioTranscriptionHandlerTest {
   )
 
   @Test
+  fun aFailedSpeechModelYieldsToAudioChatUntilTheNextAutoStartAttempt() {
+    val failed = SecondaryModelState.Failed("listener", "error")
+    assertFalse(useSpeechToTextModel(audioModel(), failed))
+    assertTrue(useSpeechToTextModel(nonAudioModel(), failed))
+    assertFalse(useSpeechToTextModel(audioModel(), failed.copy(retryAtElapsedMs = 1001)))
+    assertTrue(useSpeechToTextModel(audioModel(), failed.copy(retryAtElapsedMs = 1000)))
+  }
+
+  @Test
   fun aModelChangeDuringTheUploadGivesNoPermanentError() {
     val none = SecondaryModelState.None
     val loading = SecondaryModelState.Loading("listener", 0, 0, isReload = false)
@@ -93,6 +102,7 @@ class AudioTranscriptionHandlerTest {
     assertFalse(canStill(nonAudioModel(), none, nonAudioModel(), loading))
     assertFalse(canStill(nonAudioModel(), loading, nonAudioModel(), none))
     assertFalse(canStill(audioModel(), none, nonAudioModel(), none))
+    assertFalse(canStill(audioModel(), loading, audioModel(), SecondaryModelState.Failed("listener", "error")))
   }
 
   @Before

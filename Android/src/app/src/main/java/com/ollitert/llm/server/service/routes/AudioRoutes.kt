@@ -205,10 +205,11 @@ internal fun Routing.audioRoutes(server: KtorServer) {
   }
 }
 
-/** False also if no model runs, because the chat handler then tells which one is missing. */
+/** An audio chat model can transcribe while a failed secondary model waits for its next retry. */
 internal fun useSpeechToTextModel(main: Model?, secondary: SecondaryModelState): Boolean = when {
   main?.isChat == false -> true
   secondary == SecondaryModelState.None -> false
+  secondary is SecondaryModelState.Failed && main?.llmSupportAudio == true -> secondary.canRetry(SystemClock.elapsedRealtime())
   else -> true
 }
 
