@@ -127,6 +127,8 @@ data class RequestLogEntry(
 
 val RequestLogEntry.isEmbeddingRequest: Boolean get() = path.substringBefore('?') == EMBEDDINGS_PATH
 
+internal val RequestLogEntry.isSpeechRequest: Boolean get() = path.substringBefore('?') == SPEECH_PATH
+
 /** Whether the handler of the request sets [RequestLogEntry.modelName]. */
 internal val RequestLogEntry.hasOwnModel: Boolean get() = hasOwnModel(path)
 

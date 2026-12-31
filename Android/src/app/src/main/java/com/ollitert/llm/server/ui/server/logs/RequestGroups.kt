@@ -18,6 +18,7 @@ package com.ollitert.llm.server.ui.server.logs
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.RequestLogEntry
 import com.ollitert.llm.server.data.model.isEmbeddingRequest
+import com.ollitert.llm.server.data.model.isSpeechRequest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -41,10 +42,11 @@ internal sealed interface LogListItem {
 private const val MAX_PAUSE_MS = 10 * 60 * 1_000L
 
 /**
- * True for requests that come in large numbers, such as the parts of a document. Their group shows
- * only a summary. Other groups show their newest request in full.
+ * True for requests that come in large numbers, such as the parts of a document or the
+ * sentences of an answer that is read aloud. Their group shows only a summary. Other groups show
+ * their newest request in full.
  */
-internal val RequestLogEntry.isShownAsSummary: Boolean get() = isEmbeddingRequest
+internal val RequestLogEntry.isShownAsSummary: Boolean get() = isEmbeddingRequest || isSpeechRequest
 
 /**
  * Puts requests in a row from one client to one endpoint into one card.
