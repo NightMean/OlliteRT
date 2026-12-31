@@ -84,6 +84,7 @@ import com.ollitert.llm.server.data.model.canBenchmark
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.data.allowlist.OFFICIAL_REPO_ID
 import com.ollitert.llm.server.data.allowlist.UNKNOWN_REPO_LABEL
@@ -101,6 +102,7 @@ import com.ollitert.llm.server.ui.modelmanager.components.ModelItem
 import com.ollitert.llm.server.ui.modelmanager.components.ModelVariantCard
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -717,7 +719,17 @@ internal fun buildModelSearchableText(model: Model, sectionName: String): String
   if (model.isLlm) append(" text")
   for (cap in model.capabilities) {
     append(" ")
-    append(cap.name.lowercase())
+    append(
+      when (cap) {
+        ModelCapability.SPEECH_TO_TEXT -> "speech-to-text stt asr speech recognition"
+        ModelCapability.TEXT_TO_SPEECH -> "text-to-speech tts"
+        else -> cap.name.lowercase()
+      },
+    )
+  }
+  for (tag in model.languages) {
+    val language = Locale.forLanguageTag(tag)
+    append(" ${language.displayLanguage} ${language.getDisplayLanguage(Locale.ENGLISH)}")
   }
   // The name that the card shows on these phones.
   if (model.llmSupportsNpu && isPixelDevice()) append(" tpu")

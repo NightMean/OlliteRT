@@ -18,6 +18,11 @@
 package com.ollitert.llm.server.data.prefs
 import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.EmbeddingSizes
+import com.ollitert.llm.server.data.model.DEFAULT_SPEECH_SPEED
+import com.ollitert.llm.server.data.model.MAX_SPEECH_SPEED
+import com.ollitert.llm.server.data.model.MIN_SPEECH_SPEED
+import com.ollitert.llm.server.data.model.Voice
+import com.ollitert.llm.server.data.model.defaultVoiceOf
 import com.ollitert.llm.server.data.model.isNpuOnly
 import com.ollitert.llm.server.data.model.Model
 
@@ -41,6 +46,8 @@ data class ConfigKey(val id: String, val label: String, @param:StringRes val lab
 object ConfigKeys {
   val MAX_TOKENS = ConfigKey("max_tokens", "Max tokens", R.string.config_label_max_tokens)
   val VECTOR_SIZE = ConfigKey("vector_size", "Vector size", R.string.config_label_vector_size)
+  val VOICE = ConfigKey("voice", "Default voice", R.string.config_label_voice)
+  val SPEED = ConfigKey("speed", "Default speed", R.string.config_label_speed)
   val TOPK = ConfigKey("topk", "TopK", R.string.config_label_topk)
   val TOPP = ConfigKey("topp", "TopP", R.string.config_label_topp)
   val TEMPERATURE = ConfigKey("temperature", "Temperature", R.string.config_label_temperature)
@@ -82,6 +89,12 @@ fun Map<String, Any>.maxTokensLong(): Long? = when (val value = this[ConfigKeys.
 
 /** Read [ConfigKeys.VECTOR_SIZE] as [Int], or null if absent/non-numeric. */
 fun Map<String, Any>.vectorSizeInt(): Int? = (this[ConfigKeys.VECTOR_SIZE.id] as? Number)?.toInt()
+
+/** Read [ConfigKeys.VOICE], or null if absent. */
+fun Map<String, Any>.configVoice(): String? = (this[ConfigKeys.VOICE.id] as? String)?.takeIf { it.isNotEmpty() }
+
+/** Read [ConfigKeys.SPEED] as [Float], or null if absent/non-numeric. */
+fun Map<String, Any>.configSpeed(): Float? = (this[ConfigKeys.SPEED.id] as? Number)?.toFloat()
 
 /** Read [ConfigKeys.TEMPERATURE] as [Float], or null if absent/non-numeric. */
 fun Map<String, Any>.configTemperature(): Float? =
@@ -343,7 +356,6 @@ fun createEmbeddingConfigs(
   vectorSize: Int?,
   accelerators: List<Accelerator>,
 ): List<Config> {
-  val sorted = accelerators.ifEmpty { DEFAULT_ACCELERATORS }.sortedBy(::preferredAcceleratorOrder).map { it.label }
   fun choice(key: ConfigKey, options: List<Int>, wanted: Int?, fallback: Int?, reload: Boolean) = NumberChoiceConfig(
     key, options,
     defaultValue = wanted?.takeIf { it > 0 && (it in options || options.isEmpty()) } ?: fallback ?: 0,
@@ -354,12 +366,31 @@ fun createEmbeddingConfigs(
     // The engine always makes the full vector. Each request cuts it to this size.
     choice(ConfigKeys.VECTOR_SIZE, sizes.vectorSizes, vectorSize, sizes.defaultVectorSize, reload = false),
     // On the GPU, an embedding model needs so much RAM that a chat model often does not fit next to it.
-    SegmentedButtonConfig(
-      key = ConfigKeys.ACCELERATOR,
-      defaultValue = Accelerator.CPU.label.takeIf { it in sorted } ?: sorted.first(),
-      options = sorted,
-    ),
+    acceleratorConfig(accelerators, preferred = Accelerator.CPU),
   )
+}
+
+/** On the GPU, the known speech-to-text models are slower, and a chat model has less memory next to them. */
+fun createSpeechToTextConfigs(accelerators: List<Accelerator>): List<Config> =
+  listOf(acceleratorConfig(accelerators, preferred = Accelerator.CPU))
+
+/** The voice and the speed are only for clients that send none, and each request reads them again. */
+fun createTextToSpeechConfigs(voices: List<Voice>, voice: String?, speed: Float?, accelerators: List<Accelerator>): List<Config> = listOf(
+  EditableTextConfig(ConfigKeys.VOICE, defaultVoiceOf(voices, voice), needReinitialization = false),
+  NumberSliderConfig(
+    key = ConfigKeys.SPEED,
+    sliderMin = MIN_SPEECH_SPEED,
+    sliderMax = MAX_SPEECH_SPEED,
+    defaultValue = speed?.takeIf { it in MIN_SPEECH_SPEED..MAX_SPEECH_SPEED } ?: DEFAULT_SPEECH_SPEED,
+    valueType = ValueType.FLOAT,
+    needReinitialization = false,
+  ),
+  acceleratorConfig(accelerators, preferred = null),
+)
+
+private fun acceleratorConfig(accelerators: List<Accelerator>, preferred: Accelerator?): Config {
+  val sorted = accelerators.ifEmpty { DEFAULT_ACCELERATORS }.sortedBy(::preferredAcceleratorOrder).map { it.label }
+  return SegmentedButtonConfig(ConfigKeys.ACCELERATOR, defaultValue = preferred?.label?.takeIf { it in sorted } ?: sorted.first(), options = sorted)
 }
 
 /** Read at request time, not during Engine init. */

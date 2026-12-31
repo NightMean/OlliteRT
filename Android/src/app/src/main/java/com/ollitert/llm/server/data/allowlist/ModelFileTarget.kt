@@ -20,6 +20,9 @@ import com.ollitert.llm.server.common.chipProductNameOf
 import com.ollitert.llm.server.common.hasMediaTekNpu
 import com.ollitert.llm.server.common.hexagonNpuOf
 import com.ollitert.llm.server.data.model.EmbeddingSizes
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.Voice
+import com.ollitert.llm.server.data.model.knownVoiceLanguage
 import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
 import com.ollitert.llm.server.diagnostics.Log
 import java.io.File
@@ -29,10 +32,19 @@ import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 import java.util.Locale
 
+/** What a model file does, according to its own sections. */
+internal sealed interface ModelFileContent {
+  data object Chat : ModelFileContent
+  data class Embedding(val sizes: EmbeddingSizes) : ModelFileContent
+  /** @property hasChatModel the file has an LLM, which can also run as a chat model with audio */
+  data class SpeechToText(val hasChatModel: Boolean) : ModelFileContent
+  data class TextToSpeech(val voices: List<Voice>) : ModelFileContent
+}
+
 /** The hardware a model file was built for, according to the file's own contents. */
 internal sealed interface ModelFileTarget {
-  /** The sizes of an embedding model, or null for a chat model and for a file that could not be checked. */
-  val embedding: EmbeddingSizes?
+  /** Null for a file that could not be checked. */
+  val content: ModelFileContent?
 
   /**
    * The file contains no compiled NPU code, so it runs on the GPU or CPU. [suggestedContextTokens]
@@ -40,7 +52,7 @@ internal sealed interface ModelFileTarget {
    */
   data class Portable(
     val suggestedContextTokens: Int? = null,
-    override val embedding: EmbeddingSizes? = null,
+    override val content: ModelFileContent = ModelFileContent.Chat,
   ) : ModelFileTarget
 
   /**
@@ -56,20 +68,40 @@ internal sealed interface ModelFileTarget {
     val manufacturer: String,
     val chip: String,
     override val contextTokens: Int? = null,
-    override val embedding: EmbeddingSizes? = null,
+    override val content: ModelFileContent = ModelFileContent.Chat,
   ) : NpuOnly
 
   /** NPU code for a chip that the file does not name. */
   data class UnnamedChip(
     override val contextTokens: Int? = null,
-    override val embedding: EmbeddingSizes? = null,
+    override val content: ModelFileContent = ModelFileContent.Chat,
   ) : NpuOnly
 
   /** The file could not be checked. */
   data object Unknown : ModelFileTarget {
-    override val embedding: EmbeddingSizes? = null
+    override val content: ModelFileContent? = null
   }
 }
+
+internal val ModelFileContent.type: ModelType
+  get() = when (this) {
+    ModelFileContent.Chat -> ModelType.CHAT
+    is ModelFileContent.Embedding -> ModelType.EMBEDDING
+    is ModelFileContent.SpeechToText -> ModelType.SPEECH_TO_TEXT
+    is ModelFileContent.TextToSpeech -> ModelType.TEXT_TO_SPEECH
+  }
+
+/** False if this file is saved as a type that it does not have, so that it could never start. */
+internal fun ModelFileContent.canRunAs(savedType: ModelType): Boolean = when (this) {
+  // The file says too little to be sure.
+  ModelFileContent.Chat -> true
+  is ModelFileContent.SpeechToText -> savedType == type || (hasChatModel && savedType == ModelType.CHAT)
+  is ModelFileContent.Embedding, is ModelFileContent.TextToSpeech -> savedType == type
+}
+
+internal val ModelFileTarget.voices: List<Voice> get() = (content as? ModelFileContent.TextToSpeech)?.voices.orEmpty()
+
+internal val ModelFileTarget.embedding: EmbeddingSizes? get() = (content as? ModelFileContent.Embedding)?.sizes
 
 /** Checks which chip a file on this phone needs. */
 internal fun readModelFileTarget(file: FileChannel): ModelFileTarget = readModelFileTarget { offset, length ->
@@ -82,13 +114,23 @@ private const val TAG = "OlliteRT.ModelFile"
 private const val HEAD_BYTES = 64 * 1024
 private const val SECTION_SAMPLE_BYTES = 48 * 1024
 private const val MAX_HEADER_BYTES = 1024 * 1024
-private const val MAX_SECTIONS = 64
+/** Kokoro has a section for each voice and each dictionary, 69 in total. */
+private const val MAX_SECTIONS = 512
+private const val MAX_SECTION_ITEMS = 64
 private const val HEADER_END_OFFSET = 24
 private const val HEADER_START = 32
 private const val TFLITE_SECTION = 3
 private const val METADATA_SECTION = 5
 /** Only embedding models have this section. */
 private const val EMBEDDING_METADATA_SECTION = 8
+/** Only speech-to-text models have one of these: with an LLM, or with a decoder of their own. */
+private val SPEECH_TO_TEXT_METADATA_SECTIONS = listOf(9, 11)
+private const val TEXT_TO_SPEECH_METADATA_SECTION = 10
+/** Raw data with a name: voices, dictionaries, and weights. */
+private const val DATA_SECTION = 1
+private const val VOICE_KEY = "name"
+/** PocketTTS keeps the weights of each language apart from the voices that need them. */
+private const val POCKET_TTS_WEIGHTS = "pocket_tts_weights"
 private const val METADATA_SAMPLE_BYTES = 64 * 1024
 /** Protobuf tag of `int32 max_num_tokens = 5` in LiteRT-LM's `LlmMetadata`. */
 private const val MAX_NUM_TOKENS_TAG = 5 shl 3
@@ -130,7 +172,9 @@ internal fun readModelFileTarget(read: (offset: Long, length: Int) -> ByteArray)
   }
 
   val sections = readSections(header, TFLITE_SECTION)
-  if (sections.isEmpty()) throw IOException("LiteRT-LM file has no TFLite section")
+  val speech = readSpeechContent(header)
+  // PocketTTS has only raw weights, which run on the CPU.
+  if (sections.isEmpty() && speech == null) throw IOException("LiteRT-LM file has no TFLite section")
   var compiled: ModelFileTarget.Compiled? = null
   var hasNpuCode = false
   var contextTokens: Int? = null
@@ -149,15 +193,34 @@ internal fun readModelFileTarget(read: (offset: Long, length: Int) -> ByteArray)
     if (compiled == null && !hasNpuCode) hasNpuCode = sample.indexOf(NPU_OPERATOR_NAME) >= 0
     if (compiled != null && contextTokens != null) break
   }
-  val embedding = readSections(header, EMBEDDING_METADATA_SECTION).firstOrNull()?.let { metadata ->
-    readEmbeddingSizes(metadata, sections, readPart)
-  }
+  val content = speech
+    ?: readSections(header, EMBEDDING_METADATA_SECTION).firstOrNull()?.let { metadata ->
+      ModelFileContent.Embedding(readEmbeddingSizes(metadata, sections, readPart))
+    }
+    ?: ModelFileContent.Chat
   return when {
-    compiled != null -> compiled.copy(contextTokens = contextTokens, embedding = embedding)
-    hasNpuCode -> ModelFileTarget.UnnamedChip(contextTokens, embedding)
-    else -> ModelFileTarget.Portable(readSuggestedContextTokens(header, readPart), embedding)
+    compiled != null -> compiled.copy(contextTokens = contextTokens, content = content)
+    hasNpuCode -> ModelFileTarget.UnnamedChip(contextTokens, content)
+    else -> ModelFileTarget.Portable(readSuggestedContextTokens(header, readPart), content)
   }
 }
+
+private fun readSpeechContent(header: ByteArray): ModelFileContent? = when {
+  hasSection(header, TEXT_TO_SPEECH_METADATA_SECTION) -> ModelFileContent.TextToSpeech(voicesOf(readDataNames(header)))
+  SPEECH_TO_TEXT_METADATA_SECTIONS.any { hasSection(header, it) } ->
+    ModelFileContent.SpeechToText(hasChatModel = hasSection(header, METADATA_SECTION))
+  else -> null
+}
+
+/** Nothing in the file marks a voice, so this leaves out all other known kinds of data. */
+internal fun voicesOf(dataNames: List<String>): List<Voice> = dataNames
+  .filter { name -> name.isNotEmpty() && '-' !in name && !name.contains("weights") && !name.startsWith("sp_tokenizer") }
+  .map { Voice(it, knownVoiceLanguage(it)) }
+  .filter { voice ->
+    // The files for one language have the voices of all languages, but these cannot speak.
+    POCKET_TTS_WEIGHTS !in dataNames || voice.language.isEmpty() || voice.language.startsWith("en") ||
+      "${POCKET_TTS_WEIGHTS}_${voice.language.substringBefore('-')}" in dataNames
+  }
 
 /** The value is only a suggestion, so a file without it, or a failed read, must not fail the file check. */
 private fun readSuggestedContextTokens(header: ByteArray, readPart: (Long, Int) -> ByteArray): Int? = try {
@@ -318,7 +381,24 @@ private fun findContextTokens(section: ByteArray): Int? = try {
 }
 
 /** Returns the start and end offsets of the sections of one [type] in the FlatBuffer file header. */
-private fun readSections(header: ByteArray, type: Int): List<LongRange> {
+private fun readSections(header: ByteArray, type: Int): List<LongRange> = mapSections(header, type) { reader, section ->
+  val begin = reader.field(section, 1)?.let(reader::long) ?: 0
+  val end = reader.field(section, 2)?.let(reader::long) ?: 0
+  if (begin <= 0 || end <= begin) throw IOException("Invalid LiteRT-LM section range")
+  begin..end
+}
+
+/** Also true for an empty section, as PocketTTS and Phonon have. */
+private fun hasSection(header: ByteArray, type: Int): Boolean = mapSections(header, type) { _, _ -> }.isNotEmpty()
+
+private fun readDataNames(header: ByteArray): List<String> = mapSections(header, DATA_SECTION) { reader, section ->
+  reader.tables(section, 0, limit = MAX_SECTION_ITEMS).firstOrNull { reader.text(it, 0) == VOICE_KEY }?.let { item ->
+    // The value is a table with the text as its only field.
+    reader.field(item, 2)?.let { reader.text(reader.follow(it), 0) }
+  }.orEmpty()
+}
+
+private fun <T> mapSections(header: ByteArray, type: Int, read: (FlatBufferReader, Int) -> T): List<T> {
   val reader = FlatBufferReader(header)
   try {
     val metadata = reader.follow(reader.field(reader.follow(0), 1) ?: throw IOException("LiteRT-LM header has no sections"))
@@ -328,10 +408,7 @@ private fun readSections(header: ByteArray, type: Int): List<LongRange> {
     return (0 until count).mapNotNull { index ->
       val section = reader.follow(sections + 4 + 4 * index)
       if (reader.field(section, 3)?.let { reader.byte(it).toInt() } != type) return@mapNotNull null
-      val begin = reader.field(section, 1)?.let(reader::long) ?: 0
-      val end = reader.field(section, 2)?.let(reader::long) ?: 0
-      if (begin <= 0 || end <= begin) throw IOException("Invalid LiteRT-LM section range")
-      begin..end
+      read(reader, section)
     }
   } catch (e: IndexOutOfBoundsException) {
     throw IOException("Invalid LiteRT-LM header", e)
@@ -393,10 +470,10 @@ internal fun chipDisplayName(id: String): String = chipProductNameOf(id) ?: id.s
   else word.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) }
 }
 
-/** True if this file on the phone is an embedding model. False also if the file cannot be checked. */
-internal fun isEmbeddingFile(file: File): Boolean = try {
-  file.inputStream().use { readModelFileTarget(it.channel).embedding != null }
+/** The type of this file on the phone, or null if it cannot be checked. */
+internal fun readModelFileContent(file: File): ModelFileContent? = try {
+  file.inputStream().use { readModelFileTarget(it.channel).content }
 } catch (e: IOException) {
   Log.w(TAG, "Could not check the type of the model file", e)
-  false
+  null
 }

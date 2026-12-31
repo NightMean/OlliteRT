@@ -42,9 +42,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,17 +70,25 @@ import com.ollitert.llm.server.data.prefs.bytesToGb
 import com.ollitert.llm.server.data.storage.ensureValidFileName
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
+import com.ollitert.llm.server.ui.common.MenuOption
 import com.ollitert.llm.server.ui.common.NumberInputState
 import com.ollitert.llm.server.ui.common.WarningBanner
+import com.ollitert.llm.server.ui.common.labelResId
 import com.ollitert.llm.server.ui.common.npuLabelResId
 import com.ollitert.llm.server.ui.common.npuNameResId
-import com.ollitert.llm.server.data.allowlist.ModelDefaults
+import com.ollitert.llm.server.data.allowlist.embedding
+import com.ollitert.llm.server.data.allowlist.type
+import com.ollitert.llm.server.data.allowlist.voices
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
 import com.ollitert.llm.server.data.allowlist.withDefaults
 import com.ollitert.llm.server.data.allowlist.displayName
 import com.ollitert.llm.server.data.allowlist.runsOn
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.model.DEFAULT_SPEECH_SPEED
 import com.ollitert.llm.server.data.model.EmbeddingSizes
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.SPEECH_ACCELERATORS
+import com.ollitert.llm.server.data.model.isSpeech
 import com.ollitert.llm.server.ui.modelmanager.components.SYSTEM_RESERVED_STORAGE_IN_BYTES
 import com.ollitert.llm.server.ui.modelmanager.components.isStorageLow
 import com.ollitert.llm.server.ui.theme.OlliteRTOnPrimary
@@ -185,6 +190,7 @@ internal fun ModelImportSettingsDialog(
       put(ConfigKeys.SUPPORT_THINKING.id, false)
       put(ConfigKeys.SUPPORT_TOOLS.id, false)
       put(ConfigKeys.SUPPORT_SPECULATIVE_DECODING.id, false)
+      put(ConfigKeys.SPEED.id, DEFAULT_SPEECH_SPEED)
 
       for ((key, value) in defaultValues) {
         put(key.id, value)
@@ -195,14 +201,6 @@ internal fun ModelImportSettingsDialog(
   val suggestedContextTokens = target.suggestedContextTokens
   val startsBelowSuggestion = suggestedContextTokens != null && suggestedContextTokens > MAX_INITIAL_CONTEXT_TOKENS
   val npuOnly = selectsOnlyNpu(values)
-  val formConfigs = remember(target, npuOnly) {
-    buildImportConfigsLlm(
-      context, fileExtension,
-      canChangeMaxTokens = fixedContextTokens == null,
-      usesSampling = !npuOnly,
-      canChangeAccelerator = target !is ModelFileTarget.NpuOnly,
-    )
-  }
   // A file check can finish while this dialog is open. Its result must not replace a user's choice.
   var appliedDefaults by rememberSaveable { mutableStateOf(defaultValues.mapKeys { it.key.id }) }
   LaunchedEffect(defaultValues, target) {
@@ -224,8 +222,18 @@ internal fun ModelImportSettingsDialog(
   }
   // Without a check of the file, only the user can say what kind of model it is.
   val typeKnown = checking || (target != null && target != ModelFileTarget.Unknown)
-  var selectedEmbedding by rememberSaveable { mutableStateOf(false) }
-  val isEmbedding = if (typeKnown) target?.embedding != null else selectedEmbedding
+  var selectedType by rememberSaveable { mutableStateOf(ModelType.CHAT) }
+  val type = if (typeKnown) target?.content?.type ?: ModelType.CHAT else selectedType
+  val formConfigs = remember(target, npuOnly, type) {
+    buildImportConfigsLlm(
+      context, fileExtension,
+      canChangeMaxTokens = fixedContextTokens == null,
+      usesSampling = !npuOnly,
+      canChangeAccelerator = target !is ModelFileTarget.NpuOnly,
+      accelerators = SUPPORTED_ACCELERATORS.filter { !type.isSpeech || it in SPEECH_ACCELERATORS },
+    )
+  }
+  val voices = target?.voices.orEmpty()
   val embeddingSizes = target?.embedding ?: EmbeddingSizes()
   var embeddingForm by rememberSaveable(stateSaver = EmbeddingForm.Saver) { mutableStateOf(EmbeddingForm()) }
   val interactionSource = remember { MutableInteractionSource() }
@@ -288,10 +296,15 @@ internal fun ModelImportSettingsDialog(
             )
             Text(
               text = stringResource(
-                if (isEmbedding && embeddingSizes == EmbeddingSizes()) R.string.import_embedding_sizes_later
-                else if (isEmbedding) R.string.import_embedding_note
-                else if (suggestedContextTokens == null || startsBelowSuggestion) R.string.import_defaults_disclaimer
-                else R.string.import_defaults_context_from_file,
+                when (type) {
+                  ModelType.EMBEDDING ->
+                    if (embeddingSizes == EmbeddingSizes()) R.string.import_embedding_sizes_later else R.string.import_embedding_note
+                  ModelType.SPEECH_TO_TEXT -> R.string.import_speech_to_text_note
+                  ModelType.TEXT_TO_SPEECH -> if (voices.isEmpty()) R.string.import_voices_unknown else R.string.import_text_to_speech_note
+                  ModelType.CHAT ->
+                    if (suggestedContextTokens == null || startsBelowSuggestion) R.string.import_defaults_disclaimer
+                    else R.string.import_defaults_context_from_file
+                },
               ),
               style = MaterialTheme.typography.bodySmall,
               color = OlliteRTOnPrimary,
@@ -304,9 +317,10 @@ internal fun ModelImportSettingsDialog(
             numberInput = numberInput,
             textErrors = nameError?.let { mapOf(ConfigKeys.NAME to stringResource(it)) }.orEmpty(),
           )
-          if (!checking) ModelTypeRow(isEmbedding, onSelect = if (typeKnown) null else { embedding -> selectedEmbedding = embedding })
-          if (isEmbedding) {
-            EmbeddingDefaultsFields(embeddingForm, embeddingSizes, onChange = { embeddingForm = it })
+          if (!checking) ModelTypeRow(type, onSelect = if (typeKnown) null else { selected -> selectedType = selected })
+          if (type != ModelType.CHAT) {
+            if (type == ModelType.EMBEDDING) EmbeddingDefaultsFields(embeddingForm, embeddingSizes, onChange = { embeddingForm = it })
+            if (type == ModelType.TEXT_TO_SPEECH) TextToSpeechDefaultsFields(voices, values, numberInput)
             ConfigEditorsPanel(
               configs = formConfigs.filter { it.key == ConfigKeys.COMPATIBLE_ACCELERATORS }, values = values, numberInput = numberInput,
             )
@@ -334,8 +348,7 @@ internal fun ModelImportSettingsDialog(
             enabled = nameError == null && modelNamesKnown && !checking,
             onClick = {
               if (!numberInput.checkRange(context)) return@Button
-              val defaults = if (!isEmbedding) ModelDefaults.Chat(chatConfigFrom(values))
-                else ModelDefaults.Embedding(embeddingForm.toConfig(embeddingSizes, acceleratorLabelsFrom(values)) ?: return@Button)
+              val defaults = modelDefaultsFrom(type, values, embeddingForm, embeddingSizes, voices) ?: return@Button
               // Rejoin the user-edited stem with the original extension and sanitize.
               val editedStem = ensureValidFileName(
                 (values[ConfigKeys.NAME.id] as? String) ?: fileStem
@@ -466,26 +479,20 @@ internal fun ModelImportSettingsDialog(
 
 /** Shows the kind of the model, or lets the user choose it with [onSelect]. */
 @Composable
-private fun ModelTypeRow(isEmbedding: Boolean, onSelect: ((Boolean) -> Unit)?) {
+private fun ModelTypeRow(type: ModelType, onSelect: ((ModelType) -> Unit)?) {
+  if (onSelect != null) {
+    WarningBanner(stringResource(R.string.import_model_type_unknown))
+    FormDropdown(
+      label = stringResource(ConfigKeys.MODEL_TYPE.labelResId),
+      options = ModelType.entries.map { MenuOption(it, stringResource(it.labelResId)) },
+      selected = type,
+      onSelected = onSelect,
+      modifier = Modifier.fillMaxWidth(),
+    )
+    return
+  }
   Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    if (onSelect != null) WarningBanner(stringResource(R.string.import_model_type_unknown))
     Text(stringResource(ConfigKeys.MODEL_TYPE.labelResId), style = MaterialTheme.typography.titleSmall)
-    if (onSelect == null) {
-      Text(
-        stringResource(if (isEmbedding) R.string.capability_embedding else R.string.model_type_chat),
-        style = MaterialTheme.typography.bodyMedium,
-      )
-      return
-    }
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-      listOf(false, true).forEachIndexed { index, embedding ->
-        SegmentedButton(
-          selected = isEmbedding == embedding,
-          onClick = { onSelect(embedding) },
-          shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
-          label = { Text(stringResource(if (embedding) R.string.capability_embedding else R.string.model_type_chat)) },
-        )
-      }
-    }
+    Text(stringResource(type.labelResId), style = MaterialTheme.typography.bodyMedium)
   }
 }

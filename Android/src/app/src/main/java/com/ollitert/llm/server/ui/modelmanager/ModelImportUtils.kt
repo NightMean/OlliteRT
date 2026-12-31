@@ -35,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.isPixel10
+import com.ollitert.llm.server.data.allowlist.ModelFileContent
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
 import com.ollitert.llm.server.data.allowlist.readModelFileTarget
 import com.ollitert.llm.server.ui.common.npuLabelResId
@@ -113,8 +114,8 @@ internal suspend fun checkLocalModelFile(open: () -> FileInputStream?): ModelFil
 
 /** The context size that is compiled into an NPU file, or null if the user can choose it. */
 internal val ModelFileTarget?.fixedContextTokens: Int?
-  // An NPU file of an embedding model has several sizes to choose from.
-  get() = (this as? ModelFileTarget.NpuOnly)?.takeIf { it.embedding == null }?.contextTokens
+  // Only a chat model has a context.
+  get() = (this as? ModelFileTarget.NpuOnly)?.takeIf { it.content == ModelFileContent.Chat }?.contextTokens
 
 /** The context size that the author of a GPU / CPU file chose as its default, or null if not known. */
 internal val ModelFileTarget?.suggestedContextTokens: Int?
@@ -146,6 +147,7 @@ internal fun buildImportConfigsLlm(
   canChangeMaxTokens: Boolean = true,
   usesSampling: Boolean = true,
   canChangeAccelerator: Boolean = true,
+  accelerators: List<Accelerator> = SUPPORTED_ACCELERATORS,
 ): List<Config> =
   listOf(
     EditableTextConfig(key = ConfigKeys.NAME, suffix = fileExtension),
@@ -181,7 +183,7 @@ internal fun buildImportConfigsLlm(
     SegmentedButtonConfig(
       key = ConfigKeys.COMPATIBLE_ACCELERATORS,
       defaultValue = SUPPORTED_ACCELERATORS[0].label,
-      options = SUPPORTED_ACCELERATORS.map { it.label },
+      options = accelerators.map { it.label },
       allowMultiple = true,
       description = if (canChangeAccelerator) context.getString(R.string.import_compatible_accelerators_description)
         else context.getString(R.string.import_npu_only_description, context.getString(npuLabelResId)),

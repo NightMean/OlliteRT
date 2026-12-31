@@ -17,6 +17,9 @@
 package com.ollitert.llm.server.data.allowlist
 
 import com.ollitert.llm.server.data.model.EmbeddingSizes
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.Voice
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.data.model.isThinkingEnabled
 import com.ollitert.llm.server.data.model.maxContextTokens
 import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
@@ -125,12 +128,31 @@ class ModelFactoryTest {
   }
 
   @Test
+  fun textToSpeechModelKeepsOnlyVoicesThatItHas() {
+    val voices = listOf(Voice("af_bella", "en-US"), Voice("bf_emma", "en-GB"))
+    val chosen = ModelDefaults.TextToSpeech(textToSpeechConfigOf(voices, listOf("CPU"), voice = "bf_emma", speed = 1.5f))
+    fun fileWith(voices: List<Voice>) = ModelFileTarget.Portable(content = ModelFileContent.TextToSpeech(voices))
+    // A chat import from an older app version gets its real type from the file.
+    val corrected = ModelDefaults.Chat(importedLlmConfig()).correctedBy(fileWith(voices)) as ModelDefaults.TextToSpeech
+    assertEquals("af_bella" to 1f, corrected.config.defaultVoice to corrected.config.defaultSpeed)
+    assertEquals(chosen, chosen.correctedBy(fileWith(voices)))
+    assertEquals("af_bella", (chosen.correctedBy(fileWith(voices.take(1))) as ModelDefaults.TextToSpeech).config.defaultVoice)
+
+    fun modelWith(savedVoice: String) = ModelFactory.buildImportedModel(
+      ImportedModel.newBuilder().setFileName("Kokoro.litertlm").build().withDefaults(chosen),
+    ).also { ModelFactory.applyInferenceConfig(it, mapOf("voice" to savedVoice, "speed" to 2.0)) }
+    assertEquals(ModelType.TEXT_TO_SPEECH to listOf("en-US", "en-GB"), modelWith("af_bella").let { it.type to it.languages })
+    assertEquals("af_bella" to 2f, modelWith("af_bella").configValues.let { it["voice"] to it["speed"] })
+    assertEquals("bf_emma", modelWith("af_gone").configValues["voice"])
+  }
+
+  @Test
   fun theFileDecidesTheModelTypeOfAnImport() {
     val sizes = EmbeddingSizes(maxTokens = listOf(256), vectorSizes = listOf(768))
     val chat = ModelDefaults.Chat(importedLlmConfig())
     val embedding = ModelDefaults.Embedding(embeddingConfigOf(EmbeddingSizes(), listOf("CPU")))
     val chatFile = ModelFileTarget.Portable()
-    val embeddingFile = ModelFileTarget.Portable(embedding = sizes)
+    val embeddingFile = ModelFileTarget.Portable(content = ModelFileContent.Embedding(sizes))
 
     assertEquals(chat, chat.correctedBy(chatFile))
     for (chosen in listOf(chat, embedding)) {
@@ -142,7 +164,7 @@ class ModelFactoryTest {
     for (chosen in listOf(chat, embedding)) {
       val npuChat = (chosen.correctedBy(ModelFileTarget.UnnamedChip(contextTokens = 1280)) as ModelDefaults.Chat).config
       assertEquals(listOf("NPU") to 1280, npuChat.compatibleAcceleratorsList.toList() to npuChat.defaultMaxTokens)
-      val npuEmbedding = chosen.correctedBy(ModelFileTarget.UnnamedChip(embedding = sizes)) as ModelDefaults.Embedding
+      val npuEmbedding = chosen.correctedBy(ModelFileTarget.UnnamedChip(content = ModelFileContent.Embedding(sizes))) as ModelDefaults.Embedding
       assertEquals(listOf("NPU"), npuEmbedding.config.compatibleAcceleratorsList.toList())
     }
     // Sizes that the user added from the page of the model are not in the file.

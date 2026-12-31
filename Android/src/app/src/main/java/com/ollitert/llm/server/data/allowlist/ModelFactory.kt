@@ -19,6 +19,9 @@ import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.IMPORTS_DIR
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
+import com.ollitert.llm.server.data.model.Voice
+import com.ollitert.llm.server.data.model.languages
+import com.ollitert.llm.server.data.prefs.Config
 import com.ollitert.llm.server.data.model.RuntimeType
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.MIN_MAX_TOKENS
@@ -26,6 +29,8 @@ import com.ollitert.llm.server.data.prefs.NumberChoiceConfig
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.prefs.convertValueToTargetType
 import com.ollitert.llm.server.data.prefs.createEmbeddingConfigs
+import com.ollitert.llm.server.data.prefs.createSpeechToTextConfigs
+import com.ollitert.llm.server.data.prefs.createTextToSpeechConfigs
 import com.ollitert.llm.server.data.prefs.createLlmChatConfigs
 
 import android.content.Context
@@ -65,6 +70,13 @@ object ModelFactory {
   fun buildImportedModel(info: ImportedModel): Model = when (val defaults = info.defaults) {
     is ModelDefaults.Chat -> buildImportedChatModel(info)
     is ModelDefaults.Embedding -> buildImportedEmbeddingModel(info, defaults.config)
+    is ModelDefaults.SpeechToText -> buildImportedSpeechModel(info, defaults, ModelCapability.SPEECH_TO_TEXT, ::createSpeechToTextConfigs)
+    is ModelDefaults.TextToSpeech -> {
+      val voices = defaults.config.voices
+      buildImportedSpeechModel(info, defaults, ModelCapability.TEXT_TO_SPEECH, voices = voices, configs = {
+        createTextToSpeechConfigs(voices, defaults.config.defaultVoice, defaults.config.defaultSpeed, it)
+      })
+    }
   }
 
   private fun acceleratorsOf(labels: List<String>): List<Accelerator> = labels.mapNotNull { label ->
@@ -82,7 +94,7 @@ object ModelFactory {
       sizeInBytes = info.fileSize,
       downloadFileName = "$IMPORTS_DIR/${info.fileName}",
       imported = true,
-      capabilities = embeddingCapabilities(accelerators),
+      capabilities = capabilitiesOf(ModelCapability.EMBEDDING, accelerators),
       embeddingSizes = sizes,
       llmMaxToken = config.defaultMaxTokens,
       accelerators = accelerators,
@@ -90,8 +102,33 @@ object ModelFactory {
     ).also { it.preProcess() }
   }
 
-  internal fun embeddingCapabilities(accelerators: List<Accelerator>): Set<ModelCapability> = buildSet {
-    add(ModelCapability.EMBEDDING)
+  private fun buildImportedSpeechModel(
+    info: ImportedModel,
+    defaults: ModelDefaults,
+    type: ModelCapability,
+    configs: (List<Accelerator>) -> List<Config>,
+    voices: List<Voice> = emptyList(),
+  ): Model {
+    val accelerators = acceleratorsOf(defaults.accelerators)
+    val logicalId = importedModelId(info.fileName)
+    return Model(
+      name = logicalId,
+      displayName = info.displayName.ifEmpty { logicalId },
+      configs = configs(accelerators),
+      sizeInBytes = info.fileSize,
+      downloadFileName = "$IMPORTS_DIR/${info.fileName}",
+      imported = true,
+      capabilities = capabilitiesOf(type, accelerators),
+      voices = voices,
+      languages = voices.languages(),
+      accelerators = accelerators,
+      runtimeType = RuntimeType.LITERT_LM,
+    ).also { it.preProcess() }
+  }
+
+  /** The capabilities of a model that cannot chat. */
+  internal fun capabilitiesOf(type: ModelCapability, accelerators: List<Accelerator>): Set<ModelCapability> = buildSet {
+    add(type)
     if (accelerators.any { it == Accelerator.NPU || it == Accelerator.TPU }) add(ModelCapability.NPU)
   }
 
@@ -169,6 +206,9 @@ object ModelFactory {
           // The sizes of the model can change, for example with an update of the file.
           val value = convertValueToTargetType(savedValue, config.valueType) as Int
           if (config.accepts(value)) restored[key] = value
+        } else if (key == ConfigKeys.VOICE.id && model.voices.isNotEmpty() && model.voices.none { it.id == savedValue }) {
+          // A new version of the file can lose a voice, and then the default voice speaks.
+          continue
         } else if (config != null) {
           restored[key] = convertValueToTargetType(savedValue, config.valueType)
         } else {

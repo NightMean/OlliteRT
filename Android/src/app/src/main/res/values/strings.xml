@@ -260,7 +260,12 @@
   <string name="import_embedding_note">This is an embedding model. The sizes come from the model file. You can change these values now or later in the inference settings.</string>
   <string name="import_embedding_sizes_later">You can set the sizes in the inference settings after the import.</string>
   <string name="import_model_type_unknown">The model file could not be checked. Select the model type yourself.</string>
+  <string name="import_speech_to_text_note">This is a Speech-to-Text model. You can change these values now or later in the inference settings.</string>
+  <string name="import_text_to_speech_note">This is a Text-to-Speech model. The voices come from the model file. You can change these values now or later in the inference settings.</string>
+  <string name="import_voices_unknown">You can choose the voice in the inference settings after the import.</string>
   <string name="model_type_chat">Chat</string>
+  <string name="model_type_speech_to_text">Speech-to-Text (STT)</string>
+  <string name="model_type_text_to_speech">Text-to-Speech (TTS)</string>
   <string name="embedding_more_vector_sizes">Vector sizes</string>
   <string name="embedding_more_vector_sizes_help">The model file shows only its full size. Add smaller sizes only if the model page lists them, for example 256, 512, 1024.</string>
   <string name="embedding_more_vector_sizes_error">Enter whole numbers from %1$d to %2$d, with a comma between them.</string>
@@ -1040,6 +1045,8 @@
   <!-- Models screen: Capability chip labels -->
   <string name="capability_text">Text</string>
   <string name="capability_embedding">Embedding</string>
+  <string name="capability_speech_to_text">STT</string>
+  <string name="capability_text_to_speech">TTS</string>
   <string name="capability_vision">Vision</string>
   <string name="capability_audio">Audio</string>
   <string name="capability_thinking">Thinking</string>
@@ -1199,6 +1206,8 @@
   <string name="config_label_default_max_tokens">Default max tokens</string>
   <string name="config_label_vector_size">Vector size</string>
   <string name="config_label_default_vector_size">Default vector size</string>
+  <string name="config_label_voice">Default voice</string>
+  <string name="config_label_speed">Default speed</string>
   <string name="config_label_default_topk">Default TopK</string>
   <string name="config_label_default_topp">Default TopP</string>
   <string name="config_label_default_temperature">Default temperature</string>
@@ -1299,7 +1308,8 @@
   <string name="error_autostart_launch_prefix">"Auto-start on launch failed: "</string>
   <string name="error_secondary_model_missing">The model file is not on this phone any more. Download or import the model again.</string>
   <string name="error_secondary_model_not_embedding">Only an embedding model can run as the secondary model.</string>
-  <string name="error_embedding_saved_as_chat">This file is an embedding model, but an older version of OlliteRT imported it as a chat model. Delete the model and import the file again.</string>
+  <!-- Both arguments are model types, such as "Embedding" and "Chat". -->
+  <string name="error_model_saved_with_wrong_type">The type of this file is %1$s, but it was imported as %2$s. Delete the model and import the file again.</string>
   <string name="error_secondary_model_low_ram">Not enough free RAM to load</string>
   <string name="event_secondary_model_low_ram">Auto-start skipped %1$s because the phone does not have enough free memory (RAM). Reload it on the Status screen to load it anyway.</string>
   <string name="error_model_not_found">Model \'%1$s\' not found. Check that the model is still downloaded or update the default model in Settings.</string>

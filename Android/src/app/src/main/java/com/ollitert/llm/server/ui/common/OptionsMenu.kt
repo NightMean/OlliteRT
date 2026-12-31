@@ -49,7 +49,7 @@ internal data class MenuOption<T>(
 internal fun <T> OptionsMenu(
   expanded: Boolean,
   options: List<MenuOption<T>>,
-  selectedValue: T,
+  selectedValue: T?,
   onSelected: (T) -> Unit,
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,

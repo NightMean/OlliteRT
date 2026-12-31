@@ -16,9 +16,12 @@
 package com.ollitert.llm.server.data.allowlist
 
 import com.ollitert.llm.server.data.model.EmbeddingSizes
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.Voice
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -104,8 +107,8 @@ class ModelFileTargetTest {
   @Test fun readsTheSizesOfAnEmbeddingModel() {
     val encoder = textEncoder(1_024, 128, 2_048)
     val sizes = EmbeddingSizes(listOf(128, 1_024, 2_048), listOf(128, 256, 512, 768))
-    assertEquals(ModelFileTarget.Portable(embedding = sizes), readModelFileTarget(reader(embeddingFile(0x12, encoder))))
-    assertEquals(tensorG5.copy(embedding = sizes), readModelFileTarget(reader(embeddingFile(0x12, encoder, tensorG5))))
+    assertEquals(ModelFileTarget.Portable(content = ModelFileContent.Embedding(sizes)), readModelFileTarget(reader(embeddingFile(0x12, encoder))))
+    assertEquals(tensorG5.copy(content = ModelFileContent.Embedding(sizes)), readModelFileTarget(reader(embeddingFile(0x12, encoder, tensorG5))))
     // Only EmbeddingGemma 2 is known to support smaller vectors.
     assertEquals(
       EmbeddingSizes(listOf(512), listOf(384)),
@@ -122,7 +125,41 @@ class ModelFileTargetTest {
       if (offset == 110_000L && ++encoderReads > 1) throw IOException("connection lost")
       reader(file)(offset, length)
     }
-    assertEquals(ModelFileTarget.Portable(embedding = EmbeddingSizes()), target)
+    assertEquals(ModelFileTarget.Portable(content = ModelFileContent.Embedding(EmbeddingSizes())), target)
+  }
+
+  @Test fun recognizesSpeechModels() {
+    fun content(vararg sections: ModelFileSection) = readModelFileTarget(reader(modelFile(*sections))).content
+    val tflite = ModelFileSection(20_000, 40_000, TFLITE_SECTION)
+    // An LLM that writes down speech also has the metadata of a chat model.
+    assertEquals(ModelFileContent.SpeechToText(hasChatModel = true), content(ModelFileSection(16_384, 16_388, 9), ModelFileSection(16_390, 16_394, METADATA_SECTION), tflite))
+    assertEquals(ModelFileContent.SpeechToText(hasChatModel = false), content(ModelFileSection(16_384, 16_388, 11), tflite))
+    // PocketTTS runs without TFLite, and its metadata is empty.
+    assertEquals(ModelFileContent.TextToSpeech(emptyList()), content(ModelFileSection(16_384, 16_384, 10)))
+  }
+
+  @Test fun readsTheVoicesFromTheHeaderOfARealFile() {
+    // The app reads the start of each section too. It has no build stamp, so zeros can replace it.
+    val target = readModelFileTarget { offset, length -> ByteArray(length) { PHONON_HEADER.getOrElse(offset.toInt() + it) { 0 } } }
+    assertEquals(listOf("freya", "claire", "lukas", "sofia", "lucas").sorted(), target.voices.map { it.id }.sorted())
+  }
+
+  @Test fun startsOnlyFilesThatCanRunAsTheirSavedType() {
+    val speechWithLlm = ModelFileContent.SpeechToText(hasChatModel = true)
+    assertTrue(speechWithLlm.canRunAs(ModelType.SPEECH_TO_TEXT))
+    assertTrue(speechWithLlm.canRunAs(ModelType.CHAT))
+    assertFalse(ModelFileContent.SpeechToText(hasChatModel = false).canRunAs(ModelType.CHAT))
+    assertFalse(ModelFileContent.Embedding(EmbeddingSizes()).canRunAs(ModelType.CHAT))
+    assertTrue(ModelFileContent.TextToSpeech(emptyList()).canRunAs(ModelType.TEXT_TO_SPEECH))
+  }
+
+  @Test fun findsTheVoicesAmongTheOtherDataOfAFile() {
+    val kokoro = listOf("en-lexicon", "zh-t2s", "it-textnorm", "af_heart", "zm_yunxi", "bf_emma")
+    assertEquals(listOf(Voice("af_heart", "en-US"), Voice("zm_yunxi", "zh-CN"), Voice("bf_emma", "en-GB")), voicesOf(kokoro))
+    val pocket = listOf("pocket_tts_weights", "sp_tokenizer_fr", "alba", "estelle", "lola", "somebody_new")
+    assertEquals(listOf("alba", "somebody_new"), voicesOf(pocket).map { it.id })
+    assertEquals(listOf("alba", "estelle", "somebody_new"), voicesOf(pocket + "pocket_tts_weights_fr").map { it.id })
+    assertEquals(listOf(Voice("freya", "en-US")), voicesOf(listOf("phonon_weights", "freya")))
   }
 
   @Test fun cutOffSectionIsNotReportedAsPortable() {
@@ -199,3 +236,18 @@ class ModelFileTargetTest {
     file.copyOfRange(offset.toInt(), minOf(file.size, offset.toInt() + length))
   }
 }
+
+/** The first bytes of the published file `phonon_int8.litertlm`. */
+private val PHONON_HEADER = Base64.getDecoder().decode(
+    "TElURVJUTE0BAAAAAAAAAAAAAAAAAAAAqAMAAAAAAAAQAAAAAAAAAAgADAAEAAgACAAAABADAAAEAAAAvvz//wQAAAAJAAAA4AIAALQCAABEAgAA2AEAAHQB" +
+    "AAAYAQAAvAAAAGAAAAAEAAAA5P3//wAAAAEYAAAAAMAuBQAAAAAAqDIFAAAAAAAAAAABAAAABAAAAD79//8AAAAJCAAAABAAAAAEAAAAbmFtZQAAAAAy/f//" +
+    "BAAAAAUAAABsdWNhcwAAADz+//8AAAABGAAAAADAKgUAAAAAAKguBQAAAAAAAAAAAQAAAAQAAACW/f//AAAACQgAAAAQAAAABAAAAG5hbWUAAAAAiv3//wQA" +
+    "AAAFAAAAc29maWEAAACU/v//AAAAARgAAAAAwCYFAAAAAACoKgUAAAAAAAAAAAEAAAAEAAAA7v3//wAAAAkIAAAAEAAAAAQAAABuYW1lAAAAAOL9//8EAAAA" +
+    "BQAAAGx1a2FzAAAA7P7//wAAAAEYAAAAAMAiBQAAAAAAqCYFAAAAAAAAAAABAAAABAAAAEb+//8AAAAJCAAAABAAAAAEAAAAbmFtZQAAAAA6/v//BAAAAAYA" +
+    "AABjbGFpcmUAAKz///8AAAABFAAAAADAHgUAAAAAAKgiBQAAAAABAAAABAAAAJr+//8AAAAJCAAAABAAAAAEAAAAbmFtZQAAAACO/v//BAAAAAUAAABmcmV5" +
+    "YQAAAAwAHAAIAAwAFAAHAAwAAAAAAAABFAAAAACAfgAAAAAAN5AeBQAAAAABAAAABAAAAPr+//8AAAAJCAAAABAAAAAEAAAAbmFtZQAAAADu/v//BAAAAA4A" +
+    "AABwaG9ub25fd2VpZ2h0cwAADAAgAAgADAAUAAcADAAAAAAAAAMYAAAAAEABAAAAAABESn4AAAAAAAAAAAABAAAABAAAAGb///8AAAAJCAAAABQAAAAKAAAA" +
+    "bW9kZWxfdHlwZQAAXv///wQAAAAWAAAAdGZfbGl0ZV90ZXh0X2VtYmVkZGluZwAA5P///wAAAAQAQAAAAAAAABU+AQAAAAAAAAAAAAwAHAAAAAgAEAAHAAwA" +
+    "AAAAAAAKAEAAAAAAAAAAQAAAAAAAAAAAAADG////BAAAAAEAAAAQAAAAAAAKABAACAAHAAwACgAAAAAAAAkIAAAAGAAAAAYAAABhdXRob3IAAAAABgAIAAQA" +
+    "BgAAAAQAAAAUAAAATWVkaWFQaXBlIEF1ZGlvIFRlYW0AAAAA",
+)

@@ -48,7 +48,11 @@ import com.ollitert.llm.server.data.prefs.DATASTORE_READ_TIMEOUT_MS
 import com.ollitert.llm.server.data.model.CancelSource
 import com.ollitert.llm.server.data.model.EventCategory
 import com.ollitert.llm.server.data.model.LogLevel
-import com.ollitert.llm.server.data.allowlist.isEmbeddingFile
+import com.ollitert.llm.server.data.allowlist.canRunAs
+import com.ollitert.llm.server.data.allowlist.readModelFileContent
+import com.ollitert.llm.server.data.allowlist.type
+import com.ollitert.llm.server.data.model.type
+import com.ollitert.llm.server.ui.common.labelResId
 import com.ollitert.llm.server.data.model.embeddingSettings
 import com.ollitert.llm.server.runtime.activeEmbeddingSettings
 import com.ollitert.llm.server.data.model.isEmbedding
@@ -418,9 +422,11 @@ class ServerService : Service() {
           stopAfterFailure()
           return@launch
         }
-        // An import from an older app version can be an embedding model that is saved as a chat model.
-        if (!model.isEmbedding && isEmbeddingFile(File(model.getPath(this@ServerService)))) {
-          val msg = getString(R.string.error_embedding_saved_as_chat)
+        // An older app version imported all files as chat models, and without a check of the file, the
+        // user can choose a wrong type.
+        val fileContent = readModelFileContent(File(model.getPath(this@ServerService)))
+        if (fileContent != null && !fileContent.canRunAs(model.type)) {
+          val msg = getString(R.string.error_model_saved_with_wrong_type, getString(fileContent.type.labelResId), getString(model.type.labelResId))
           Log.e(TAG, "$msg (source=$startSource)")
           ServerMetrics.onServerError(msg)
           ServerMetrics.incrementErrorCount(ErrorCategory.MODEL_LOAD)

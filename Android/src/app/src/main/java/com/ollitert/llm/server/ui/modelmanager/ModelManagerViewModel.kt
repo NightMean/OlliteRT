@@ -344,8 +344,7 @@ internal constructor(
 
   fun getAllDownloadedModels(): List<Model> {
     return getAllModels().filter {
-      uiState.value.modelDownloadStatus[it.name]?.status == ModelDownloadStatusType.SUCCEEDED &&
-        (it.isLlm || it.isEmbedding)
+      uiState.value.modelDownloadStatus[it.name]?.status == ModelDownloadStatusType.SUCCEEDED
     }
   }
 

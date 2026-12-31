@@ -36,13 +36,14 @@ import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelCapability
+import com.ollitert.llm.server.data.model.NON_CHAT_CAPABILITIES
 import com.ollitert.llm.server.ui.common.highlightSearchMatches
 import com.ollitert.llm.server.ui.common.npuLabelResId
 import com.ollitert.llm.server.ui.theme.OlliteRTPrimary
 
 /**
  * Displays capability chips (Text, Vision, Audio, Thinking) for a model.
- * All chat models show "Text"; other chips appear based on model flags.
+ * Chat models show "Text"; other chips appear based on model flags.
  * Horizontally scrollable so chips that don't fit scroll off-screen.
  */
 @Composable
@@ -55,13 +56,15 @@ fun CapabilityChips(
     modifier = modifier.horizontalScroll(rememberScrollState()),
     horizontalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    if (ModelCapability.EMBEDDING !in capabilities) {
+    if (NON_CHAT_CAPABILITIES.none { it in capabilities }) {
       ModelFeatureChip(label = stringResource(R.string.capability_text), searchQuery = searchQuery)
     }
     for (cap in ModelCapability.entries) {
       if (cap in capabilities) {
         val label = when (cap) {
           ModelCapability.EMBEDDING -> R.string.capability_embedding
+          ModelCapability.SPEECH_TO_TEXT -> R.string.capability_speech_to_text
+          ModelCapability.TEXT_TO_SPEECH -> R.string.capability_text_to_speech
           ModelCapability.VISION -> R.string.capability_vision
           ModelCapability.AUDIO -> R.string.capability_audio
           ModelCapability.THINKING -> R.string.capability_thinking

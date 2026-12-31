@@ -18,6 +18,8 @@ package com.ollitert.llm.server.data.allowlist
 
 import com.ollitert.llm.server.data.prefs.DEFAULT_MAX_TOKEN
 import com.ollitert.llm.server.data.model.EmbeddingSizes
+import com.ollitert.llm.server.data.model.SpeechToTextInfo
+import com.ollitert.llm.server.data.model.TextToSpeechInfo
 import com.ollitert.llm.server.data.prefs.DEFAULT_TEMPERATURE
 import com.ollitert.llm.server.data.prefs.DEFAULT_TOPK
 import com.ollitert.llm.server.data.prefs.DEFAULT_TOPP
@@ -69,10 +71,22 @@ internal data class DiscoveredModel(
   /** The sizes of an embedding model, or null for a chat model. */
   val embedding: EmbeddingSizes? = null,
   val vectorSize: Int? = null,
+  /** Not null for a speech-to-text model. */
+  val speechToText: SpeechToTextInfo? = null,
+  /** Not null for a text-to-speech model. */
+  val textToSpeech: TextToSpeechInfo? = null,
+  val voice: String? = null,
+  val speed: Float? = null,
 ) {
-  fun toDefaults(): ModelDefaults = if (embedding == null) ModelDefaults.Chat(toLlmConfig()) else ModelDefaults.Embedding(
-    embeddingConfigOf(embedding, accelerators.map { it.uppercase(Locale.ROOT) }, maxTokens, vectorSize),
-  )
+  fun toDefaults(): ModelDefaults {
+    val labels = accelerators.map { it.uppercase(Locale.ROOT) }
+    return when {
+      embedding != null -> ModelDefaults.Embedding(embeddingConfigOf(embedding, labels, maxTokens, vectorSize))
+      speechToText != null -> ModelDefaults.SpeechToText(speechToTextConfigOf(labels))
+      textToSpeech != null -> ModelDefaults.TextToSpeech(textToSpeechConfigOf(textToSpeech.toVoices(), labels, voice, speed))
+      else -> ModelDefaults.Chat(toLlmConfig())
+    }
+  }
 
   private fun toLlmConfig(): LlmConfig = LlmConfig.newBuilder()
     .setDefaultMaxTokens(maxTokens ?: DEFAULT_MAX_TOKEN)
@@ -90,32 +104,39 @@ internal data class DiscoveredModel(
   fun withDefaults(name: String?, defaults: ModelDefaults, preserveImplicitDefaults: Boolean = false): DiscoveredModel =
     when (defaults) {
       is ModelDefaults.Chat -> withChatDefaults(name, defaults.config, preserveImplicitDefaults)
-      is ModelDefaults.Embedding -> copy(
-        displayName = name,
+      is ModelDefaults.Embedding -> withoutType(name, defaults).copy(
         maxTokens = defaults.config.defaultMaxTokens.takeIf { it > 0 },
         vectorSize = defaults.config.defaultVectorSize.takeIf { it > 0 },
-        accelerators = defaults.config.compatibleAcceleratorsList.map { it.trim().lowercase(Locale.ROOT) },
         embedding = defaults.config.sizes,
       )
+      is ModelDefaults.SpeechToText -> withoutType(name, defaults).copy(speechToText = speechToText ?: SpeechToTextInfo())
+      is ModelDefaults.TextToSpeech -> withoutType(name, defaults).copy(
+        textToSpeech = TextToSpeechInfo.of(defaults.config.voices),
+        voice = defaults.config.defaultVoice.takeIf { it.isNotEmpty() },
+        speed = defaults.config.defaultSpeed.takeIf { it > 0 },
+      )
     }
+
+  /** The caller adds the values of the new type. */
+  private fun withoutType(name: String?, defaults: ModelDefaults) = copy(
+    displayName = name,
+    accelerators = defaults.accelerators.map { it.trim().lowercase(Locale.ROOT) },
+    maxTokens = null, embedding = null, vectorSize = null, speechToText = null, textToSpeech = null, voice = null, speed = null,
+  )
 
   private fun withChatDefaults(name: String?, config: LlmConfig, preserveImplicitDefaults: Boolean): DiscoveredModel {
     val previous = if (preserveImplicitDefaults) toLlmConfig() else null
     // Saving another field must not turn a legacy implicit default into an explicit limit.
-    return copy(
-      displayName = name,
+    return withoutType(name, ModelDefaults.Chat(config)).copy(
       maxTokens = if (config.defaultMaxTokens == previous?.defaultMaxTokens) maxTokens else config.defaultMaxTokens,
       topK = if (config.defaultTopk == previous?.defaultTopk) topK else config.defaultTopk,
       topP = if (config.defaultTopp == previous?.defaultTopp) topP else config.defaultTopp,
       temperature = if (config.defaultTemperature == previous?.defaultTemperature) temperature else config.defaultTemperature,
-      accelerators = config.compatibleAcceleratorsList.map { it.trim().lowercase(Locale.ROOT) },
       vision = config.supportImage,
       audio = config.supportAudio,
       thinking = config.supportThinking,
       tools = config.supportTools,
       speculativeDecoding = config.supportSpeculativeDecoding,
-      embedding = null,
-      vectorSize = null,
     )
   }
 
@@ -144,7 +165,7 @@ internal data class DiscoveredModel(
         accelerators = accelerators.distinct().joinToString(","),
         maxTokens = maxTokens,
         maxContextLength = maxTokens?.takeIf { it > MIN_MAX_TOKENS },
-        topK = topK, topP = topP, temperature = temperature, vectorSize = vectorSize,
+        topK = topK, topP = topP, temperature = temperature, vectorSize = vectorSize, voice = voice, speed = speed,
       ),
       url = when (provider) {
         DiscoveredProvider.HUGGING_FACE -> huggingFaceFileUrl(repository, revision, path)
@@ -156,6 +177,8 @@ internal data class DiscoveredModel(
       llmSupportTools = tools,
       llmSupportSpeculativeDecoding = speculativeDecoding,
       embedding = embedding,
+      speechToText = speechToText,
+      textToSpeech = textToSpeech,
     )
   }
 }

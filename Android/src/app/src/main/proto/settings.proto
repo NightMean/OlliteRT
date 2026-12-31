@@ -28,6 +28,8 @@ message ImportedModel {
   oneof config {
     LlmConfig llm_config = 3;
     EmbeddingConfig embedding_config = 5;
+    SpeechToTextConfig speech_to_text_config = 6;
+    TextToSpeechConfig text_to_speech_config = 7;
   }
 
   // User-chosen display name. If empty, falls back to file_name stem.
@@ -49,6 +51,24 @@ message LlmConfig {
 }
 
 // Zero and an empty list mean that the file did not show the value.
+message SpeechToTextConfig {
+  repeated string compatible_accelerators = 1;
+}
+
+message TextToSpeechConfig {
+  message Voice {
+    string id = 1;
+    // A language tag such as "en-US", or empty if it is not known.
+    string language = 2;
+  }
+
+  repeated string compatible_accelerators = 1;
+  // The voices that the user can choose from.
+  repeated Voice voices = 2;
+  string default_voice = 3;
+  float default_speed = 4;
+}
+
 message EmbeddingConfig {
   repeated string compatible_accelerators = 1;
   int32 default_max_tokens = 2;

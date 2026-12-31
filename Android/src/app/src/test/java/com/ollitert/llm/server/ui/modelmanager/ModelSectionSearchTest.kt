@@ -16,6 +16,7 @@
 package com.ollitert.llm.server.ui.modelmanager
 
 import com.ollitert.llm.server.data.model.Model
+import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.ui.common.matchesSearchQuery
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -33,5 +34,13 @@ class ModelSectionSearchTest {
     val text = buildModelSearchableText(Model(name = "Local", imported = true), "Imported models")
     assertTrue(matchesSearchQuery(text, "imported local"))
     assertFalse(matchesSearchQuery(text, "official"))
+  }
+
+  @Test fun findsSpeechModelsByTypeAndLanguage() {
+    val text = buildModelSearchableText(
+      Model(name = "Parakeet", capabilities = setOf(ModelCapability.SPEECH_TO_TEXT), languages = listOf("de", "pt-BR")), "Official",
+    )
+    listOf("stt", "ASR", "speech-to-text", "german", "Portuguese").forEach { assertTrue(it, matchesSearchQuery(text, it)) }
+    assertFalse(matchesSearchQuery(text, "tts"))
   }
 }

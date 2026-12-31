@@ -38,6 +38,10 @@ import java.io.File
 enum class ModelCapability {
   /** Turns text into vectors and cannot chat. */
   EMBEDDING,
+  /** Turns speech into text and cannot chat. A chat model that hears has [AUDIO]. */
+  SPEECH_TO_TEXT,
+  /** Turns text into speech and cannot chat. */
+  TEXT_TO_SPEECH,
   VISION,
   AUDIO,
   THINKING,
@@ -231,6 +235,12 @@ data class Model(
   /** The sizes that the user can choose for an embedding model. */
   val embeddingSizes: EmbeddingSizes = EmbeddingSizes(),
 
+  /** The voices of a text-to-speech model. Empty if its file does not name them. */
+  val voices: List<Voice> = emptyList(),
+
+  /** Language tags of a speech model, or empty if they are not known. */
+  val languages: List<String> = emptyList(),
+
   /** The max token for llm model. */
   val llmMaxToken: Int = 0,
 
@@ -305,7 +315,7 @@ data class Model(
    * another value would make the app send prompts that do not fit.
    */
   val fixedContextTokens: Int?
-    get() = llmMaxToken.takeIf { isNpuOnly && it > 0 && !isEmbedding }
+    get() = llmMaxToken.takeIf { isNpuOnly && it > 0 && isChat }
 
   /** The actual filename used for storage and imported-model registry operations. */
   val storageFileName: String
@@ -383,8 +393,6 @@ data class Model(
   }
 }
 
-val Model.isEmbedding: Boolean get() = ModelCapability.EMBEDDING in capabilities
-
 /** The sizes that the model uses now, or null for a chat model. */
 val Model.embeddingSettings: EmbeddingSettings?
   get() = if (!isEmbedding) null else EmbeddingSettings(
@@ -392,8 +400,8 @@ val Model.embeddingSettings: EmbeddingSettings?
     maxTokens = configValues.maxTokensInt()?.takeIf { it > 0 },
   )
 
-/** The benchmark measures generated tokens, which an embedding model does not have. */
-val Model.canBenchmark: Boolean get() = runtimeType == RuntimeType.LITERT_LM && !isEmbedding
+/** The benchmark measures generated tokens, which only a chat model has. */
+val Model.canBenchmark: Boolean get() = runtimeType == RuntimeType.LITERT_LM && isChat
 val Model.llmSupportImage: Boolean get() = ModelCapability.VISION in capabilities
 val Model.llmSupportAudio: Boolean get() = ModelCapability.AUDIO in capabilities
 val Model.llmSupportThinking: Boolean get() = ModelCapability.THINKING in capabilities

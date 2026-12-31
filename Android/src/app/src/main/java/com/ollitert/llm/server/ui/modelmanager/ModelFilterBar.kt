@@ -61,6 +61,8 @@ enum class ModelFilter {
 /** Capability filter for models. */
 enum class CapabilityFilter(val labelResId: Int, val capability: ModelCapability) {
   EMBEDDING(R.string.capability_embedding, ModelCapability.EMBEDDING),
+  SPEECH_TO_TEXT(R.string.capability_speech_to_text, ModelCapability.SPEECH_TO_TEXT),
+  TEXT_TO_SPEECH(R.string.capability_text_to_speech, ModelCapability.TEXT_TO_SPEECH),
   VISION(R.string.capability_vision, ModelCapability.VISION),
   AUDIO(R.string.capability_audio, ModelCapability.AUDIO),
   THINKING(R.string.capability_thinking, ModelCapability.THINKING),

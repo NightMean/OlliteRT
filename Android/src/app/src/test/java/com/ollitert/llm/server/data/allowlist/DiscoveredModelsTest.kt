@@ -18,7 +18,10 @@ package com.ollitert.llm.server.data.allowlist
 
 import com.ollitert.llm.server.data.model.EmbeddingSizes
 import com.ollitert.llm.server.data.model.ModelCapability
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.Voice
 import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.data.repository.DefaultDiscoveredModelsRepository
 import com.ollitert.llm.server.proto.ImportedModel
 import com.ollitert.llm.server.proto.LlmConfig
@@ -248,6 +251,27 @@ class DiscoveredModelsTest {
     assertTrue(model.isEmbedding)
     assertEquals(sizes, model.embeddingSizes)
     assertEquals(mapOf("max_tokens" to 256, "vector_size" to 128, "accelerator" to "CPU"), model.configs.associate { it.key.id to it.defaultValue })
+  }
+
+  @Test fun textToSpeechModelKeepsItsVoicesAfterRestartAndEdit() {
+    val directory = temporary.newFolder()
+    val provider = DiscoveredProvider.HUGGING_FACE
+    val voices = listOf(Voice("af_heart", "en-US"), Voice("somebody_new"), Voice("bf_emma", "en-GB"))
+    DefaultDiscoveredModelsRepository { directory }.add(
+      provider, "author/model", "model.litertlm", "a".repeat(40), 123,
+      ImportedModel.newBuilder().setFileName("model.litertlm").build()
+        .withDefaults(ModelDefaults.TextToSpeech(textToSpeechConfigOf(voices, listOf("GPU", "CPU")))),
+      ModelScopeSite.CHINA,
+    )
+
+    val registry = DefaultDiscoveredModelsRepository { directory }
+    val entry = registry.read(provider).single()
+    registry.updateDefaults(entry, "Speaker", ModelDefaults.TextToSpeech(textToSpeechConfigOf(voices, listOf("CPU"), "bf_emma", 1.5f))) {}
+
+    val model = ModelCatalogMerger(directory).load().single().toModel(soc = "test-soc")
+    assertEquals(ModelType.TEXT_TO_SPEECH, model.type)
+    assertEquals(voices.toSet(), model.voices.toSet())
+    assertEquals(mapOf("voice" to "bf_emma", "speed" to 1.5f, "accelerator" to "CPU"), model.configs.associate { it.key.id to it.defaultValue })
   }
 
   @Test fun editingLegacyModelPreservesImplicitContextLimit() {

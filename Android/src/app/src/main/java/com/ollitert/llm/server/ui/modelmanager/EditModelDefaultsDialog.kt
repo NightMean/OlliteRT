@@ -54,8 +54,16 @@ import androidx.compose.ui.window.Dialog
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.allowlist.ModelDefaults
 import com.ollitert.llm.server.data.allowlist.ModelFileTarget
+import com.ollitert.llm.server.data.allowlist.accelerators
+import com.ollitert.llm.server.data.allowlist.embedding
+import com.ollitert.llm.server.data.allowlist.type
+import com.ollitert.llm.server.data.allowlist.voices
 import com.ollitert.llm.server.data.model.Accelerator
+import com.ollitert.llm.server.data.model.DEFAULT_SPEECH_SPEED
 import com.ollitert.llm.server.data.model.EmbeddingSizes
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.SPEECH_ACCELERATORS
+import com.ollitert.llm.server.data.model.isSpeech
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.proto.LlmConfig
 import com.ollitert.llm.server.ui.common.ConfigEditorsPanel
@@ -88,11 +96,11 @@ internal fun EditModelDefaultsDialog(
   var embeddingForm by rememberSaveable(initialDefaults, target, stateSaver = EmbeddingForm.Saver) {
     mutableStateOf(embedding?.let { EmbeddingForm.of(it.config, embeddingSizes) } ?: EmbeddingForm())
   }
-  val initialConfig = when (initialDefaults) {
-    is ModelDefaults.Chat -> initialDefaults.config
-    is ModelDefaults.Embedding ->
-      LlmConfig.newBuilder().addAllCompatibleAccelerators(initialDefaults.config.compatibleAcceleratorsList).build()
-  }
+  val textToSpeech = (initialDefaults as? ModelDefaults.TextToSpeech)?.config
+  val voices = target?.voices.orEmpty().ifEmpty { textToSpeech?.voices.orEmpty() }
+  val type = initialDefaults.type
+  val initialConfig = (initialDefaults as? ModelDefaults.Chat)?.config
+    ?: LlmConfig.newBuilder().addAllCompatibleAccelerators(initialDefaults.accelerators).build()
   val values = rememberSaveable(initialDefaults, target, saver = configValuesSaver) {
     mutableStateMapOf<String, Any>().apply {
       for (config in buildImportConfigsLlm(context, fileExtension)) {
@@ -107,6 +115,10 @@ internal fun EditModelDefaultsDialog(
       put(ConfigKeys.SUPPORT_THINKING.id, initialConfig.supportThinking)
       put(ConfigKeys.SUPPORT_TOOLS.id, initialConfig.supportTools)
       put(ConfigKeys.SUPPORT_SPECULATIVE_DECODING.id, initialConfig.supportSpeculativeDecoding)
+      if (textToSpeech != null) {
+        put(ConfigKeys.VOICE.id, textToSpeech.defaultVoice)
+        put(ConfigKeys.SPEED.id, textToSpeech.defaultSpeed.takeIf { it > 0 } ?: DEFAULT_SPEECH_SPEED)
+      }
       if (initialConfig.compatibleAcceleratorsList.isNotEmpty()) {
         put(ConfigKeys.COMPATIBLE_ACCELERATORS.id, initialConfig.compatibleAcceleratorsList.joinToString(","))
       }
@@ -115,12 +127,13 @@ internal fun EditModelDefaultsDialog(
   }
 
   val npuOnly = selectsOnlyNpu(values)
-  val editConfigs = remember(context, fileExtension, target, npuOnly) {
+  val editConfigs = remember(context, fileExtension, target, npuOnly, type) {
     buildImportConfigsLlm(
       context, fileExtension,
       canChangeMaxTokens = fixedContextTokens == null,
       usesSampling = !npuOnly,
       canChangeAccelerator = target !is ModelFileTarget.NpuOnly,
+      accelerators = SUPPORTED_ACCELERATORS.filter { !type.isSpeech || it in SPEECH_ACCELERATORS },
     ).filter { it.key != ConfigKeys.NAME }
   }
 
@@ -190,8 +203,11 @@ internal fun EditModelDefaultsDialog(
             enabled = !isCurrentlyActive && !isSaving,
             modifier = Modifier.fillMaxWidth(),
           )
-          if (embedding != null) {
-            EmbeddingDefaultsFields(embeddingForm, embeddingSizes, onChange = { embeddingForm = it }, enabled = !isSaving)
+          if (type != ModelType.CHAT) {
+            if (type == ModelType.EMBEDDING) {
+              EmbeddingDefaultsFields(embeddingForm, embeddingSizes, onChange = { embeddingForm = it }, enabled = !isSaving)
+            }
+            if (type == ModelType.TEXT_TO_SPEECH) TextToSpeechDefaultsFields(voices, values, numberInput, enabled = !isSaving)
             ConfigEditorsPanel(
               configs = editConfigs.filter { it.key == ConfigKeys.COMPATIBLE_ACCELERATORS }, values = values, numberInput = numberInput,
             )
@@ -212,8 +228,7 @@ internal fun EditModelDefaultsDialog(
             onClick = {
               nameError = nameErrorFor(name)
               if (nameError != null || !numberInput.checkRange(context)) return@Button
-              val defaults = if (embedding == null) ModelDefaults.Chat(chatConfigFrom(values))
-                else ModelDefaults.Embedding(embeddingForm.toConfig(embeddingSizes, acceleratorLabelsFrom(values)) ?: return@Button)
+              val defaults = modelDefaultsFrom(type, values, embeddingForm, embeddingSizes, voices) ?: return@Button
               isSaving = true
               saveError = null
               onSave(name, defaults) { error ->

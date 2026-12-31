@@ -39,7 +39,9 @@ import com.ollitert.llm.server.data.prefs.LOG_ERROR_PREVIEW_SHORT_CHARS
 import com.ollitert.llm.server.data.model.LogLevel
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.allowlist.ModelCatalogMerger
+import com.ollitert.llm.server.data.allowlist.ModelDefaults
 import com.ollitert.llm.server.data.allowlist.ModelFactory
+import com.ollitert.llm.server.data.allowlist.defaults
 import com.ollitert.llm.server.data.allowlist.isDownloadRefused
 import com.ollitert.llm.server.data.repository.ImportedModelRecoveryException
 import com.ollitert.llm.server.data.repository.RequestLogStore
@@ -675,8 +677,8 @@ class ModelLifecycle(
     // Same precedence as pickModelByName: allowlist entries first, then imported models.
     for (entry in modelCatalogMerger.load()) {
       if (entry.name.equals(excludeName, ignoreCase = true)) continue
-      // An embedding model cannot replace a missing chat model.
-      if (entry.embedding != null) continue
+      // Only a chat model can replace a missing chat model.
+      if (!entry.isChat) continue
       val candidate = try {
         ModelFactory.buildAllowedModel(entry, importsDir).also { it.preProcess() }
       } catch (e: Exception) {
@@ -695,7 +697,7 @@ class ModelLifecycle(
         info.fileName.equals(excludeName, ignoreCase = true) ||
         ModelFactory.importedModelId(info.fileName).equals(excludeName, ignoreCase = true)
       ) continue
-      if (info.hasEmbeddingConfig()) continue
+      if (info.defaults !is ModelDefaults.Chat) continue
       val candidate = try {
         ModelFactory.buildImportedModel(info)
       } catch (e: Exception) {
