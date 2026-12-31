@@ -39,6 +39,8 @@ import com.ollitert.llm.server.common.FloatingMonitorRest
 import com.ollitert.llm.server.common.ModelLoadPhase
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.common.SpeechMetrics
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.service.thermal.ThermalGuard
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -68,10 +70,13 @@ internal data class FloatingMonitorSnapshot(
   val errorCount: Long = 0L,
   val startedAtElapsedMs: Long = 0L,
   val inferenceSettings: FloatingInferenceSettings = FloatingInferenceSettings(),
-  /** Null if the main model is a chat model. */
+  val mainType: ModelType = ModelType.CHAT,
+  /** Null for a type without own settings. A chat model has [inferenceSettings]. */
   val mainSettings: NonChatSettings? = null,
   val secondaryModels: SecondaryModels = SecondaryModels(),
   val embeddingMetrics: EmbeddingMetrics = EmbeddingMetrics(),
+  val speechToTextMetrics: SpeechMetrics = SpeechMetrics(),
+  val textToSpeechMetrics: SpeechMetrics = SpeechMetrics(),
 )
 
 @Singleton
@@ -104,9 +109,12 @@ class FloatingMonitorController @Inject constructor(
     observe(ServerMetrics.errorCount) { snapshot = snapshot.copy(errorCount = it) }
     observe(ServerMetrics.startedAtElapsedMs) { snapshot = snapshot.copy(startedAtElapsedMs = it) }
     observe(ServerMetrics.inferenceSettings) { snapshot = snapshot.copy(inferenceSettings = it) }
+    observe(ServerMetrics.mainModelType) { snapshot = snapshot.copy(mainType = it) }
     observe(ServerMetrics.mainSettings) { snapshot = snapshot.copy(mainSettings = it) }
     observe(ServerMetrics.secondaryModels) { snapshot = snapshot.copy(secondaryModels = it) }
     observe(ServerMetrics.embeddingMetrics) { snapshot = snapshot.copy(embeddingMetrics = it) }
+    observe(ServerMetrics.speechMetrics(ModelType.SPEECH_TO_TEXT)) { snapshot = snapshot.copy(speechToTextMetrics = it) }
+    observe(ServerMetrics.speechMetrics(ModelType.TEXT_TO_SPEECH)) { snapshot = snapshot.copy(textToSpeechMetrics = it) }
     observe(lifecycleProvider.appInForeground) { reconcile() }
     reconcile()
   }

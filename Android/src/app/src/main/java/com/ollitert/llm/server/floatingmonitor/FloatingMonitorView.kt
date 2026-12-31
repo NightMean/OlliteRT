@@ -55,6 +55,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.service.thermal.ThermalSnapshot
 import com.ollitert.llm.server.ui.common.StatusPill
 import com.ollitert.llm.server.ui.common.statusPillState
@@ -74,14 +75,16 @@ internal class FloatingMonitorView(
 ) : FrameLayout(context), LifecycleOwner {
   private val density = resources.displayMetrics.density
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-  private val chatIcon = modelIcon(R.drawable.ic_model)
-  private val embeddingIcon = modelIcon(R.drawable.ic_embedding)
+  private val modelIcons = ModelType.entries.associateWith { modelIcon(it.iconResId) }
   private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
   private val overlayViewTreeOwner = OverlayViewTreeOwner()
   private var snapshot = FloatingMonitorSnapshot()
   private var headerSnapshot by mutableStateOf(snapshot)
   private var nowElapsedMs = 0L
   private var expanded = false
+
+  /** Only used if the box is too small to open all models. */
+  private var openType: ModelType? = null
   private var modelSection = layoutModelSection(monitorModels(snapshot), expanded)
   private var downRawX = 0f
   private var downRawY = 0f
@@ -127,7 +130,7 @@ internal class FloatingMonitorView(
   /** The number of models and their details can change, and so can the height. */
   private fun updateModelSection() {
     val previousHeightPx = desiredHeightPx
-    modelSection = layoutModelSection(monitorModels(snapshot), expanded)
+    modelSection = layoutModelSection(monitorModels(snapshot), expanded, openType)
     if (desiredHeightPx != previousHeightPx) {
       requestLayout()
       onSizeChanged()
@@ -266,23 +269,24 @@ internal class FloatingMonitorView(
 
   private fun drawModelName(canvas: Canvas, placed: ModelSectionLayout.PlacedModel, right: Float) {
     val baseline = px(placed.nameBaseline)
-    val modelIcon = when (placed.model.role) {
-      MonitorRole.CHAT -> chatIcon
-      MonitorRole.EMBEDDING -> embeddingIcon
-    }
-    modelIcon?.let { icon ->
+    modelIcons[placed.model.type]?.let { icon ->
       val iconTop = (baseline - px(9.6f)).toInt()
       icon.setBounds(dp(21), iconTop, dp(21) + dp(12), iconTop + dp(12))
       icon.draw(canvas)
     }
     paint.typeface = android.graphics.Typeface.DEFAULT
     paint.textSize = dp(7).toFloat()
-    val roleX = right - paint.measureText(placed.model.label)
+    val labelRight = if (placed.isOpen == null) right else right - dp(13)
+    val typeX = labelRight - paint.measureText(placed.model.label)
     paint.color = if (placed.model.state == MonitorModelState.FAILED) ERROR_COLOR else LABEL_COLOR
-    drawText(canvas, placed.model.label, roleX, baseline - px(0.8f), 7, false)
+    drawText(canvas, placed.model.label, typeX, baseline - px(0.8f), 7, false)
+    placed.isOpen?.let { isOpen ->
+      paint.color = LABEL_COLOR
+      drawDisclosureChevron(canvas, right - dp(4), baseline - px(3.5f), isOpen)
+    }
 
     val nameX = dp(38).toFloat()
-    val name = fitText(placed.model.name, roleX - dp(8) - nameX, maxSizeDp = 10)
+    val name = fitText(placed.model.name, typeX - dp(8) - nameX, maxSizeDp = 10)
     paint.color = VALUE_COLOR
     drawText(canvas, name.value, nameX, baseline, name.sizeDp, true)
   }
@@ -344,7 +348,15 @@ internal class FloatingMonitorView(
         if (dragging) {
           persistPlacement(params)
         } else if (event.y >= px(ModelSectionLayout.BOX_TOP)) {
-          expanded = !expanded
+          val toggled = modelSection.toggledModel(event.y / density)
+          when {
+            toggled != null -> openType = toggled.takeIf { it != openType }
+            expanded -> expanded = false
+            else -> {
+              expanded = true
+              openType = snapshot.mainType
+            }
+          }
           updateModelSection()
           invalidate()
         } else {
@@ -371,6 +383,14 @@ private val VALUE_COLOR = Color.rgb(229, 226, 227)
 private val LABEL_COLOR = Color.rgb(194, 198, 216)
 private val ACCENT_COLOR = Color.rgb(175, 198, 255)
 private val ERROR_COLOR = Color.rgb(238, 103, 92)
+
+private val ModelType.iconResId: Int
+  get() = when (this) {
+    ModelType.CHAT -> R.drawable.ic_model
+    ModelType.EMBEDDING -> R.drawable.ic_embedding
+    ModelType.SPEECH_TO_TEXT -> R.drawable.ic_speech_to_text
+    ModelType.TEXT_TO_SPEECH -> R.drawable.ic_text_to_speech
+  }
 
 /** All sizes are dp. A card inside the model box is lighter and smaller than a card on the monitor. */
 private enum class CardStyle(

@@ -33,6 +33,8 @@ import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.SecondaryModels
 import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.common.SpeechMetrics
+import com.ollitert.llm.server.common.SpeechSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -123,7 +125,7 @@ class FloatingMonitorStateTest {
   @Test fun `model cards stay inside the box and never overlap`() {
     val settings = FloatingInferenceSettings(temperature = 0.7, topP = 0.95, topK = 64, maxTokens = 4096)
     val withBudget = settings.copy(thinkingBudget = 1024)
-    val model = { details: FloatingInferenceSettings -> MonitorModel("Model", MonitorRole.CHAT, monitorDetails(details)) }
+    val model = { details: FloatingInferenceSettings -> MonitorModel("Model", ModelType.CHAT, monitorDetails(details)) }
     val sections = listOf(
       listOf(model(FloatingInferenceSettings())),
       listOf(model(settings)),
@@ -170,6 +172,7 @@ class FloatingMonitorStateTest {
   @Test fun `an embedding model alone shows request times instead of text speed`() {
     val alone = FloatingMonitorSnapshot(
       modelName = "Embedder",
+      mainType = ModelType.EMBEDDING,
       mainSettings = EmbeddingSettings(vectorSize = 768, maxTokens = 1024),
       embeddingMetrics = EmbeddingMetrics(requests = 2, lastMs = 180, totalMs = 390),
     )
@@ -178,6 +181,31 @@ class FloatingMonitorStateTest {
     assertEquals("EMBEDDING", model.label)
     assertEquals(listOf("VECTOR SIZE", "MAX INPUT"), model.details.map(MonitorDetail::label))
     assertEquals(MonitorDetail("LAST REQUEST", "180ms") to MonitorDetail("AVG REQUEST", "195ms"), monitorSpeed(alone))
+  }
+
+  @Test fun `with three models a tap on a name opens only that model`() {
+    val models = monitorModels(
+      FloatingMonitorSnapshot(
+        modelName = "Chat",
+        inferenceSettings = FloatingInferenceSettings(temperature = 0.7),
+        secondaryModels = SecondaryModels()
+          .with(ModelType.TEXT_TO_SPEECH, SecondaryModelState.Running("Speaker", settings = SpeechSettings("af_heart", 1f)))
+          .with(ModelType.SPEECH_TO_TEXT, SecondaryModelState.Loading("Listener")),
+        textToSpeechMetrics = SpeechMetrics(requests = 1, audioMs = 4200, lastAudioMs = 4200, lastMs = 620, totalMs = 620),
+      ),
+    )
+    val chatOpen = layoutModelSection(models, expanded = true, openType = ModelType.CHAT)
+
+    assertEquals(listOf("CHAT", "LOADING", "TTS"), models.map { it.label })
+    assertEquals(listOf(1, 0, 0), chatOpen.models.map { it.cards.size })
+    fun tapOn(index: Int) = chatOpen.toggledModel(chatOpen.models[index].nameBaseline)
+    assertEquals(listOf(ModelType.CHAT, null, ModelType.TEXT_TO_SPEECH), List(3, ::tapOn))
+    val speakerOpen = layoutModelSection(models, expanded = true, openType = tapOn(2))
+    assertEquals(
+      listOf("VOICE af_heart", "SPEED 1×", "LAST REQUEST 620ms"),
+      speakerOpen.models.flatMap { it.cards }.map { "${it.detail.label} ${it.detail.value}" },
+    )
+    assertEquals(null, layoutModelSection(models.take(2), expanded = true).toggledModel(chatOpen.models[0].nameBaseline))
   }
 
   @Test fun `details exclude inference settings already shown as badges`() {

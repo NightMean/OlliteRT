@@ -16,8 +16,8 @@
 
 package com.ollitert.llm.server.floatingmonitor
 
-import com.ollitert.llm.server.common.EmbeddingSettings
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.data.model.ModelType
 import kotlin.math.roundToLong
 
 internal fun shouldShowFloatingMonitor(
@@ -44,15 +44,20 @@ internal fun formatMonitorSpeed(tokensPerSecond: Double): String =
 
 internal fun formatMonitorDuration(ms: Long): String = if (ms > 0) "${ms}ms" else "—"
 
-/** An embedding model writes no text, so decode speed and time to the first token have no value. */
-internal fun monitorSpeed(snapshot: FloatingMonitorSnapshot): Pair<MonitorDetail, MonitorDetail> =
-  if (snapshot.mainSettings is EmbeddingSettings) Pair(
-    MonitorDetail("LAST REQUEST", formatMonitorDuration(snapshot.embeddingMetrics.lastMs)),
-    MonitorDetail("AVG REQUEST", formatMonitorDuration(snapshot.embeddingMetrics.avgMs)),
-  ) else Pair(
-    MonitorDetail("DECODE SPEED", formatMonitorSpeed(snapshot.decodeSpeed)),
-    MonitorDetail("LAST TTFB", formatMonitorDuration(snapshot.ttfbMs)),
-  )
+/** Only a chat model writes text, so decode speed and time to the first token have no value for the other types. */
+internal fun monitorSpeed(snapshot: FloatingMonitorSnapshot): Pair<MonitorDetail, MonitorDetail> {
+  fun requests(lastMs: Long, avgMs: Long) =
+    MonitorDetail("LAST REQUEST", formatMonitorDuration(lastMs)) to MonitorDetail("AVG REQUEST", formatMonitorDuration(avgMs))
+  return when (snapshot.mainType) {
+    ModelType.EMBEDDING -> snapshot.embeddingMetrics.let { requests(it.lastMs, it.avgMs) }
+    ModelType.SPEECH_TO_TEXT -> snapshot.speechToTextMetrics.let { requests(it.lastMs, it.avgMs) }
+    ModelType.TEXT_TO_SPEECH -> snapshot.textToSpeechMetrics.let { requests(it.lastMs, it.avgMs) }
+    ModelType.CHAT -> Pair(
+      MonitorDetail("DECODE SPEED", formatMonitorSpeed(snapshot.decodeSpeed)),
+      MonitorDetail("LAST TTFB", formatMonitorDuration(snapshot.ttfbMs)),
+    )
+  }
+}
 
 internal data class MonitorMetricText(
   val value: String,
