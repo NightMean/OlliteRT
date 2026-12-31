@@ -142,6 +142,7 @@ internal fun ModelVariantCard(
           searchQuery = searchQuery,
         )
       }
+      SupportedLanguages(group.primary.languages, Modifier.padding(top = 4.dp))
       started.forEach { variant ->
         key(variant.name) {
           HorizontalDivider(Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)

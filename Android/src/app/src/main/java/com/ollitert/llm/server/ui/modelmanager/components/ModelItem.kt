@@ -46,7 +46,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ollitert.llm.server.data.model.isEmbedding
+import com.ollitert.llm.server.data.model.isChat
 import com.ollitert.llm.server.ui.modelmanager.RunningModels
 import com.ollitert.llm.server.R
 import com.ollitert.llm.server.data.model.Model
@@ -111,8 +111,8 @@ fun ModelItem(
       .clip(RoundedCornerShape(size = 12.dp))
       .background(color = MaterialTheme.customColors.modelCardBgColor)
 
-  // Imported models are clickable to select them. A tap on an embedding model could mean "switch" or "add".
-  if (model.imported && !showBenchmarkButton && !isUnavailable && !model.isEmbedding) {
+  // Imported models are clickable to select them. A tap on a model that cannot chat could mean "switch" or "add".
+  if (model.imported && !showBenchmarkButton && !isUnavailable && model.isChat) {
     boxModifier = boxModifier.clickable { onModelClicked(model) }
   }
 
@@ -140,6 +140,8 @@ fun ModelItem(
           searchQuery = searchQuery,
         )
       }
+
+      SupportedLanguages(model.languages, dimmed.padding(top = 4.dp))
 
       // Download / action panel (hidden for models that cannot be used)
       if (model.incompatibilityReason != null) {

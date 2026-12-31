@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
@@ -47,7 +48,6 @@ import com.ollitert.llm.server.common.SecondaryModelState
 import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelType
-import com.ollitert.llm.server.data.model.isEmbedding
 import com.ollitert.llm.server.data.model.type
 import com.ollitert.llm.server.ui.common.formatModelError
 import com.ollitert.llm.server.ui.common.namesInText
@@ -160,12 +160,18 @@ private fun RunStatusLine(text: String, color: Color, maxLines: Int = Int.MAX_VA
   modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
 )
 
-/** The text of the card, or an empty text. Most users do not know what an embedding model is for. */
+/** The text of the card, or an empty text. Most users do not know what the special types of models are for. */
 @Composable
 internal fun modelCardDescription(model: Model): String = when {
   !model.imported && model.info.isNotEmpty() -> model.info
-  model.isEmbedding -> stringResource(R.string.embedding_model_description)
-  else -> ""
+  else -> when (model.type) {
+    ModelType.CHAT -> ""
+    ModelType.EMBEDDING -> stringResource(R.string.embedding_model_description)
+    ModelType.SPEECH_TO_TEXT -> stringResource(R.string.speech_to_text_model_description)
+    ModelType.TEXT_TO_SPEECH -> stringResource(R.string.text_to_speech_model_description) + (
+      if (model.voices.isEmpty()) "" else " " + pluralStringResource(R.plurals.model_voice_count, model.voices.size, model.voices.size)
+    )
+  }
 }
 
 /** The name on the card of the model with this server name. */
