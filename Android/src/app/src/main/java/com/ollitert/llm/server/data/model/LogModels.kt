@@ -128,4 +128,12 @@ data class RequestLogEntry(
 val RequestLogEntry.isEmbeddingRequest: Boolean get() = path.substringBefore('?') == EMBEDDINGS_PATH
 
 /** Whether the handler of the request sets [RequestLogEntry.modelName]. */
-internal val RequestLogEntry.hasOwnModel: Boolean get() = path.substringBefore('?') in PATHS_WITH_OWN_MODEL
+internal val RequestLogEntry.hasOwnModel: Boolean get() = hasOwnModel(path)
+
+/**
+ * The model for the log of a new request to [path]. Null if its handler sets the model later.
+ * Otherwise a request that is refused before that would show a model that never got it.
+ */
+internal fun modelNameAtStart(path: String, mainModelName: String?): String? = mainModelName.takeUnless { hasOwnModel(path) }
+
+private fun hasOwnModel(path: String): Boolean = path.substringBefore('?') in PATHS_WITH_OWN_MODEL

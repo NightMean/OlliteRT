@@ -21,6 +21,7 @@ import com.ollitert.llm.server.common.ServerStatus
 import com.ollitert.llm.server.data.model.ModelType
 import com.ollitert.llm.server.data.model.TRANSCRIPTIONS_PATH
 import com.ollitert.llm.server.data.model.hasOwnModel
+import com.ollitert.llm.server.data.model.modelNameAtStart
 import com.ollitert.llm.server.service.*
 import com.ollitert.llm.server.service.http.*
 import com.ollitert.llm.server.service.inference.*
@@ -305,7 +306,7 @@ fun Application.configureClientIpAccess(
         path = applicationCall.request.uri,
         responseBody = response.body,
         statusCode = response.statusCode,
-        modelName = modelNameProvider(),
+        modelName = modelNameAtStart(applicationCall.request.uri, modelNameProvider()),
         clientIp = remoteAddress,
         level = LogLevel.WARNING,
       ),
@@ -405,7 +406,7 @@ internal suspend fun withGetLoggingForSettings(
       id = logId,
       method = call.request.local.method.value,
       path = call.request.uri,
-      modelName = defaultModel?.name ?: keepAliveUnloadedModelName,
+      modelName = modelNameAtStart(call.request.uri, defaultModel?.name ?: keepAliveUnloadedModelName),
       clientIp = call.clientIp(resolveClientHostnames),
       isPending = true,
     ),
@@ -601,7 +602,7 @@ private suspend fun withRequestLoggingBody(
       id = logId,
       method = method,
       path = path,
-      modelName = defaultModel?.name ?: keepAliveUnloadedModelName,
+      modelName = modelNameAtStart(path, defaultModel?.name ?: keepAliveUnloadedModelName),
       clientIp = clientIp,
       isPending = true,
     ),

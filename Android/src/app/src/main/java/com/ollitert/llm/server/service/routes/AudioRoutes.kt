@@ -69,7 +69,6 @@ internal fun Routing.audioRoutes(server: KtorServer) {
               id = logId,
               method = "POST",
               path = TRANSCRIPTIONS_PATH,
-              modelName = defaultModel?.name ?: keepAliveUnloadedModelName,
               clientIp = call.clientIp(prefs.resolveClientHostnames),
               isPending = true,
             ),
@@ -225,6 +224,7 @@ private suspend fun KtorServer.transcribeWithChatModel(
         "Server is busy processing another request. Disable \"Reject Requests When Busy\" in settings to queue instead.",
       )
     }
+    RequestLogStore.update(logId) { it.copy(modelName = model.name) }
     audioTranscriptionHandler.handle(upload.fileBytes, upload.fields, actualSize, model, captureBody, logId = logId, prefs = prefs)
   }
 }
