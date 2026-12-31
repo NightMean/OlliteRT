@@ -22,6 +22,7 @@ import android.media.MediaCodec.CodecException
 import android.media.MediaDataSource
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -59,12 +60,13 @@ internal fun decodeCompressedAudio(file: ByteArray, onSamples: (samples: FloatAr
     val track = (0 until extractor.trackCount).firstOrNull { mimeOf(extractor.getTrackFormat(it)).startsWith("audio/") } ?: return false
     extractor.selectTrack(track)
     val format = extractor.getTrackFormat(track)
-    val canJoinParts = mimeOf(format) == MediaFormat.MIMETYPE_AUDIO_MPEG
-    codec = if (canJoinParts) MediaCodec.createByCodecName(ANDROID_MP3_DECODER) else MediaCodec.createDecoderByType(mimeOf(format))
+    val mime = mimeOf(format)
+    val mp3Decoder = if (mime == MediaFormat.MIMETYPE_AUDIO_MPEG) openAndroidMp3Decoder() else null
+    codec = mp3Decoder ?: MediaCodec.createDecoderByType(mime)
     format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxOf(format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 0), MIN_INPUT_BYTES))
     codec.configure(format, null, null, 0)
     codec.start()
-    decode(extractor, codec, canJoinParts, onSamples)
+    decode(extractor, codec, canJoinParts = mp3Decoder != null, onSamples)
     return true
   } catch (e: CodecException) {
     // Other apps use the same decoders, and Android can take one away.
@@ -74,6 +76,15 @@ internal fun decodeCompressedAudio(file: ByteArray, onSamples: (samples: FloatAr
     codec?.release()
     extractor.release()
   }
+}
+
+/** Some phones have only a vendor decoder. It needs one MP3 frame per input buffer. */
+private fun openAndroidMp3Decoder(): MediaCodec? = try {
+  MediaCodec.createByCodecName(ANDROID_MP3_DECODER)
+} catch (_: IllegalArgumentException) {
+  null
+} catch (_: IOException) {
+  null
 }
 
 private fun mimeOf(format: MediaFormat): String = format.getString(MediaFormat.KEY_MIME).orEmpty()
