@@ -97,7 +97,7 @@ import com.ollitert.llm.server.ui.server.logs.SegmentItem
 import com.ollitert.llm.server.ui.server.logs.SegmentedToggleGroup
 import com.ollitert.llm.server.ui.server.logs.StatusRange
 import com.ollitert.llm.server.ui.server.logs.copyAllLogsToClipboard
-import com.ollitert.llm.server.ui.server.logs.EmbeddingGroupCard
+import com.ollitert.llm.server.ui.server.logs.RequestGroupCard
 import com.ollitert.llm.server.ui.server.logs.LogListGrouper
 import com.ollitert.llm.server.ui.server.logs.LogListItem
 import com.ollitert.llm.server.ui.server.logs.exportLogsAsJson
@@ -386,17 +386,18 @@ fun LogsScreen(
           }
         }
       } else if (displayedEntries.isNotEmpty()) {
+        var autoScrollEnabled by remember { mutableStateOf(true) }
+        val heldId = remember(autoScrollEnabled) { if (autoScrollEnabled) null else displayedEntries.first().id }
         val grouper = remember { LogListGrouper() }
         // A group would hide where the text of a search is, so each result keeps its own card.
-        val listItems = remember(displayedEntries, filter.query.isEmpty()) {
-          if (filter.query.isEmpty()) grouper.group(displayedEntries) else displayedEntries.map { LogListItem.Single(it) }
+        val listItems = remember(displayedEntries, filter.query.isEmpty(), heldId) {
+          if (filter.query.isEmpty()) grouper.group(displayedEntries, heldId) else displayedEntries.map { LogListItem.Single(it) }
         }
         val listState = rememberLazyListState()
         val coroutineScope = rememberCoroutineScope()
         var unseenCount by remember { mutableIntStateOf(0) }
         val newestRawEntryId = entries.firstOrNull()?.id
         var isProgrammaticScroll by remember { mutableStateOf(false) }
-        var autoScrollEnabled by remember { mutableStateOf(true) }
 
         LaunchedEffect(Unit) {
           // Not the index of the first card: that card can be higher than the screen, and a new
@@ -453,14 +454,14 @@ fun LogsScreen(
               key = { it.key },
               contentType = {
                 when (it) {
-                  is LogListItem.EmbeddingGroup -> "group"
+                  is LogListItem.Group -> "group"
                   is LogListItem.Single -> if (it.entry.method == "EVENT") "event" else "request"
                 }
               },
             ) { item ->
               when (item) {
-                is LogListItem.EmbeddingGroup ->
-                  EmbeddingGroupCard(item.entries, autoExpand = autoExpand, wrapText = wrapLogText)
+                is LogListItem.Group ->
+                  RequestGroupCard(item.entries, autoExpand = autoExpand, wrapText = wrapLogText)
                 is LogListItem.Single -> if (item.entry.method == "EVENT") {
                   InternalEventCard(item.entry, searchQuery = filter.query)
                 } else {

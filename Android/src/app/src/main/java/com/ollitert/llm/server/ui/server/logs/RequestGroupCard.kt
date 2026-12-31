@@ -64,14 +64,80 @@ import kotlinx.coroutines.withContext
 private const val FIRST_ROWS = 5
 private const val MORE_ROWS = 50
 
-/** One card for many embedding requests. A tap shows the requests, and a tap on one shows its details. */
+/** One card for the requests of a [LogListItem.Group]. */
 @Composable
-internal fun EmbeddingGroupCard(
+internal fun RequestGroupCard(
   entries: List<RequestLogEntry>,
   autoExpand: Boolean = false,
   wrapText: Boolean = true,
 ) {
-  val summary = remember(entries) { summarizeEmbeddingGroup(entries) }
+  if (entries.first().isShownAsSummary) {
+    SummaryGroupCard(entries = entries, autoExpand = autoExpand, wrapText = wrapText)
+  } else {
+    NewestRequestGroupCard(entries = entries, autoExpand = autoExpand, wrapText = wrapText)
+  }
+}
+
+/** Shows the newest request like a card of its own, and the earlier ones in a list below it. */
+@Composable
+private fun NewestRequestGroupCard(entries: List<RequestLogEntry>, autoExpand: Boolean, wrapText: Boolean) {
+  val newest = entries.first()
+  val earlier = remember(entries) { entries.drop(1) }
+  var expanded by rememberSaveable { mutableStateOf(false) }
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(24.dp))
+      .background(MaterialTheme.colorScheme.surfaceContainerLow),
+  ) {
+    // With the key, the texts of a new request do not start open because the last one was open.
+    key(newest.id) {
+      LogEntryContent(
+        entry = newest,
+        autoExpand = autoExpand,
+        wrapText = wrapText,
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 12.dp),
+      )
+    }
+    RowDivider()
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clickable(
+          onClickLabel = stringResource(if (expanded) R.string.logs_body_collapse_cd else R.string.logs_body_expand_cd),
+        ) { expanded = !expanded }
+        .heightIn(min = 48.dp)
+        .padding(horizontal = 16.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = pluralStringResource(R.plurals.logs_group_earlier_requests, earlier.size, earlier.size),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.weight(1f),
+      )
+      // The newest request can wait in the queue while an earlier one still runs.
+      if (earlier.any { it.isPending }) {
+        RowValue(stringResource(R.string.logs_group_running), color = OlliteRTPrimary, fontWeight = FontWeight.SemiBold)
+      }
+      Spacer(modifier = Modifier.width(8.dp))
+      Icon(
+        imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(20.dp),
+      )
+    }
+    if (expanded) GroupRows(entries = earlier, autoExpand = autoExpand, wrapText = wrapText, keepPosition = false)
+  }
+}
+
+/** Shows only numbers. A tap shows the requests, and a tap on one shows its details. */
+@Composable
+private fun SummaryGroupCard(entries: List<RequestLogEntry>, autoExpand: Boolean, wrapText: Boolean) {
+  val summary = remember(entries) { summarizeRequestGroup(entries) }
   val newest = entries.first()
   var expanded by rememberSaveable { mutableStateOf(autoExpand) }
 
@@ -120,7 +186,7 @@ internal fun EmbeddingGroupCard(
       )
     }
 
-    if (expanded) GroupRows(entries = entries, autoExpand = autoExpand, wrapText = wrapText)
+    if (expanded) GroupRows(entries = entries, autoExpand = autoExpand, wrapText = wrapText, keepPosition = true)
 
     Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
       ResponsiveLogFooter(modelTimeText = modelTimeText(entries.firstOrNull { !it.isPending } ?: newest)) {
@@ -149,14 +215,14 @@ internal fun EmbeddingGroupCard(
 }
 
 /**
- * The rows start at the request that was the newest when the user opened the card. During indexing,
- * new requests would otherwise push the row away that the user reads.
+ * With [keepPosition], the rows start at the request that was the newest when the user opened the
+ * card. During indexing, new requests would otherwise push the row away that the user reads.
  */
 @Composable
-private fun GroupRows(entries: List<RequestLogEntry>, autoExpand: Boolean, wrapText: Boolean) {
+private fun GroupRows(entries: List<RequestLogEntry>, autoExpand: Boolean, wrapText: Boolean, keepPosition: Boolean) {
   var firstRowId by rememberSaveable { mutableStateOf(entries.first().id) }
   var rowLimit by rememberSaveable { mutableIntStateOf(FIRST_ROWS) }
-  val start = entries.indexOfFirst { it.id == firstRowId }.coerceAtLeast(0)
+  val start = if (keepPosition) entries.indexOfFirst { it.id == firstRowId }.coerceAtLeast(0) else 0
   val rows = entries.subList(start, (start + rowLimit).coerceAtMost(entries.size))
 
   Column(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
@@ -193,9 +259,9 @@ private fun GroupRows(entries: List<RequestLogEntry>, autoExpand: Boolean, wrapT
 @Composable
 private fun GroupRow(entry: RequestLogEntry, autoExpand: Boolean, wrapText: Boolean) {
   var expanded by rememberSaveable { mutableStateOf(false) }
-  // A request can hold a whole document, so it is not parsed on the main thread.
-  val preview by produceState<EmbeddingInputPreview?>(initialValue = null, entry.requestBody) {
-    value = withContext(Dispatchers.Default) { previewEmbeddingInput(entry.requestBody) }
+  // A request can hold a whole document or a long chat, so it is not parsed on the main thread.
+  val preview by produceState<RequestPreview?>(initialValue = null, entry.requestBody) {
+    value = withContext(Dispatchers.Default) { previewRequest(entry.requestBody) }
   }
 
   Row(

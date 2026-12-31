@@ -71,17 +71,32 @@ internal fun LogEntryCard(
     else -> MaterialTheme.colorScheme.surfaceContainerLow
   }
 
+  LogEntryContent(
+    entry = entry,
+    autoExpand = autoExpand,
+    searchQuery = searchQuery,
+    wrapText = wrapText,
+    modifier = Modifier
+      .clip(RoundedCornerShape(24.dp))
+      .background(cardBg)
+      .padding(16.dp),
+  )
+}
+
+/** One request in full, without the background of its card. */
+@Composable
+internal fun LogEntryContent(
+  entry: RequestLogEntry,
+  autoExpand: Boolean,
+  wrapText: Boolean,
+  modifier: Modifier = Modifier,
+  searchQuery: String = "",
+) {
   var showMetricsDialog by remember { mutableStateOf(false) }
 
   var pathIsMultiLine by remember { mutableStateOf(false) }
 
-  Column(
-    modifier = Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(24.dp))
-      .background(cardBg)
-      .padding(16.dp),
-  ) {
+  Column(modifier = modifier.fillMaxWidth()) {
     // Row 1: [METHOD] [path] [IP — inline only when path fits] [ⓘ] [copy]
     Row(
       verticalAlignment = if (pathIsMultiLine) Alignment.Top else Alignment.CenterVertically,

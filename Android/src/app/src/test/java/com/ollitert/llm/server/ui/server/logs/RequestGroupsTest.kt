@@ -21,22 +21,47 @@ import com.ollitert.llm.server.data.model.RequestLogEntry
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class EmbeddingRequestGroupsTest {
+class RequestGroupsTest {
 
   /** Entries in the order of the log, the newest first. A group shows as its ids in brackets. */
-  private fun layout(vararg entries: RequestLogEntry, grouper: LogListGrouper = LogListGrouper()): String =
-    grouper.group(entries.toList()).joinToString(" ") { item ->
+  private fun layout(vararg entries: RequestLogEntry, heldId: String? = null): String =
+    LogListGrouper().group(entries.toList(), heldId).joinToString(" ") { item ->
       when (item) {
         is LogListItem.Single -> item.entry.id
-        is LogListItem.EmbeddingGroup -> item.entries.joinToString(",", "[", "]") { it.id }
+        is LogListItem.Group -> item.entries.joinToString(",", "[", "]") { it.id }
       }
     }
 
   @Test
-  fun `embedding requests in a row become one group`() {
+  fun `requests in a row to one endpoint become one group`() {
     assertEquals("[4,3] chat [2,1]", layout(embed("4"), embed("3"), chat("chat"), embed("2"), embed("1")))
+    assertEquals("[5,4] 3 [2,1]", layout(chat("5"), chat("4"), embed("3"), chat("2"), chat("1")))
+    assertEquals("[2,1]", layout(chat("2").copy(path = "/v1/messages?beta=true"), chat("1").copy(path = "/v1/messages")))
+    assertEquals("2 1", layout(chat("2"), chat("1").copy(method = "GET")))
+    assertEquals("2 1", layout(chat("2").copy(method = "EVENT"), chat("1").copy(method = "EVENT")))
     assertEquals("2 chat 1", layout(embed("2"), chat("chat"), embed("1")))
     assertEquals("", layout())
+  }
+
+  @Test
+  fun `a long pause starts a new group`() {
+    val minute = 60_000L
+    fun at(id: String, minutes: Long, latencyMs: Long = 0) = chat(id).copy(timestamp = minutes * minute, latencyMs = latencyMs)
+
+    assertEquals("[4,3] [2,1]", layout(at("4", 31), at("3", 30), at("2", 10), at("1", 0)))
+    // The pause starts at the end of a request.
+    assertEquals("[2,1]", layout(at("2", 30), at("1", 0, latencyMs = 25 * minute)))
+    assertEquals("[2,1]", layout(at("2", 30), at("1", 0).copy(isPending = true)))
+  }
+
+  @Test
+  fun `new requests do not replace the one that the user reads`() {
+    val chats = arrayOf(chat("4"), chat("3"), chat("2"), chat("1"))
+
+    assertEquals("[4,3] [2,1]", layout(*chats, heldId = "2"))
+    assertEquals("[4,3,2,1]", layout(*chats, heldId = null))
+    // A summary does not change what the user reads.
+    assertEquals("[3,2,1]", layout(embed("3"), embed("2"), embed("1"), heldId = "2"))
   }
 
   @Test
@@ -89,7 +114,7 @@ class EmbeddingRequestGroupsTest {
 
   @Test
   fun `the summary covers the time from the first start to the last end`() {
-    val summary = summarizeEmbeddingGroup(
+    val summary = summarizeRequestGroup(
       listOf(
         embed("3").copy(timestamp = 10_000, isPending = true),
         embed("2").copy(timestamp = 9_000, latencyMs = 1_000, inputTokenEstimate = 100),
@@ -98,7 +123,7 @@ class EmbeddingRequestGroupsTest {
     )
 
     assertEquals(
-      EmbeddingGroupSummary(
+      RequestGroupSummary(
         requests = 3, seconds = 9, isRunning = true, averageMs = 600, tokens = 120, isExactTokenCount = false,
       ),
       summary,
@@ -107,7 +132,7 @@ class EmbeddingRequestGroupsTest {
 
   @Test
   fun `the summary of requests that all still run has no average`() {
-    val summary = summarizeEmbeddingGroup(listOf(embed("2").copy(isPending = true), embed("1").copy(isPending = true)))
+    val summary = summarizeRequestGroup(listOf(embed("2").copy(isPending = true), embed("1").copy(isPending = true)))
 
     assertEquals(null, summary.averageMs)
     assertEquals(1L, summary.seconds)
@@ -116,19 +141,29 @@ class EmbeddingRequestGroupsTest {
   @Test
   fun `the preview shows the first text of each kind of input`() {
     val cases = mapOf(
-      """{"input":"How do I\n reset it?"}""" to EmbeddingInputPreview("How do I reset it?"),
-      """{"input":["one","two","three"]}""" to EmbeddingInputPreview("one", moreInputs = 2),
-      """{"input":[1,2,3]}""" to EmbeddingInputPreview(""),
-      """{"input":[[1,2],[3]]}""" to EmbeddingInputPreview(""),
-      """{"input":[]}""" to EmbeddingInputPreview(""),
-      """{"input":null}""" to EmbeddingInputPreview(""),
-      "{}" to EmbeddingInputPreview(""),
-      "[1]" to EmbeddingInputPreview("[1]"),
-      "not json" to EmbeddingInputPreview("not json"),
-      null to EmbeddingInputPreview(""),
+      """{"input":"How do I\n reset it?"}""" to RequestPreview("How do I reset it?"),
+      """{"input":["one","two","three"]}""" to RequestPreview("one", moreInputs = 2),
+      """{"input":[1,2,3]}""" to RequestPreview(""),
+      """{"input":[[1,2],[3]]}""" to RequestPreview(""),
+      """{"input":[]}""" to RequestPreview(""),
+      """{"input":null}""" to RequestPreview(""),
+      """{"messages":[{"role":"system","content":"Be nice"},{"role":"user","content":"Hi"},{"role":"assistant","content":"Hello"},{"role":"user","content":"What time\n is it?"}]}""" to
+        RequestPreview("What time is it?"),
+      // The result of a tool comes after the question, and Anthropic sends it as the user.
+      """{"messages":[{"role":"user","content":"Lights on"},{"role":"user","content":[{"type":"tool_result","content":"ok"}]}]}""" to
+        RequestPreview("Lights on"),
+      """{"messages":[{"role":"user","content":[{"type":"image_url"},{"type":"text","text":"What is this?"}]}]}""" to
+        RequestPreview("What is this?"),
+      """{"input":[{"role":"user","content":[{"type":"input_text","text":"Hi"}]}]}""" to RequestPreview("Hi"),
+      """{"prompt":"Once upon"}""" to RequestPreview("Once upon"),
+      """{"messages":[{"role":"user","content":"cut of… [truncated""" to RequestPreview(""),
+      "{}" to RequestPreview(""),
+      "[1]" to RequestPreview("[1]"),
+      "not json" to RequestPreview("not json"),
+      null to RequestPreview(""),
     )
 
-    for ((body, expected) in cases) assertEquals(body, expected, previewEmbeddingInput(body))
+    for ((body, expected) in cases) assertEquals(body, expected, previewRequest(body))
   }
 
   @Test
