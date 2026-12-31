@@ -696,7 +696,6 @@
   <string name="status_metrics_info_tooltip">Token estimation info</string>
   <string name="status_metrics_info_title">Estimated Metrics</string>
   <string name="status_metrics_info_body">Token counts (Tokens In, Tokens Out) and metrics derived from them (Decode Speed, Prefill Speed, Throughput, Inter-Token Latency) are estimates based on character length ÷ 4.\n\nThe LiteRT SDK does not expose exact token counts, so this approximation is used instead. Actual values may vary depending on the tokenizer.</string>
-  <string name="status_section_embeddings">Embeddings</string>
   <string name="status_section_request_types">Request Types</string>
   <string name="status_section_advanced">Advanced</string>
 
@@ -710,6 +709,8 @@
   <string name="status_metric_last_ttfb">Last TTFB</string>
   <string name="status_metric_avg_ttfb">Avg TTFB</string>
   <string name="status_metric_success_rate">Success Rate</string>
+  <string name="status_metric_audio_in">Audio In</string>
+  <string name="status_metric_audio_out">Audio Out</string>
   <string name="status_metric_last_request">Last Request</string>
   <string name="status_metric_avg_request">Avg Request</string>
 

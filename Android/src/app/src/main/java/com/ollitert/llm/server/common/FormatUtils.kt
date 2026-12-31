@@ -54,3 +54,15 @@ fun Long.bytesToGb(): Float = this / (1024f * 1024f * 1024f)
 
 /** Convert bytes to megabytes as Long (for log messages). */
 fun Long.bytesToMb(): Long = this / (1024L * 1024L)
+
+/** For example "4.2s", "6m 12s", and "1h 05m". Without audio it is "—". */
+internal fun formatAudioLength(ms: Long): String {
+  val seconds = ms / 1000
+  return when {
+    ms <= 0 -> "—"
+    // Cut and not rounded, because "60.0s" is not a valid value.
+    seconds < 60 -> String.format(Locale.US, "%d.%ds", seconds, ms % 1000 / 100)
+    seconds < 3600 -> String.format(Locale.US, "%dm %02ds", seconds / 60, seconds % 60)
+    else -> String.format(Locale.US, "%dh %02dm", seconds / 3600, seconds % 3600 / 60)
+  }
+}

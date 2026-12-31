@@ -99,6 +99,8 @@ fun StatusScreen(
   val lastError by serverViewModel.lastError.collectAsStateWithLifecycle()
   val secondaryModels by serverViewModel.secondaryModels.collectAsStateWithLifecycle()
   val embeddingMetrics by serverViewModel.embeddingMetrics.collectAsStateWithLifecycle()
+  val speechToTextMetrics by serverViewModel.speechToTextMetrics.collectAsStateWithLifecycle()
+  val textToSpeechMetrics by serverViewModel.textToSpeechMetrics.collectAsStateWithLifecycle()
 
   val isStopped = status == ServerStatus.STOPPED
 
@@ -236,9 +238,13 @@ fun StatusScreen(
         lastLatencyMs = lastLatencyMs,
         avgLatencyMs = avgLatencyMs,
         peakLatencyMs = peakLatencyMs,
-        embedding = embeddingMetrics,
-        isMainEmbedding = mainType == ModelType.EMBEDDING,
-        showEmbeddings = secondaryModels[ModelType.EMBEDDING] is SecondaryModelState.Running || embeddingMetrics.requests > 0,
+        mainType = mainType,
+        // Also a type whose model stopped, because the common counters still include its requests.
+        typeMetrics = buildMap {
+          put(ModelType.EMBEDDING, embeddingMetrics.forStatus())
+          put(ModelType.SPEECH_TO_TEXT, speechToTextMetrics.forStatus(ModelType.SPEECH_TO_TEXT))
+          put(ModelType.TEXT_TO_SPEECH, textToSpeechMetrics.forStatus(ModelType.TEXT_TO_SPEECH))
+        }.filter { (type, metrics) -> type == mainType || metrics.requests > 0 || secondaryModels[type] is SecondaryModelState.Running },
       )
     }
   }

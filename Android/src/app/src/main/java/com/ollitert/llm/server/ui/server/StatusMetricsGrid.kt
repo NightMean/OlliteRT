@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,7 +46,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ollitert.llm.server.R
-import com.ollitert.llm.server.common.EmbeddingMetrics
+import com.ollitert.llm.server.data.model.ModelType
+import com.ollitert.llm.server.data.model.isSpeech
 import com.ollitert.llm.server.ui.common.PlainTooltipIconButton
 import java.util.Locale
 
@@ -72,9 +74,8 @@ internal fun StatusMetricsGrid(
   lastLatencyMs: Long,
   avgLatencyMs: Long,
   peakLatencyMs: Long,
-  embedding: EmbeddingMetrics,
-  isMainEmbedding: Boolean,
-  showEmbeddings: Boolean,
+  mainType: ModelType,
+  typeMetrics: Map<ModelType, TypeMetrics>,
   modifier: Modifier = Modifier,
 ) {
   var showMetricsInfoDialog by remember { mutableStateOf(false) }
@@ -94,13 +95,16 @@ internal fun StatusMetricsGrid(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       Spacer(modifier = Modifier.weight(1f))
-      PlainTooltipIconButton(
-        icon = Icons.Outlined.Info,
-        tooltip = stringResource(R.string.status_metrics_info_tooltip),
-        onClick = { showMetricsInfoDialog = true },
-        modifier = Modifier.size(32.dp),
-        iconSize = 20.dp,
-      )
+      // It explains the numbers of tokens, which speech models do not have.
+      if (!mainType.isSpeech || ModelType.EMBEDDING in typeMetrics) {
+        PlainTooltipIconButton(
+          icon = Icons.Outlined.Info,
+          tooltip = stringResource(R.string.status_metrics_info_tooltip),
+          onClick = { showMetricsInfoDialog = true },
+          modifier = Modifier.size(32.dp),
+          iconSize = 20.dp,
+        )
+      }
     }
 
     if (showMetricsInfoDialog) {
@@ -139,12 +143,14 @@ internal fun StatusMetricsGrid(
     }
 
     // The other values are only for generated text.
-    if (isMainEmbedding) {
+    val main = typeMetrics[mainType]
+    if (main != null) {
       MetricRow(
-        R.string.status_metric_tokens_in to tokensIn.toString(),
+        main.amountLabel to main.amount,
         R.string.status_metric_success_rate to successRate,
       )
-      EmbeddingDurations(embedding)
+      TypeDurations(main)
+      TypeRows(typeMetrics - mainType)
       return@Column
     }
 
@@ -208,19 +214,7 @@ internal fun StatusMetricsGrid(
       )
     }
 
-    if (showEmbeddings) {
-      Text(
-        text = stringResource(R.string.status_section_embeddings),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 4.dp),
-      )
-      MetricRow(
-        R.string.status_metric_requests to embedding.requests.toString(),
-        R.string.status_metric_tokens_in to embedding.tokensIn.toString(),
-      )
-      EmbeddingDurations(embedding)
-    }
+    TypeRows(typeMetrics)
 
     // Request modality breakdown
     if (showRequestTypes) {
@@ -315,22 +309,17 @@ internal fun StatusMetricsGrid(
 }
 
 @Composable
-private fun EmbeddingDurations(embedding: EmbeddingMetrics) {
-  // A short text can take less than one millisecond.
-  @Composable
-  fun duration(ms: Long) = stringResource(if (embedding.requests > 0) R.string.status_value_ms else R.string.status_value_no_data, ms)
-  MetricRow(
-    R.string.status_metric_last_request to duration(embedding.lastMs),
-    R.string.status_metric_avg_request to duration(embedding.avgMs),
-  )
+private fun TypeRows(metrics: Map<ModelType, TypeMetrics>) {
+  for ((type, values) in metrics) key(type) { TypeMetricsRow(type, values) }
 }
 
+/** @param isNested True if the cards are inside another card. */
 @Composable
-private fun MetricRow(vararg metrics: Pair<Int, String>) = Row(
+internal fun MetricRow(vararg metrics: Pair<Int, String>, isNested: Boolean = false) = Row(
   modifier = Modifier.fillMaxWidth(),
-  horizontalArrangement = Arrangement.spacedBy(12.dp),
+  horizontalArrangement = Arrangement.spacedBy(if (isNested) 8.dp else 12.dp),
 ) {
-  for ((label, value) in metrics) MetricCard(label = stringResource(label), value = value, modifier = Modifier.weight(1f))
+  for ((label, value) in metrics) MetricCard(stringResource(label), value, Modifier.weight(1f), isNested)
 }
 
 @Composable
@@ -338,11 +327,12 @@ internal fun MetricCard(
   label: String,
   value: String,
   modifier: Modifier = Modifier,
+  isNested: Boolean = false,
 ) {
   Column(
     modifier = modifier
-      .clip(RoundedCornerShape(24.dp))
-      .background(MaterialTheme.colorScheme.surfaceContainerLow)
+      .clip(RoundedCornerShape(if (isNested) 16.dp else 24.dp))
+      .background(if (isNested) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow)
       .padding(16.dp),
   ) {
     Text(

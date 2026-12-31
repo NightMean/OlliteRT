@@ -60,6 +60,8 @@ class ServerViewModel @Inject constructor(
   val activeModelName = serverStateRepository.activeModelName
   val secondaryModels = serverStateRepository.secondaryModels
   val embeddingMetrics = serverStateRepository.embeddingMetrics
+  val speechToTextMetrics = serverStateRepository.speechMetrics(ModelType.SPEECH_TO_TEXT)
+  val textToSpeechMetrics = serverStateRepository.speechMetrics(ModelType.TEXT_TO_SPEECH)
   val activeModelSize = serverStateRepository.activeModelSize
   val port = serverStateRepository.port
   val bindAddress = serverStateRepository.bindAddress

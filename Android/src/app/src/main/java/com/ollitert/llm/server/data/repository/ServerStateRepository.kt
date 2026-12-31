@@ -24,6 +24,8 @@ import com.ollitert.llm.server.data.model.Repository
 import com.ollitert.llm.server.data.prefs.isLoopbackOnly
 
 import com.ollitert.llm.server.common.ServerStatus
+import com.ollitert.llm.server.common.SpeechMetrics
+import com.ollitert.llm.server.data.model.ModelType
 import kotlinx.coroutines.flow.StateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -77,6 +79,8 @@ interface ServerStateRepository {
   val availableUpdateVersion: StateFlow<String?>
   val availableUpdateUrl: StateFlow<String?>
 
+  /** Only for the two types of speech models. */
+  fun speechMetrics(type: ModelType): StateFlow<SpeechMetrics>
   fun setAvailableUpdate(version: String?, url: String?)
   fun clearErrorIfModel(modelName: String)
   fun updateMemorySnapshot(
@@ -136,6 +140,8 @@ class DefaultServerStateRepository @Inject constructor() : ServerStateRepository
   override val deviceTotalRamBytes: StateFlow<Long> get() = ServerMetrics.deviceTotalRamBytes
   override val availableUpdateVersion: StateFlow<String?> get() = ServerMetrics.availableUpdateVersion
   override val availableUpdateUrl: StateFlow<String?> get() = ServerMetrics.availableUpdateUrl
+
+  override fun speechMetrics(type: ModelType): StateFlow<SpeechMetrics> = ServerMetrics.speechMetrics(type)
 
   override fun setAvailableUpdate(version: String?, url: String?) = ServerMetrics.setAvailableUpdate(version, url)
   override fun clearErrorIfModel(modelName: String) = ServerMetrics.clearErrorIfModel(modelName)
