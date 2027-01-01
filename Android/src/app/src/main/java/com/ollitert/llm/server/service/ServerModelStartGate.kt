@@ -22,7 +22,7 @@ import java.io.File
 
 /** Publishes model use before releasing the lock shared with model removal. */
 internal suspend fun reserveModelForServer(name: String, modelFile: File, port: Int): Boolean =
-  ModelDownloadLocks.withModel(name) {
+  ModelDownloadLocks.withInstalledModel(name) {
     if (!modelFile.exists()) false else {
       ServerMetrics.onServerStarting(port, name)
       true

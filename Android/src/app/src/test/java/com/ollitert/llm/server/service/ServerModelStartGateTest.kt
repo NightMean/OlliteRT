@@ -22,7 +22,14 @@ import com.ollitert.llm.server.data.model.ModelDownloadStatusType
 import com.ollitert.llm.server.data.storage.ModelDownloadLocks
 import com.ollitert.llm.server.data.storage.canRemoveModelFiles
 import com.ollitert.llm.server.data.prefs.DEFAULT_PORT
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -53,6 +60,22 @@ class ServerModelStartGateTest {
     ModelDownloadLocks.withModel("example") { assertTrue(modelFile.delete()) }
     assertFalse(reserveModelForServer("example", modelFile, DEFAULT_PORT))
     assertEquals(ServerStatus.STOPPED, ServerMetrics.status.value)
+  }
+
+  /** An update can wait a long time for a network, and the server must start after a restart of the phone. */
+  @Test fun startWaitsForAFirstDownloadButNotForAnUpdate() = runTest {
+    val modelFile = temp.newFile()
+    for (isUpdate in listOf(true, false)) {
+      ServerMetrics.resetForTesting()
+      val download = launch(start = CoroutineStart.UNDISPATCHED) {
+        ModelDownloadLocks.withModel("example", isUpdate) { awaitCancellation() }
+      }
+      val start = async { reserveModelForServer("example", modelFile, DEFAULT_PORT) }
+      runCurrent()
+      assertEquals(isUpdate, start.isCompleted)
+      download.cancelAndJoin()
+      assertTrue(start.await())
+    }
   }
 
   @Test fun stoppedStatusDoesNotPermitRemovalWhileNativeCleanupIsPending() {

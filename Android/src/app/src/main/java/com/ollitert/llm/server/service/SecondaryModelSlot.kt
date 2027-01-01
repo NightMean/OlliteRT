@@ -57,7 +57,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** What [SecondaryModelSlot] needs from the rest of the app. */
 internal interface SecondaryModelRuntime {
-  /** Returns at once if the file of the model does not change now. */
+  /** Waits for the first download of the model, but not for an update. */
   suspend fun awaitFile(modelName: String)
 
   /**

@@ -38,7 +38,7 @@ internal class LiteRtSecondaryModelRuntime(
   private val modelLifecycle: ModelLifecycle,
   private val isLowRamAllowed: (modelName: String) -> Boolean,
 ) : SecondaryModelRuntime {
-  override suspend fun awaitFile(modelName: String) = ModelDownloadLocks.withModel(modelName) {}
+  override suspend fun awaitFile(modelName: String) = ModelDownloadLocks.withInstalledModel(modelName) {}
 
   override suspend fun find(modelName: String, lastUsed: Model?): Model? {
     val listed = modelLifecycle.pickModelByName(modelName)
@@ -46,7 +46,7 @@ internal class LiteRtSecondaryModelRuntime(
       return listed?.takeIf(::hasFile) ?: lastUsed.takeIf(::hasFile)?.also(::refreshSettings)
     }
     // The slot already shows that it uses the model. The lock waits for a removal that started earlier.
-    return listed?.takeIf { ModelDownloadLocks.withModel(it.name) { hasFile(it) } }
+    return listed?.takeIf { ModelDownloadLocks.withInstalledModel(it.name) { hasFile(it) } }
   }
 
   private fun hasFile(model: Model) = File(model.getPath(context)).exists()

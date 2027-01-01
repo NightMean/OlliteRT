@@ -296,7 +296,7 @@ class DownloadWorker @AssistedInject internal constructor(
     val modelName = inputData.getString(KEY_MODEL_NAME) ?: "Model"
     Log.noteWithState(TAG, "Download started: $modelName, ${inputData.getLong(KEY_MODEL_TOTAL_BYTES, 0L)} bytes, attempt ${runAttemptCount + 1}")
     val outcome = try {
-      ModelDownloadLocks.withModel(modelName) { download(modelName) }
+      ModelDownloadLocks.withModel(modelName, isUpdate = inputData.getBoolean(KEY_MODEL_STAGE_UPDATE, false)) { download(modelName) }
     } catch (e: CancellationException) {
       val reason = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ", WorkManager stop reason $stopReason" else ""
       Log.note(TAG, "Download stopped: $modelName$reason")
