@@ -36,6 +36,7 @@ private val FORMATS = listOf("wav", PCM_FORMAT, "mp3", "opus", "aac", "flac")
 
 /** A checked request to /v1/audio/speech. */
 internal class SpeechRequest(
+  /** Without the marks that nobody can hear. Empty if nothing else was in the text, for example only an emoji. */
   val text: String,
   /** Can be a voice that the model does not have, because the API needs a voice in each request. */
   val voice: String?,
@@ -61,5 +62,5 @@ internal fun parseSpeechRequest(json: Json, body: String): SpeechRequest {
   val format = root.textOf("response_format") ?: FORMATS.first()
   if (format !in FORMATS) invalidRequest("'response_format' must be one of ${FORMATS.joinToString()}. All except pcm give a WAV file.")
   if (root.textOf("stream_format") == "sse") invalidRequest("'stream_format' can only be 'audio'. This server sends the complete audio at once.")
-  return SpeechRequest(text, voice?.trim()?.takeIf { it.isNotEmpty() }, speed, isPcm = format == PCM_FORMAT)
+  return SpeechRequest(spokenText(text), voice?.trim()?.takeIf { it.isNotEmpty() }, speed, isPcm = format == PCM_FORMAT)
 }

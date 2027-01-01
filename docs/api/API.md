@@ -540,6 +540,7 @@ curl http://PHONE_IP:8000/v1/audio/speech \
 
 - The answer arrives when the complete text is spoken, not while the model speaks. Send long texts sentence by sentence to hear the first one sooner.
 - The voice decides the language. A voice for English cannot read a German text correctly.
+- Markdown and emojis are not spoken, so you can send the answer of a chat model unchanged. From a link, the voice reads only its text, or the name of the site. A text without anything to say, such as `👍`, gives a short silence.
 - The sample rate depends on the model. It is in the header of the WAV file.
 - If the generated audio exceeds 15 minutes, the server returns `400`. Split the text into shorter requests.
 

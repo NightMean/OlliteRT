@@ -33,6 +33,7 @@ import com.ollitert.llm.server.data.prefs.configSpeed
 import com.ollitert.llm.server.data.prefs.configVoice
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.runtime.ModelClosedException
+import com.ollitert.llm.server.runtime.speech.SpeechAudio
 import com.ollitert.llm.server.runtime.speech.SpeechTooLongException
 import com.ollitert.llm.server.runtime.speech.TextToSpeechInstance
 import com.ollitert.llm.server.service.http.HttpResponse
@@ -53,6 +54,9 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 private const val TAG = "OlliteRT.TextToSpeech"
+
+/** 0.1 s for a text with nothing to say. The voices make a strange sound then, and a client can refuse a file without audio. */
+private val SILENCE = SpeechAudio(listOf(ShortArray(2_400)), sampleRateHz = 24_000)
 
 /** Handles POST /v1/audio/speech in the format of the OpenAI API, and the list of voices for it. */
 internal class TextToSpeechHandler(
@@ -84,12 +88,12 @@ internal class TextToSpeechHandler(
       val speed = request.speed ?: model.configValues.configSpeed() ?: DEFAULT_SPEECH_SPEED
       val startMs = SystemClock.elapsedRealtime()
       val audio = try {
-        instance.speak(request.text, voice.takeIf { it.isNotEmpty() }, speed, timeoutMs)
+        if (request.text.isEmpty()) SILENCE else instance.speak(request.text, voice.takeIf { it.isNotEmpty() }, speed, timeoutMs)
       } catch (e: SpeechTooLongException) {
         return@run httpBadRequest(e.message.orEmpty(), e)
       }
       val durationMs = SystemClock.elapsedRealtime() - startMs
-      if (audio.isSilent) Log.w(TAG, "'${model.name}' gave only silence on ${model.loadedAccelerator}")
+      if (audio.isSilent && audio !== SILENCE) Log.w(TAG, "'${model.name}' gave only silence on ${model.loadedAccelerator}")
       val answer = if (request.isPcm) HttpResponse.Binary(200, "audio/pcm", encodePcm16(audio.parts))
         else HttpResponse.Binary(200, "audio/wav", encodeWav(audio.parts, audio.sampleRateHz))
       summary = String.format(

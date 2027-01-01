@@ -127,10 +127,12 @@ class SpeechHandlersTest {
     val raw = speak("""{"input":"a","response_format":"pcm","voice":null,"speed":null}""") as HttpResponse.Binary
     assertEquals("audio/pcm" to 48_000, raw.contentType to raw.bytes.size)
     speak("""{"input":"b","voice":{"id":"CUSTOM"},"speed":2}""")
+    // Nothing to say gives a short silence without the model.
+    assertEquals(4_844, (speak("""{"input":"👍"}""") as HttpResponse.Binary).bytes.size)
 
     assertEquals(listOf(Triple("Hello", "af_heart", 1f), Triple("a", "ef_dora", 1.5f), Triple("b", "custom", 2f)), spoken)
     val metrics = ServerMetrics.speechMetrics(ModelType.TEXT_TO_SPEECH).value
-    assertEquals(3L to 3000L, metrics.requests to metrics.audioMs)
+    assertEquals(4L to 3100L, metrics.requests to metrics.audioMs)
     assertEquals("Speaker", RequestLogStore.entries.value.single().modelName)
   }
 
