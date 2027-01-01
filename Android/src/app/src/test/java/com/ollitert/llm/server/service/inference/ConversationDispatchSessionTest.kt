@@ -93,7 +93,7 @@ class ConversationDispatchSessionTest {
         ServerLlmModelHelper.runInference(
           context = any(), model = any(), input = any(), resultListener = any(), cleanUpListener = any(),
           onError = any(), images = any(), audioClips = any(), coroutineScope = any(), extraContext = any(),
-          onNativeToolCalls = any(), incrementalUserText = any(), conversationCacheGeneration = any(),
+          onNativeToolCalls = any(), onAnswerEnd = any(), incrementalUserText = any(), conversationCacheGeneration = any(),
           responseFormatSchema = any(), thinkingConfig = any(), repetitionPenaltyConfig = any(), maxOutputToken = any(),
         )
       } answers {
@@ -130,7 +130,7 @@ class ConversationDispatchSessionTest {
         ServerLlmModelHelper.runInference(
           context = any(), model = any(), input = any(), resultListener = any(), cleanUpListener = any(),
           onError = any(), images = any(), audioClips = any(), coroutineScope = any(), extraContext = any(),
-          onNativeToolCalls = any(), incrementalUserText = any(), conversationCacheGeneration = any(),
+          onNativeToolCalls = any(), onAnswerEnd = any(), incrementalUserText = any(), conversationCacheGeneration = any(),
           responseFormatSchema = any(), thinkingConfig = any(), repetitionPenaltyConfig = any(), maxOutputToken = any(),
         )
       } answers {

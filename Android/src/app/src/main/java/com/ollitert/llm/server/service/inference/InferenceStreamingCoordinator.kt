@@ -289,7 +289,7 @@ internal class InferenceStreamingCoordinator(
           try {
             when (event) {
               is StreamEvent.Token ->
-                state.handleToken(event, format, writer, countedPrompt, maxOutputToken, prefs, streamPreview, channel, capturedNativeToolCalls)
+                state.handleToken(event, format, writer, countedPrompt, maxOutputToken, prefs, streamPreview, channel, capturedNativeToolCalls, session.answerEnd)
               is StreamEvent.Error -> state.handleError(event.error, writer, channel, format, event.kind)
             }
           } catch (t: Throwable) {

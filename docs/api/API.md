@@ -194,7 +194,7 @@ Supported image formats: JPEG, PNG, GIF, BMP, and WebP. AVIF needs Android 12 or
 }
 ```
 
-`finish_reason` values: `"stop"` (natural end or stop sequence), `"length"` (output truncated by `max_tokens`), `"tool_calls"` (model invoked a tool).
+`finish_reason` values: `"stop"` (natural end or stop sequence), `"length"` (cut off by `max_tokens` or by a full context window; with speculative decoding also for a complete answer that ends up to a few tokens before `max_tokens`), `"tool_calls"` (model invoked a tool).
 
 The optional non-standard `timings` object reports per-request prefill and decode performance (matching the llama.cpp / Open WebUI convention) and is omitted when timing data is unavailable. Non-streaming `/v1/completions` and `/generate` responses also include `timings` when available.
 

@@ -245,8 +245,7 @@ internal class ResponsesHandler(
         }
       }
 
-      val promptTokens = estimateTokens(countedPrompt)
-      val reachedMaxTokens = result.finishReason(answer, maxOutputTokens, model, promptTokens) == FinishReason.LENGTH
+      val reachedMaxTokens = result.finishReason(answer, maxOutputTokens, model) == FinishReason.LENGTH
       val responseJson = json.encodeToString(
         PayloadBuilders.responsesResponseWithText(model.name, text, promptLen = countedPrompt.length, reachedMaxTokens = reachedMaxTokens),
       )

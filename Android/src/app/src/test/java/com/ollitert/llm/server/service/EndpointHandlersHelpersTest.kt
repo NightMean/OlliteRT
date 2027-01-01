@@ -241,16 +241,6 @@ class EndpointHandlersHelpersTest {
   }
 
   @Test
-  fun effectiveOutputLimitSubtractsPromptTokensFromContextWindow() {
-    // Remaining context = 1024 - 900 = 124, smaller than requested 500 -> ceiling is 124.
-    assertEquals(124, effectiveOutputLimit(maxOutputTokens = 500, maxContextTokens = 1024, promptTokens = 900))
-    // Requested 64 is smaller than remaining context 124 -> ceiling is 64.
-    assertEquals(64, effectiveOutputLimit(maxOutputTokens = 64, maxContextTokens = 1024, promptTokens = 900))
-    // Prompt exceeding context still clamps remaining ceiling to at least 1.
-    assertEquals(1, effectiveOutputLimit(maxOutputTokens = null, maxContextTokens = 1024, promptTokens = 2000))
-  }
-
-  @Test
   fun describeClientSamplerParamsIncludesPenalties() {
     val result = describeClientSamplerParams(
       temperature = null,

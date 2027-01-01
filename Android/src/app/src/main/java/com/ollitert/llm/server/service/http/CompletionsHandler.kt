@@ -143,7 +143,7 @@ internal class CompletionsHandler(
       val promptTokens = estimateTokens(countedPrompt)
       val completionTokens = estimateTokens(text)
       val finishReasonCompl =
-        if (stopSequenceTriggered) FinishReason.STOP else result.finishReason(answer, maxOutputTokens, model, promptTokens)
+        if (stopSequenceTriggered) FinishReason.STOP else result.finishReason(answer, maxOutputTokens, model)
       val timings = PayloadBuilders.buildTimingsFromValues(promptTokens, completionTokens, result.ttfbMs, result.totalMs)
       val responseJson = json.encodeToString(
         CompletionResponse(

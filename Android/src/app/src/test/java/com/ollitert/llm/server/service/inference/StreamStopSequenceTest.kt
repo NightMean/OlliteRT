@@ -54,7 +54,7 @@ class StreamStopSequenceTest {
       state.handleToken(
         StreamEvent.Token(token, done = index == tokens.lastIndex, thought = null), format, writer, prompt = "p",
         maxOutputToken = maxOutputToken, prefs = RequestPrefsSnapshot(), streamPreview = false,
-        channel = Channel(Channel.UNLIMITED), capturedNativeToolCalls = AtomicReference(null),
+        channel = Channel(Channel.UNLIMITED), capturedNativeToolCalls = AtomicReference(null), answerEnd = AtomicReference(null),
       )
     }
     output.toString().lines().filter { it.startsWith("data: {") }.joinToString("") { line ->

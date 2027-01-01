@@ -30,13 +30,13 @@ import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.model.maxContextTokens
 import com.ollitert.llm.server.common.ErrorSuggestions
+import com.ollitert.llm.server.runtime.AnswerEnd
 import com.ollitert.llm.server.service.formats.StreamingFormat
 import com.ollitert.llm.server.service.http.FinishReason
 import com.ollitert.llm.server.service.http.ResponseRenderer
 import com.ollitert.llm.server.service.http.SseWriter
 import com.ollitert.llm.server.service.http.ToolCall
-import com.ollitert.llm.server.service.http.countForLimit
-import com.ollitert.llm.server.service.http.effectiveOutputLimit
+import com.ollitert.llm.server.service.http.estimateGeneratedTokens
 import com.ollitert.llm.server.service.http.isRecordedByRuntime
 import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.atomic.AtomicBoolean
@@ -266,6 +266,7 @@ internal class StreamState(
     streamPreview: Boolean,
     channel: Channel<StreamEvent>,
     capturedNativeToolCalls: AtomicReference<List<com.google.ai.edge.litertlm.ToolCall>?>,
+    answerEnd: AtomicReference<AnswerEnd?>,
   ) {
     // After a stop sequence, tokens that were already queued still arrive here.
     if (inferenceCompleted) return
@@ -327,9 +328,12 @@ internal class StreamState(
       format.emitThinkingClose(writer)
     }
 
-    val reachedMaxTokens = !stopSequenceTriggered && FinishReason.reachedLimit(
-      countForLimit(model, textTokens + thinkingTokens, generatedChunks),
-      effectiveOutputLimit(maxOutputToken, model.maxContextTokens, promptTokens),
+    val reachedMaxTokens = !stopSequenceTriggered && FinishReason.isCutOff(
+      answerEnd.get(),
+      text = "$fullThinking$fullText",
+      pieces = generatedChunks,
+      estimatedTokens = estimateGeneratedTokens(model, textTokens + thinkingTokens, generatedChunks),
+      maxTokens = maxOutputToken,
     )
     val parsedToolCalls = format.emitCompletion(
       writer,

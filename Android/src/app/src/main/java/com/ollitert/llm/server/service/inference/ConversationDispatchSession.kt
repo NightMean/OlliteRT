@@ -25,6 +25,7 @@ import com.ollitert.llm.server.data.model.isThinkingEnabled
 import com.ollitert.llm.server.data.model.llmSupportThinking
 import com.ollitert.llm.server.data.prefs.thinkingBudgetTokens
 import com.ollitert.llm.server.data.repository.RequestLogStore
+import com.ollitert.llm.server.runtime.AnswerEnd
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import java.util.concurrent.atomic.AtomicReference
 
@@ -106,6 +107,9 @@ internal class ConversationDispatchSession(
 
   /** Native tool calls captured during inference when schema injection is active. */
   val capturedNativeToolCalls = AtomicReference<List<com.google.ai.edge.litertlm.ToolCall>?>(null)
+
+  /** How the runtime ended the answer. Null before the end, and after a stop or an error. */
+  val answerEnd = AtomicReference<AnswerEnd?>(null)
 
   var preparedIncrementalUserText: String? = incrementalUserText
     private set
@@ -203,6 +207,7 @@ internal class ConversationDispatchSession(
         // The runtime sends each call of one answer in its own message.
         capturedNativeToolCalls.updateAndGet { it.orEmpty() + calls }
       } else null,
+      onAnswerEnd = answerEnd::set,
       responseFormatSchema = responseFormatSchema,
       thinkingConfig = sdkThinkingConfig,
       repetitionPenaltyConfig = sdkRepetitionPenaltyConfig,

@@ -454,7 +454,7 @@ internal class ChatCompletionsHandler(
       val completionStopSequence = matchedStopSequence.takeIf { stopSequenceTriggered }
 
       val promptTokens = estimateTokens(countedPrompt)
-      val answerFinishReason = result.finishReason(answer, maxOutputTokens, model, promptTokens)
+      val answerFinishReason = result.finishReason(answer, maxOutputTokens, model)
       // The runtime then has no end of the answer, so the next message would continue it.
       val reachedLimit = answerFinishReason == FinishReason.LENGTH
 

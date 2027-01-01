@@ -49,6 +49,7 @@ import com.ollitert.llm.server.data.prefs.WARMUP_MESSAGE
 import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.llmSupportImage
 import com.ollitert.llm.server.data.prefs.maxTokensInt
+import com.ollitert.llm.server.runtime.AnswerEnd
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
 import com.ollitert.llm.server.service.formats.AnthropicMessagesFormat
 import com.ollitert.llm.server.service.formats.ChatCompletionsFormat
@@ -78,6 +79,8 @@ internal data class LlmRunResult(
   val ttfbMs: Long = 0L,
   val totalMs: Long = 0L,
   val errorKind: ErrorKind? = null,
+  /** Null if the runtime did not tell how it ended the answer. */
+  val answerEnd: AnswerEnd? = null,
 ) {
   /** Adds the thinking in front of [answer] in the format that OpenAI-style clients get. */
   fun withThinking(answer: String): String =
@@ -304,6 +307,7 @@ class InferenceRunner(
         generatedChunks = result.generatedChunks,
         ttfbMs = result.ttfbMs,
         totalMs = result.totalMs,
+        answerEnd = session.answerEnd.get(),
       )
     }
   }

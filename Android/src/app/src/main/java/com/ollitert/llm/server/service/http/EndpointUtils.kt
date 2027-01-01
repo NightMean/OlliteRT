@@ -196,37 +196,21 @@ internal fun Long.toSamplerSeed(): Int =
 internal fun resolveMaxOutputTokens(prefs: RequestPrefsSnapshot, requested: Int?): Int? =
   requested?.takeIf { it > 0 && !prefs.ignoreClientSamplerParams }
 
-/** The limit that ends a response first: the client's output limit or the remaining context window. */
-internal fun effectiveOutputLimit(
-  maxOutputTokens: Int?,
-  maxContextTokens: Int?,
-  promptTokens: Int = 0,
-): Int? {
-  val contextCeiling = maxContextTokens?.let { (it - promptTokens.coerceAtLeast(0)).coerceAtLeast(1) }
-  return listOfNotNull(maxOutputTokens, contextCeiling).minOrNull()
-}
-
 /**
- * Tokens to compare with the output limit. The runtime sends one piece per token, which is
- * exact, but with speculative decoding a piece can have several tokens. [estimatedTokens]
- * must include the thinking, because the limit applies to it also.
+ * Token count for a runtime that gives none. It sends one piece per token, but with speculative
+ * decoding a piece can have several tokens. [textTokens] must include the thinking, because the
+ * limit applies to it also.
  */
-internal fun countForLimit(model: Model, estimatedTokens: Int, generatedChunks: Int): Int =
-  if (model.isSpeculativeDecodingEnabled) maxOf(estimatedTokens, generatedChunks) else generatedChunks
+internal fun estimateGeneratedTokens(model: Model, textTokens: Int, pieces: Int): Int =
+  if (model.isSpeculativeDecodingEnabled) maxOf(textTokens, pieces) else pieces
 
 /** Finish reason for a blocking response. [answer] is the text after stop sequences. */
-internal fun LlmRunResult.finishReason(
-  answer: String,
-  maxOutputTokens: Int?,
-  model: Model,
-  promptTokens: Int = 0,
-): String =
-  FinishReason.of(
-    FinishReason.reachedLimit(
-      countForLimit(model, estimateTokens(answer) + estimateTokens(thinking.orEmpty()), generatedChunks),
-      effectiveOutputLimit(maxOutputTokens, model.maxContextTokens, promptTokens),
-    ),
-  )
+internal fun LlmRunResult.finishReason(answer: String, maxOutputTokens: Int?, model: Model): String {
+  val textTokens = estimateTokens(answer) + estimateTokens(thinking.orEmpty())
+  val estimatedTokens = estimateGeneratedTokens(model, textTokens, generatedChunks)
+  val text = thinking.orEmpty() + answer
+  return FinishReason.of(FinishReason.isCutOff(answerEnd, text, generatedChunks, estimatedTokens, maxOutputTokens))
+}
 
 /** Clamps an OpenAI penalty to its range. Null when it has no effect or the user ignores client values. */
 internal fun resolvePenalty(prefs: RequestPrefsSnapshot, requested: Double?): Double? =

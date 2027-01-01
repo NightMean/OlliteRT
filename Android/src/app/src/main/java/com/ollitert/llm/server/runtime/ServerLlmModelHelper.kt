@@ -43,6 +43,33 @@ typealias ResultListener =
 
 typealias CleanUpListener = () -> Unit
 
+/** What the runtime tells when it ends an answer. */
+data class AnswerEnd(
+  /** The answer filled the context window, which cut it off. */
+  val isContextFull: Boolean,
+  /**
+   * Tokens of the answer, its thinking, and the end token. Null if the runtime does not count them,
+   * as on an NPU. With [isSpeculative] it can be a few tokens too high, because the last round also
+   * counts the guesses after the end of the answer.
+   */
+  val generatedTokens: Int?,
+  /** Speculative decoding gave several tokens at once. */
+  val isSpeculative: Boolean = false,
+)
+
+/** Null for a message that does not end an answer. */
+internal fun Message.answerEnd(): AnswerEnd? = finishReason?.let { answerEndOf(it, executorStats?.metrics.orEmpty()) }
+
+internal fun answerEndOf(finishReason: String, metrics: Map<String, Double>): AnswerEnd {
+  val speculativeTokens = metrics["mtp_emitted_tokens"]?.toInt()
+  val counts = listOfNotNull(metrics["plain_steps"]?.toInt(), speculativeTokens)
+  return AnswerEnd(
+    isContextFull = finishReason == "max_tokens",
+    generatedTokens = if (counts.isEmpty()) null else counts.sum(),
+    isSpeculative = (speculativeTokens ?: 0) > 0,
+  )
+}
+
 private const val TAG = "OlliteRT.ModelHelper"
 private val CONVERSATION_STATUS = Regex("^Failed to create conversation(?: config)?: ([A-Z_]{1,32}): ")
 
@@ -290,6 +317,7 @@ object ServerLlmModelHelper {
     coroutineScope: CoroutineScope? = null,
     extraContext: Map<String, Any>? = null,
     onNativeToolCalls: ((List<com.google.ai.edge.litertlm.ToolCall>) -> Unit)? = null,
+    onAnswerEnd: ((AnswerEnd) -> Unit)? = null,
     incrementalUserText: String? = null,
     conversationCacheGeneration: Long? = null,
     // When non-null, the response is natively constrained to this JSON schema
@@ -325,6 +353,7 @@ object ServerLlmModelHelper {
             if (onNativeToolCalls != null && message.toolCalls.isNotEmpty()) {
               onNativeToolCalls.invoke(message.toolCalls)
             }
+            message.answerEnd()?.let { onAnswerEnd?.invoke(it) }
             resultListener(message.toString(), false, message.channels["thought"])
           }
           override fun onDone() { resultListener("", true, null) }
@@ -366,6 +395,7 @@ object ServerLlmModelHelper {
           if (onNativeToolCalls != null && message.toolCalls.isNotEmpty()) {
             onNativeToolCalls.invoke(message.toolCalls)
           }
+          message.answerEnd()?.let { onAnswerEnd?.invoke(it) }
           resultListener(message.toString(), false, message.channels["thought"])
         }
 

@@ -25,6 +25,7 @@ import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.SAMPLER_SEED_CONFIG_KEY
 import com.ollitert.llm.server.data.prefs.ServerPrefs
+import com.ollitert.llm.server.runtime.AnswerEnd
 import com.ollitert.llm.server.runtime.ConversationCacheTracker
 import com.ollitert.llm.server.service.inference.ConversationPreparation
 import com.ollitert.llm.server.service.inference.InferenceRunner
@@ -645,7 +646,10 @@ class EndpointHandlerContractsTest {
         any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
         any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
       )
-    } returns LlmRunResult(text = "ok", error = null, ttfbMs = 1L, totalMs = 2L, generatedChunks = 100)
+    } returns LlmRunResult(
+      text = "ok", error = null, ttfbMs = 1L, totalMs = 2L, generatedChunks = 100,
+      answerEnd = AnswerEnd(isContextFull = true, generatedTokens = null),
+    )
 
     suspend fun HttpResponse.usage(tokensKey: String) =
       json.parseToJsonElement((this as HttpResponse.Json).body).jsonObject["usage"]!!.jsonObject[tokensKey]!!.jsonPrimitive.int
