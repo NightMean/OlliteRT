@@ -22,6 +22,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.SystemClock
 import com.ollitert.llm.server.data.model.EventCategory
@@ -47,7 +48,6 @@ import com.ollitert.llm.server.data.storage.DOWNLOAD_SPEED_ROLLING_BUFFER_SIZE
 import com.ollitert.llm.server.data.allowlist.isHuggingFaceUrl
 import com.ollitert.llm.server.data.allowlist.isSafePathSegment
 import com.ollitert.llm.server.data.allowlist.configuredHfTokenOrNull
-import com.ollitert.llm.server.data.allowlist.readErrorPrefix
 import com.ollitert.llm.server.data.allowlist.modelScopeSiteForUrl
 import com.ollitert.llm.server.data.allowlist.ModelScopeSite
 import com.ollitert.llm.server.data.allowlist.ModelScopeRateLimitException
@@ -101,7 +101,6 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 
 private const val TAG = "OlliteRT.Download"
-private const val HTTP_RANGE_NOT_SATISFIABLE = 416
 internal const val MAX_ZIP_ENTRIES = 1_000
 internal const val MIN_ZIP_UNCOMPRESSED_LIMIT_BYTES = 4L * 1024 * 1024 * 1024
 internal const val MAX_ZIP_UNCOMPRESSED_BYTES = 16L * 1024 * 1024 * 1024
@@ -238,18 +237,29 @@ private fun logDownloadFailure(operation: String, error: Exception) =
 
 private class InvalidArtifactException(val problem: ArtifactProblem) : IOException("Invalid downloaded artifact: $problem")
 
-private class HttpErrorException(
-  val statusCode: Int,
-  val isRepoNotFound: Boolean = false,
-  val isModelScope: Boolean = false,
-) : IOException("HTTP error code: $statusCode")
-
 private const val FOREGROUND_NOTIFICATION_CHANNEL_ID = "model_download_channel_foreground"
 private var channelCreated = false
 
 // A complete file that could not get its final name stays for the next try.
 internal fun isStorageFull(error: Exception): Boolean =
   error !is DownloadFinalizationException && error.isCausedByFullStorage()
+
+/** The speed over the last progress updates. */
+private class DownloadRate {
+  private val updates = ArrayDeque<Pair<Long, Long>>()
+
+  /** Returns bytes per second, or 0 for the first update. */
+  fun update(receivedBytes: Long, nowMs: Long): Long {
+    // A server that cannot continue a file starts it again.
+    if (receivedBytes < (updates.lastOrNull()?.first ?: 0L)) reset()
+    updates.addLast(receivedBytes to nowMs)
+    if (updates.size > DOWNLOAD_SPEED_ROLLING_BUFFER_SIZE + 1) updates.removeFirst()
+    val (firstBytes, firstMs) = updates.first()
+    return if (nowMs > firstMs) (receivedBytes - firstBytes) * 1000 / (nowMs - firstMs) else 0L
+  }
+
+  fun reset() = updates.clear()
+}
 
 @HiltWorker
 class DownloadWorker @AssistedInject internal constructor(
@@ -412,13 +422,11 @@ class DownloadWorker @AssistedInject internal constructor(
           createDirectories(outputDir)
 
           // Sequential download -- parallel would speed up multi-file models but complicates progress tracking
-          var downloadedBytes = 0L
-          val bytesReadSizeBuffer: MutableList<Long> = mutableListOf()
-          val bytesReadLatencyBuffer: MutableList<Long> = mutableListOf()
+          val transfer = fileTransfer(modelName, totalBytes)
           for (file in allFiles) {
             val originalFile = requireContainedFile(outputDir, file.fileName)
             if (update != null && originalFile.isFile && validateDownloadedArtifact(originalFile, file.expectedBytes) == null) {
-              downloadedBytes += originalFile.length()
+              transfer.addFinishedFile(originalFile.length())
               continue
             }
             val url = URL(file.url)
@@ -432,129 +440,24 @@ class DownloadWorker @AssistedInject internal constructor(
               if (validateDownloadedArtifact(outputTmpFile, file.expectedBytes) == null) {
                 currentCoroutineContext().ensureActive()
                 finalizeDownloadedFile(outputTmpFile, originalFile)
-                downloadedBytes += originalFile.length()
+                transfer.addFinishedFile(originalFile.length())
                 continue
               }
               if (!outputTmpFile.delete()) Log.w(TAG, "Could not remove invalid staging file: ${outputTmpFile.name}")
             }
-            val outputFileBytes = outputTmpFile.length()
-
             val originalSite = modelScopeSiteForUrl(file.url)
             // Resolve the current site token at execution time, including resumed work.
             val siteToken = originalSite?.let {
               ServerPrefs.getModelScopeToken(applicationContext, it == ModelScopeSite.INTERNATIONAL).trim().takeIf(String::isNotEmpty)
             }
-            val connection = when {
-              originalSite != null -> openModelScopeDownloadConnection(url, siteToken, outputFileBytes)
-              isHuggingFaceUrl(file.url) -> openHuggingFaceDownloadConnection(url, outputFileBytes, hfAccess, getToken = {
-                configuredHfTokenOrNull(ServerPrefs.getHfToken(applicationContext))
-              })
-              else -> openDirectDownloadConnection(url, outputFileBytes)
-            }
-            try {
-              Log.d(TAG, "response code: ${connection.responseCode}")
-
-              if (
-                connection.responseCode == HttpURLConnection.HTTP_OK ||
-                  connection.responseCode == HttpURLConnection.HTTP_PARTIAL
-              ) {
-                val contentRange = connection.getHeaderField("Content-Range")
-
-                if (contentRange != null) {
-                  // Parse the Content-Range header
-                  val rangeParts = contentRange.substringAfter("bytes ").split("/")
-                  val byteRange = rangeParts[0].split("-")
-                  val startByte = byteRange.getOrNull(0)?.toLongOrNull()
-                    ?: throw IOException("Invalid start offset in Content-Range")
-                  val endByte = byteRange.getOrNull(1)?.toLongOrNull()
-                    ?: throw IOException("Invalid end offset in Content-Range")
-
-                  Log.d(
-                    TAG,
-                    "Content-Range offsets: $startByte to $endByte",
-                  )
-
-                  // Validate that the server resumed from where we left off
-                  if (startByte != outputFileBytes) {
-                    Log.w(TAG, "Content-Range start ($startByte) != local file size ($outputFileBytes) — restarting from scratch")
-                    outputTmpFile.delete()
-                    throw IOException("Resume mismatch: server offset $startByte != local $outputFileBytes")
-                  }
-
-                  downloadedBytes += startByte
-                } else {
-                  Log.d(TAG, "Download starts from beginning.")
-                  if (outputTmpFile.exists()) {
-                    outputTmpFile.delete()
-                  }
-                }
-              } else {
-                val repoNotFound = originalSite == null &&
-                  connection.readErrorPrefix()?.contains("Repository Not Found", ignoreCase = true) == true
-                Log.w(TAG, "Download failed: HTTP ${connection.responseCode}")
-                // The partial file does not match the file on the server. The next try starts again.
-                if (connection.responseCode == HTTP_RANGE_NOT_SATISFIABLE) outputTmpFile.delete()
-                throw HttpErrorException(connection.responseCode, isRepoNotFound = repoNotFound, isModelScope = originalSite != null)
+            transfer.receive(outputTmpFile, isModelScope = originalSite != null) { offset ->
+              when {
+                originalSite != null -> openModelScopeDownloadConnection(url, siteToken, offset)
+                isHuggingFaceUrl(file.url) -> openHuggingFaceDownloadConnection(url, offset, hfAccess, getToken = {
+                  configuredHfTokenOrNull(ServerPrefs.getHfToken(applicationContext))
+                })
+                else -> openDirectDownloadConnection(url, offset)
               }
-
-              val appendMode = outputTmpFile.exists() && outputTmpFile.length() > 0
-              connection.inputStream.use { inputStream ->
-              FileOutputStream(outputTmpFile, appendMode).use { outputStream ->
-
-               val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-               var bytesRead: Int
-               var lastSetProgressTs: Long = 0
-               var lastForegroundUpdateTs: Long = 0
-               var deltaBytes = 0L
-              while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                currentCoroutineContext().ensureActive()
-                outputStream.write(buffer, 0, bytesRead)
-                downloadedBytes += bytesRead
-                deltaBytes += bytesRead
-
-                // Report progress every 200 ms.
-                val curTs = SystemClock.elapsedRealtime()
-                if (curTs - lastSetProgressTs > DOWNLOAD_PROGRESS_UPDATE_INTERVAL_MS) {
-                  // Calculate download rate.
-                  var bytesPerMs = 0f
-                  if (lastSetProgressTs != 0L) {
-                    if (bytesReadSizeBuffer.size == DOWNLOAD_SPEED_ROLLING_BUFFER_SIZE) {
-                      bytesReadSizeBuffer.removeAt(0)
-                    }
-                    bytesReadSizeBuffer.add(deltaBytes)
-                    if (bytesReadLatencyBuffer.size == DOWNLOAD_SPEED_ROLLING_BUFFER_SIZE) {
-                      bytesReadLatencyBuffer.removeAt(0)
-                    }
-                    bytesReadLatencyBuffer.add(curTs - lastSetProgressTs)
-                    deltaBytes = 0L
-                    bytesPerMs = bytesReadSizeBuffer.sum().toFloat() / bytesReadLatencyBuffer.sum()
-                  }
-
-                  setProgress(
-                    Data.Builder()
-                      .putLong(KEY_MODEL_DOWNLOAD_RECEIVED_BYTES, downloadedBytes)
-                      .putLong(KEY_MODEL_DOWNLOAD_RATE, (bytesPerMs * 1000).toLong())
-                      .build()
-                  )
-                  // setForeground re-posts the foreground notification; doing it on
-                  // every progress tick (~200ms) churns the notification for no
-                  // benefit. The worker is already in foreground state — refresh
-                  // the visible progress far less often.
-                  if (curTs - lastForegroundUpdateTs > DOWNLOAD_FOREGROUND_UPDATE_INTERVAL_MS) {
-                    lastForegroundUpdateTs = curTs
-                    showProgressNotification(
-                      progress = if (totalBytes > 0) (downloadedBytes * 100 / totalBytes).toInt() else 0,
-                      modelName = modelName,
-                    )
-                  }
-                  Log.d(TAG, "downloadedBytes: $downloadedBytes")
-                  lastSetProgressTs = curTs
-                }
-              }
-
-              } }
-            } finally {
-              connection.disconnect()
             }
 
             val problem = validateDownloadedArtifact(outputTmpFile, file.expectedBytes)
@@ -567,8 +470,8 @@ class DownloadWorker @AssistedInject internal constructor(
             // if finalization fails and keeps the staging file resumable.
             currentCoroutineContext().ensureActive()
             finalizeDownloadedFile(outputTmpFile, originalFile)
+            transfer.addFinishedFile(originalFile.length())
             Log.d(TAG, "Download done")
-
           }
           if (extractedDirectory != null) {
             setProgress(Data.Builder().putBoolean(KEY_MODEL_START_UNZIPPING, true).build())
@@ -659,6 +562,47 @@ class DownloadWorker @AssistedInject internal constructor(
     }
   }
 
+  private fun fileTransfer(modelName: String, totalBytes: Long): FileTransfer {
+    val connectivity = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    // A download that started on Wi-Fi must not continue on mobile data by itself, because that can cost money.
+    val isMeteredAccepted = connectivity?.activeNetwork != null && connectivity.isActiveNetworkMetered
+    val rate = DownloadRate()
+    var lastProgressMs = 0L
+    var lastNotificationMs = 0L
+
+    suspend fun setReceived(bytes: Long, bytesPerSecond: Long) = setProgress(
+      Data.Builder()
+        .putLong(KEY_MODEL_DOWNLOAD_RECEIVED_BYTES, bytes)
+        .putLong(KEY_MODEL_DOWNLOAD_RATE, bytesPerSecond)
+        .build()
+    )
+    fun percentOf(bytes: Long) = if (totalBytes > 0) (bytes * 100 / totalBytes).toInt() else 0
+
+    return FileTransfer(
+      isRestarted = runAttemptCount > 0,
+      canConnect = { isMeteredAccepted || connectivity?.isActiveNetworkMetered != true },
+      onProgress = { bytes ->
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastProgressMs > DOWNLOAD_PROGRESS_UPDATE_INTERVAL_MS) {
+          lastProgressMs = now
+          setReceived(bytes, rate.update(bytes, now))
+          // setForeground posts the notification again. Doing this with each progress update churns
+          // the notification for no benefit.
+          if (now - lastNotificationMs > DOWNLOAD_FOREGROUND_UPDATE_INTERVAL_MS) {
+            lastNotificationMs = now
+            showProgressNotification(percentOf(bytes), modelName)
+          }
+        }
+      },
+      onWaiting = { bytes ->
+        rate.reset()
+        lastNotificationMs = 0L
+        setReceived(bytes, bytesPerSecond = 0L)
+        showProgressNotification(percentOf(bytes), modelName, isWaiting = true)
+      },
+    )
+  }
+
   /**
    * On a full phone, partial files use the space that the user needs, and the download cannot
    * continue. After all other errors they stay, so that the download can resume.
@@ -682,10 +626,10 @@ class DownloadWorker @AssistedInject internal constructor(
    * Android can refuse a foreground service, for example when WorkManager starts a waiting
    * download while the app is closed. The download then continues without the notification.
    */
-  private suspend fun showProgressNotification(progress: Int, modelName: String) {
+  private suspend fun showProgressNotification(progress: Int, modelName: String, isWaiting: Boolean = false) {
     if (isForegroundRefused) return
     try {
-      setForeground(createForegroundInfo(progress = progress, modelName = modelName))
+      setForeground(createForegroundInfo(progress, modelName, isWaiting))
     } catch (e: CancellationException) {
       throw e
     } catch (e: IllegalStateException) {
@@ -704,13 +648,13 @@ class DownloadWorker @AssistedInject internal constructor(
    * notification is used to keep the worker running in the foreground, indicating to the user that
    * an active download is in progress.
    */
-  private fun createForegroundInfo(progress: Int, modelName: String? = null): ForegroundInfo {
+  private fun createForegroundInfo(progress: Int, modelName: String? = null, isWaiting: Boolean = false): ForegroundInfo {
     // Create a notification for the foreground service
     var title = applicationContext.getString(R.string.download_notif_title_generic)
     if (modelName != null) {
       title = applicationContext.getString(R.string.download_notif_title_named, modelName)
     }
-    val content = applicationContext.getString(R.string.download_notif_progress, progress)
+    val content = applicationContext.getString(if (isWaiting) R.string.download_notif_waiting else R.string.download_notif_progress, progress)
 
     val intent = MainActivity.openIntent(applicationContext)
     val pendingIntent =

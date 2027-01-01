@@ -229,6 +229,7 @@ Background tasks managed by WorkManager with Hilt integration (`@HiltWorker`).
 | `AllowlistRefreshWorker.kt` | Periodic allowlist refresh (~24h) — fetches each enabled model source's list, detects model updates, fires notifications |
 | `UpdateCheckWorker.kt` | Periodic app update check — queries GitHub Releases API for newer OlliteRT versions |
 | `DownloadWorker.kt` | Model file download with progress tracking |
+| `FileTransfer.kt` | Receives the files of a download, and connects again after a lost or very slow connection |
 | `UpdateDismissReceiver.kt` | Suppresses re-posting update notification after user dismisses it |
 
 ### UI Layer (`ui/`)

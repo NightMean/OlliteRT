@@ -1341,6 +1341,7 @@
   <string name="download_notif_title_generic">Downloading model</string>
   <string name="download_notif_title_named">Downloading \"%1$s\"</string>
   <string name="download_notif_progress">Downloading in progress: %1$d%%</string>
+  <string name="download_notif_waiting">Connection lost at %1$d%%. Connecting again…</string>
 
   <!-- ServerService: error messages -->
   <!-- Android removes a space at the end of a text without quotes. -->
