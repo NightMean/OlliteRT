@@ -16,6 +16,7 @@
 
 package com.ollitert.llm.server.service.http
 
+import com.ollitert.llm.server.service.inference.BridgeUtils
 import com.ollitert.llm.server.service.inference.SchemaInjectionBridge
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -35,7 +36,19 @@ internal data class TemplateValues(
   val values: Map<String, Any> = emptyMap(),
   /** Separate, because it also controls the thinking channel, and only for models that can think. */
   val enableThinking: Boolean? = null,
-)
+) {
+  /**
+   * A template that needs values also needs to see each message. In one joined text, a translation
+   * model would translate the role names and the earlier messages too. Not with media, because the
+   * runtime gets images and audio only with the last turn.
+   */
+  fun needMessages(messages: List<ChatMessage>, hasTools: Boolean): Boolean = values.isNotEmpty() && !hasTools &&
+    messages.none { msg -> msg.content.parts.any { it.type == "image_url" || it.type == "input_audio" } }
+
+  /** For the diagnostic log. The names show what the template got. The values can be text of the user, such as a glossary. */
+  fun logSuffix(): String = values.keys.takeIf { it.isNotEmpty() }
+    ?.joinToString(",", " templateValues=") { BridgeUtils.safeClientLabel(it) }.orEmpty()
+}
 
 /** Returns (paramName, errorMessage) if a value cannot be used, null if all are valid. */
 internal fun validateTemplateValues(kwargs: JsonObject?): Pair<String, String>? {

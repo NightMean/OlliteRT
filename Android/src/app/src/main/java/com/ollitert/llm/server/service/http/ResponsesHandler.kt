@@ -55,6 +55,11 @@ internal class ResponsesHandler(
       logEvent("request_rejected id=$requestId endpoint=/v1/responses param=$param value=${req.max_output_tokens}")
       return httpBadRequest(msg)
     }
+    validateTemplateValues(req.chat_template_kwargs)?.let { (param, msg) ->
+      logEvent("request_rejected id=$requestId endpoint=/v1/responses param=$param")
+      return httpBadRequest(msg)
+    }
+    val templateValues = templateValuesOf(req.chat_template_kwargs)
     val (messages, tools) = try {
       ResponsesConverter.toChatMessages(req) to ResponsesConverter.toToolSpecs(req.tools)
     } catch (e: IllegalArgumentException) {
@@ -80,9 +85,11 @@ internal class ResponsesHandler(
     val maxContextResp = model.maxContextTokens
     val hasTools = tools.isNotEmpty() && toolChoiceStr != "none"
     val useSchemaInjectionResp = hasTools && prefs.schemaInjectionToolCalling
-    val truncateHistoryResp = prefs.autoTruncateHistory || (useSchemaInjectionResp && trimPromptsResp)
     val preparedMedia = modelLifecycle.prepareUnusableOldMedia(messages, model.llmSupportImage, hasAudio = false)
     val usableMessages = preparedMedia.messages
+    val sendsHistoryAsMessages = useSchemaInjectionResp || templateValues.needMessages(usableMessages, hasTools)
+    // To cut text from the start of such a conversation, whole messages must go first.
+    val truncateHistoryResp = prefs.autoTruncateHistory || (sendsHistoryAsMessages && trimPromptsResp)
     val hasImageParts = model.llmSupportImage && usableMessages.any { message ->
       message.content.parts.any { it.type == "image_url" }
     }
@@ -94,30 +101,30 @@ internal class ResponsesHandler(
       chatTemplate = null,
       maxContext = maxContextResp,
       truncateHistory = truncateHistoryResp,
-      // With schema injection, only the last input can be trimmed. That happens below.
-      trimPrompts = trimPromptsResp && !useSchemaInjectionResp,
+      // With a history of messages, only the last input can be trimmed. That happens below.
+      trimPrompts = trimPromptsResp && !sendsHistoryAsMessages,
       interleaveImagePlaceholders = hasImageParts && !useSchemaInjectionResp,
       reservedChars = perModelSystemChars,
       separateImageChars = { if (hasImageParts && useSchemaInjectionResp) SchemaInjectionBridge.imageChars(it) else 0 },
     )
     val schemaConversationMessages =
-      if (useSchemaInjectionResp) SchemaInjectionBridge.conversationMessages(compactionResultResp.messages) else emptyList()
+      if (sendsHistoryAsMessages) SchemaInjectionBridge.conversationMessages(compactionResultResp.messages) else emptyList()
     val schemaInjectionMessagesResp =
-      if (useSchemaInjectionResp) SchemaInjectionBridge.buildInitialMessages(schemaConversationMessages) else emptyList()
+      if (sendsHistoryAsMessages) SchemaInjectionBridge.buildInitialMessages(schemaConversationMessages) else emptyList()
     val mediaSourceMessages =
-      if (useSchemaInjectionResp) SchemaInjectionBridge.lastTurnMessages(schemaConversationMessages) else compactionResultResp.messages
+      if (sendsHistoryAsMessages) SchemaInjectionBridge.lastTurnMessages(schemaConversationMessages) else compactionResultResp.messages
     val hasLastTurnImageParts = model.llmSupportImage && mediaSourceMessages.any { msg ->
       msg.content.parts.any { it.type == "image_url" }
     }
     var sentCompaction = compactionResultResp
-    val prompt = if (useSchemaInjectionResp) {
+    val prompt = if (sendsHistoryAsMessages) {
       val rawLastInput = SchemaInjectionBridge.buildLastUserInput(
         schemaConversationMessages,
         interleaveImagePlaceholders = hasLastTurnImageParts,
       )
       val reservedChars = perModelSystemChars +
         compactionResultResp.messages.filter { SchemaInjectionBridge.isInstruction(it) }.sumOf { it.content.text.length } +
-        tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } +
+        (if (useSchemaInjectionResp) tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } else 0) +
         schemaInjectionMessagesResp.sumOf { it.toString().length }
       val lastInput = compactionResultResp.trimmed(rawLastInput, maxContextResp, reservedChars, trimPromptsResp, hasLastTurnImageParts)
       sentCompaction = compactionResultResp.withTrimmedInput(rawLastInput, lastInput)
@@ -126,8 +133,7 @@ internal class ResponsesHandler(
       compactionResultResp.prompt
     }
     logCompactionResult(sentCompaction, requestId, "/v1/responses", logId, maxContextResp, logEvent, compactionLogUpdater(logId))
-    // With schema injection the runtime puts the tools and history into the prompt. The token counts
-    // must include them.
+    // The runtime can get the tools and the history separately. The token counts must include them.
     val countedPrompt =
       if (suppressPerModelSystem) sentCompaction.prompt else promptToCount(context, model, sentCompaction.prompt)
     val (decodedImages, _) = try {
@@ -147,7 +153,8 @@ internal class ResponsesHandler(
     }
     // Store context utilization data in the log entry for per-request display
     recordContextUtilization(logId, countedPrompt, maxContextResp)
-    logEvent("request_start id=$requestId logId=$logId endpoint=/v1/responses bodyLength=${body.length} promptChars=${prompt.length} images=${images.size} model=${BridgeUtils.safeClientLabel(requestedId)} resolved=${model.name}")
+    logEvent("request_start id=$requestId logId=$logId endpoint=/v1/responses bodyLength=${body.length} promptChars=${prompt.length} images=${images.size} model=${BridgeUtils.safeClientLabel(requestedId)} resolved=${model.name}" +
+      templateValues.logSuffix())
 
     if (prompt.isBlank() && images.isEmpty()) {
       logEvent("request_empty id=$requestId endpoint=/v1/responses")
@@ -155,19 +162,22 @@ internal class ResponsesHandler(
     }
 
     val schemaInjectionProvidersResp = if (useSchemaInjectionResp) SchemaInjectionBridge.toolSpecsToProviders(tools) else emptyList()
-    val prepareConversation: (() -> ConversationPreparation)? = if (useSchemaInjectionResp) {
+    val prepareConversation: (() -> ConversationPreparation)? = if (sendsHistoryAsMessages || templateValues.values.isNotEmpty()) {
       {
+        // A joined text already has the instructions of the request.
+        val instructionMessages = if (sendsHistoryAsMessages) compactionResultResp.messages else emptyList()
         val perModelSystemPrompt = if (!suppressPerModelSystem && ServerPrefs.isCustomPromptsEnabled(context)) {
           ServerPrefs.getSystemPrompt(context, model.prefsKey)
         } else {
           ""
         }
-        val sysInstruction = SchemaInjectionBridge.systemInstructionText(perModelSystemPrompt, compactionResultResp.messages)
+        val sysInstruction = SchemaInjectionBridge.systemInstructionText(perModelSystemPrompt, instructionMessages)
           ?.let { Contents.of(listOf(Content.Text(it))) }
         ConversationPreparation(
           incrementalUserText = null,
           cacheGeneration = null,
           systemInstruction = sysInstruction,
+          templateValues = templateValues.values,
         )
       }
     } else {
@@ -195,6 +205,7 @@ internal class ResponsesHandler(
         schemaInjectionProviders = schemaInjectionProvidersResp,
         schemaInjectionMessages = schemaInjectionMessagesResp,
         suppressPerModelSystem = suppressPerModelSystem,
+        enableThinkingOverride = templateValues.enableThinking,
         prepareConversation = prepareConversation,
         maxOutputToken = maxOutputTokens,
       )
@@ -217,6 +228,7 @@ internal class ResponsesHandler(
           { calls -> schemaInjectionToolCallsResp = calls }
         } else null,
         suppressPerModelSystem = suppressPerModelSystem,
+        enableThinkingOverride = templateValues.enableThinking,
         prepareConversation = prepareConversation,
         maxOutputToken = maxOutputTokens,
       )

@@ -132,13 +132,15 @@ Some models need more than messages. For example, a PLaMo Translate model needs 
 }
 ```
 
+- The field is not part of the OpenAI or Anthropic API. vLLM and the llama.cpp server use the same name and format.
+- `/v1/responses` and `/v1/messages` accept the same field.
 - A value can be a string, number, boolean, array, or object. `null` is the same as no value.
 - `enable_thinking` (`true` or `false`) turns thinking on or off for one request. It has no effect on a model without thinking support.
 - `messages`, `tools`, and `add_generation_prompt` return HTTP `400`, because the server sets them.
 - If the chat contains images or audio, or the request has `tools` while **Tool Schema Injection** is off, the model gets the chat as one text with role names. A translation model then also translates these names.
 
 > [!TIP]
-> In a client with a field for custom parameters, add the object there. ChatterUI needs one line for each value, such as `chat_template_kwargs.target_lang=de`.
+> In a client with a field for custom parameters, add the object there. In ChatterUI, turn on **Enable Custom Fields** in the menu of the **Connections** screen, then edit the connection and add one line for each value, such as `chat_template_kwargs.target_lang=de`. The OpenAI and Anthropic libraries for Python send the object in `extra_body`.
 
 ### Message Object
 
@@ -297,6 +299,7 @@ Alternative API format. Each request must contain the complete conversation, bec
 | `top_k` | integer | No | Top-k sampling |
 | `seed` | integer | No | Deterministic sampling seed |
 | `max_output_tokens` | integer | No | Maximum tokens to generate (must be `> 0`; values `<= 0` return HTTP `400`) |
+| `chat_template_kwargs` | object | No | See [Chat template values](#chat-template-values) |
 
 ### Streaming Response
 
@@ -368,6 +371,7 @@ Anthropic-compatible Messages API. Lets Claude Code and the official Anthropic S
 | `tools` | array | No | Tool definitions in Anthropic shape (`{name, description, input_schema}`) |
 | `tool_choice` | object | No | `{type:"auto"}`, `{type:"any"}`, `{type:"none"}`, or `{type:"tool", name:"..."}` |
 | `thinking` | object | No | `{type:"enabled", budget_tokens?: integer}` / `{type:"disabled"}` — per-request override of the model's persisted thinking setting and optional reasoning token budget (only applied when the model supports thinking) |
+| `chat_template_kwargs` | object | No | See [Chat template values](#chat-template-values). `thinking` has priority over `enable_thinking` |
 
 The following Anthropic features are accepted on the wire but silently dropped because LiteRT-LM has no equivalent: `metadata`, `service_tier`, `cache_control`, `parallel_tool_calls`, echoed `thinking` blocks. New URL-sourced images, new images sent to a model without vision capability, document blocks, and `computer_*` / `text_editor_*` / `bash_*` tool types return HTTP 400.
 

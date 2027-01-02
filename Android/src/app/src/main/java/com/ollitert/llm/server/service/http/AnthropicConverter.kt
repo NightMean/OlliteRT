@@ -103,6 +103,7 @@ object AnthropicConverter {
       stop = req.stop_sequences ?: emptyList(),
       tools = req.tools?.map { translateToolDef(it) },
       tool_choice = translateToolChoice(req.tool_choice),
+      chat_template_kwargs = req.chat_template_kwargs,
     )
   }
 

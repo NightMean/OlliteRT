@@ -124,6 +124,7 @@ data class LlmHttpModelList(val `object`: String = "list", val data: List<LlmHtt
   val max_output_tokens: Int? = null,      // Responses API uses max_output_tokens
   val tools: List<JsonObject>? = null,
   val tool_choice: JsonElement? = null,    // String or Object, same as ChatRequest
+  val chat_template_kwargs: JsonObject? = null, // Same as ChatRequest
 )
 
 /**

@@ -135,12 +135,7 @@ internal class ChatCompletionsHandler(
     val schemaInjectionProviders = if (useSchemaInjection) SchemaInjectionBridge.toolSpecsToProviders(tools) else emptyList()
     val preparedMedia = modelLifecycle.prepareUnusableOldMedia(req.messages, model.llmSupportImage, model.llmSupportAudio)
     val messages = preparedMedia.messages
-    // A template that needs values also needs to see each message. In one joined text, a translation
-    // model would translate the role names and the earlier messages too. Not with media, because the
-    // runtime gets images and audio only with the last turn.
-    val needsMessages = templateValues.values.isNotEmpty() && !hasTools &&
-      messages.none { msg -> msg.content.parts.any { it.type == "image_url" || it.type == "input_audio" } }
-    val sendsHistoryAsMessages = useSchemaInjection || needsMessages
+    val sendsHistoryAsMessages = useSchemaInjection || templateValues.needMessages(messages, hasTools)
     // To cut text from the start of such a conversation, whole messages must go first.
     val truncateHistory = prefs.autoTruncateHistory || (sendsHistoryAsMessages && prefs.autoTrimPrompts)
     val trimPrompts = prefs.autoTrimPrompts
@@ -249,9 +244,7 @@ internal class ChatCompletionsHandler(
     } else null
 
     logEvent("request_start id=$requestId logId=$logId endpoint=$endpoint bodyLength=$bodyLength promptChars=${prompt.length} images=${images.size} audio=${audioClips.size} model=${BridgeUtils.safeClientLabel(requestedId)} resolved=${model.name}" +
-      (effectiveThinkingBudget?.let { " thinkBudget=$it" } ?: "") +
-      // The names show what the template got. The values can be text of the user, such as a glossary.
-      (templateValues.values.keys.takeIf { it.isNotEmpty() }?.joinToString(",", " templateValues=") { BridgeUtils.safeClientLabel(it) } ?: ""))
+      (effectiveThinkingBudget?.let { " thinkBudget=$it" } ?: "") + templateValues.logSuffix())
 
     if (prompt.isBlank() && images.isEmpty() && audioClips.isEmpty()) {
       logEvent("request_empty id=$requestId endpoint=$endpoint")

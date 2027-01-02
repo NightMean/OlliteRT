@@ -23,6 +23,7 @@ import com.ollitert.llm.server.service.inference.*
 import com.ollitert.llm.server.diagnostics.QuotesClient
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Wire-format data classes for the Anthropic Messages API.
@@ -63,6 +64,7 @@ data class AnthropicMessagesRequest(
   val metadata: JsonElement? = null,         // Accepted, ignored
   val service_tier: String? = null,          // Accepted, ignored
   val thinking: AnthropicThinkingConfig? = null,
+  val chat_template_kwargs: JsonObject? = null, // Not from Anthropic, same as ChatRequest
 )
 
 @Serializable

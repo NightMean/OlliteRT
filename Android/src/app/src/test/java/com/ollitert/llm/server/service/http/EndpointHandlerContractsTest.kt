@@ -263,6 +263,19 @@ class EndpointHandlerContractsTest {
     assertEquals(false, sent.last().preparation.samplerConfig?.get("enable_thinking"))
     assertTrue(sent.last().history.isEmpty() && sent.last().preparation.templateValues.isEmpty())
 
+    val responses = ResponsesHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+    assertEquals(200, responses.handleResponses("""{"input":[$next],"instructions":"Be formal","chat_template_kwargs":$german}""").statusCode)
+    assertEquals("Bye", sent.last().prompt)
+    assertEquals(2, sent.last().history.size)
+    assertEquals(germanValues, sent.last().preparation.templateValues)
+    assertEquals("Be formal", sent.last().preparation.systemInstruction.toString())
+    assertEquals(400, responses.handleResponses("""{"input":"Hello","chat_template_kwargs":{"tools":[]}}""").statusCode)
+
+    val anthropicBody = """{"max_tokens":9,"messages":[$next],"chat_template_kwargs":$german}"""
+    handler.runChatCompletion(AnthropicConverter.toInternalChatRequest(AnthropicConverter.parseRequest(json, anthropicBody)), logId = null, prefs = RequestPrefsSnapshot())
+    assertEquals("Bye", sent.last().prompt)
+    assertEquals(germanValues, sent.last().preparation.templateValues)
+
     for (invalid in listOf("""{"messages":[]}""", """{"tools":[]}""", """{"add_generation_prompt":false}""", """{"enable_thinking":"maybe"}""", "[]")) {
       assertEquals(invalid, 400, send(invalid, first))
     }
