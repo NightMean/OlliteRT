@@ -234,17 +234,13 @@ class RepositoryViewModel @Inject constructor(
             dispatcher = ioDispatcher,
           )
           val detailModels = usableEntries.map { (m, model) ->
-            val compatible = m.isCompatibleWith(appVersion)
+            val incompatibilityReason = m.incompatibilityReasonFor(appVersion)
             RepoDetailModel(
               name = m.name,
               description = m.description,
               sizeInBytes = m.sizeInBytes,
-              isIncompatible = !compatible,
-              incompatibilityReason = when {
-                !compatible && m.minAppVersion != null -> "Requires v${m.minAppVersion}"
-                !compatible && m.maxAppVersion != null -> "Not available after v${m.maxAppVersion}"
-                else -> ""
-              },
+              isIncompatible = incompatibilityReason != null,
+              incompatibilityReason = incompatibilityReason.orEmpty(),
               downloadRefused = model.downloadUrls().any { it in refusedUrls },
             )
           }.sortedBy { it.isIncompatible || it.downloadRefused }

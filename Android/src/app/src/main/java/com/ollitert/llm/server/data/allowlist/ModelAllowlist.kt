@@ -186,7 +186,7 @@ data class AllowedModel(
     return true
   }
 
-  private fun incompatibilityReasonFor(appVersion: SemVer): String? {
+  internal fun incompatibilityReasonFor(appVersion: SemVer): String? {
     val min = minAppVersion?.let { SemVer.parse(it) }
     val max = maxAppVersion?.let { SemVer.parse(it) }
     val effectiveMax = if (min != null && max != null && max < min) null else max
