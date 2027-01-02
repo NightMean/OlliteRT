@@ -18,7 +18,6 @@ package com.ollitert.llm.server.diagnostics
 
 import android.os.SystemClock
 import com.ollitert.llm.server.common.createDirectories
-import com.ollitert.llm.server.data.model.ErrorKind
 import com.ollitert.llm.server.service.inference.InferenceMetricsCollector
 import com.ollitert.llm.server.service.inference.MODEL_INIT_FAILED
 import java.io.File
@@ -44,12 +43,13 @@ internal fun recordIncident(kind: String, message: String, error: Throwable) =
   writeInBackground(kind) { "${removeSecrets(message)}\n${describeError(error)}\n${stackTraceOf(error)}" }
 
 /**
- * Leaves out what a client causes (a cancelled request, a prompt that is too long) and a model that
- * did not load, which has its own report. They would block the report of a real failure for a while.
+ * Leaves out what a client causes (a cancelled request, a prompt that is too long, a missing value
+ * for the chat template) and a model that did not load, which has its own report. They would block
+ * the report of a real failure for a while.
  */
 internal fun recordInferenceFailure(kind: String, message: String, error: Throwable) {
   if (error is CancellationException || error.message.orEmpty().startsWith(MODEL_INIT_FAILED)) return
-  if (InferenceMetricsCollector.classifyLlmError(error.message.orEmpty()) == ErrorKind.CONTEXT_OVERFLOW) return
+  if (InferenceMetricsCollector.classifyLlmError(error.message.orEmpty()).isCausedByRequest) return
   recordIncident(kind, message, error)
 }
 

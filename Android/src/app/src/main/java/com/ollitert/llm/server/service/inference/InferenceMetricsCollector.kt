@@ -44,6 +44,7 @@ object InferenceMetricsCollector {
       "(?:Required tokens \\(\\d+\\)|(?:Padded p|P)refill length \\(\\d+\\) plus current step \\(\\d+\\)) exceeds ",
   )
   private val NOT_INITIALIZED = Regex("(?:LlmModelInstance|Engine|Session|Conversation) is not initialized")
+  private val CHAT_TEMPLATE = Regex("Failed to apply template: ")
   private val OUT_OF_MEMORY = Regex("(?:java\\.lang\\.)?OutOfMemoryError|(?i:out of memory)|pthread_create \\([^)\n]*\\) failed: Out of memory")
 
   /**
@@ -72,6 +73,7 @@ object InferenceMetricsCollector {
       startsWith(TOKEN_OVERFLOW) || startsWith(OTHER_OVERFLOW) -> ErrorKind.CONTEXT_OVERFLOW
       startsWith(OUT_OF_MEMORY) -> ErrorKind.OOM
       startsWith(NOT_INITIALIZED) -> ErrorKind.MODEL_INSTANCE_NULL
+      startsWith(CHAT_TEMPLATE) -> ErrorKind.CHAT_TEMPLATE_FAILED
       else -> ErrorKind.UNKNOWN_LITERT
     }
   }

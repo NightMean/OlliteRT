@@ -123,7 +123,7 @@ See the [Security Guide](../SECURITY.md) for details on network exposure and cre
 
 ### Chat Template Values
 
-Some models need more than messages. For example, a PLaMo Translate model needs the target language, and its request fails without it. Send such values in `chat_template_kwargs`. The names and the allowed values are in the description of the model, where they can have the name `extra_context`.
+Some models need more than messages. For example, a PLaMo Translate model needs the target language, and its request fails with HTTP `400` without it. Send such values in `chat_template_kwargs`. The names and the allowed values are in the description of the model, where they can have the name `extra_context`.
 
 ```json
 {

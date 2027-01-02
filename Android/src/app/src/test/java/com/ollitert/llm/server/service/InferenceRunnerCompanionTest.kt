@@ -184,6 +184,8 @@ class InferenceRunnerCompanionTest {
       "Error: Status Code: 4. Message: Task 1 did not complete" to ErrorKind.TIMEOUT,
       "pthread_create (1040KB stack) failed: Out of memory" to ErrorKind.OOM,
       "LlmModelInstance is not initialized." to ErrorKind.MODEL_INSTANCE_NULL,
+      "Failed to start nativeSendMessageAsync: INTERNAL: Failed to apply template: invalid operation: target_lang is required" to
+        ErrorKind.CHAT_TEMPLATE_FAILED,
     ).forEach { (error, kind) -> assertEquals(error, kind, InferenceMetricsCollector.classifyLlmError(error)) }
   }
 

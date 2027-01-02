@@ -108,8 +108,7 @@ internal fun handleBlockingInferenceError(
   }
   if (kind == ErrorKind.THERMAL) return httpThermalPause(errorMsg)
   // The request itself is the problem here. With a 500, clients send the same request again.
-  val isClientError = kind == ErrorKind.CONTEXT_OVERFLOW
-  val response = httpJsonError(if (isClientError) 400 else 500, errorMsg, suggestion, kind)
+  val response = httpJsonError(if (kind.isCausedByRequest) 400 else 500, errorMsg, suggestion, kind)
     .copy(loggableError = llmError?.let(::knownPartsOf))
   // The OpenAI and Anthropic libraries send a request again after a 500. After a stop by the
   // user or a timeout, the phone would generate the same answer up to two more times. After a

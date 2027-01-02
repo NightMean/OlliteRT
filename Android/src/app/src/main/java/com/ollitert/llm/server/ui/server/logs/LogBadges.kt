@@ -112,6 +112,7 @@ private fun errorKindLabel(errorKind: ErrorKind, statusCode: Int): String = when
   ErrorKind.MODEL_FILES_MISSING -> stringResource(R.string.logs_error_kind_model_files_missing)
   ErrorKind.MODEL_INSTANCE_NULL -> stringResource(R.string.logs_error_kind_model_not_ready)
   ErrorKind.IMAGE_DECODE_FAILED -> stringResource(R.string.logs_error_kind_image_decode_failed)
+  ErrorKind.CHAT_TEMPLATE_FAILED -> stringResource(R.string.logs_error_kind_chat_template_failed)
   ErrorKind.UNKNOWN_LITERT -> stringResource(R.string.logs_error_kind_inference_error)
   ErrorKind.UNKNOWN -> "$statusCode ${stringResource(R.string.logs_status_error)}"
   ErrorKind.PORT_BIND_FAILURE -> "$statusCode ${stringResource(R.string.logs_status_error)}"

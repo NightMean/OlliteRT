@@ -992,6 +992,7 @@
   <string name="logs_error_kind_model_files_missing">Model Files Missing</string>
   <string name="logs_error_kind_model_not_ready">Model Not Ready</string>
   <string name="logs_error_kind_image_decode_failed">Image Decode Failed</string>
+  <string name="logs_error_kind_chat_template_failed">Chat Template Error</string>
   <string name="logs_error_kind_inference_error">Inference Error</string>
 
   <!-- LogClipboardExport -->
@@ -1486,6 +1487,7 @@
   <string name="suggestion_port_bind_failure">The port is already in use by another app. Close the app occupying the port or change the port number in Settings.</string>
   <string name="suggestion_model_instance_null">The model is not loaded. Wait for loading to complete or restart the server.</string>
   <string name="suggestion_image_decode_failed">The base64 image data could not be decoded. Verify the data URI is correctly formatted (data:image/…;base64,…) and the base64 payload is not truncated.</string>
+  <string name="suggestion_chat_template_failed">The chat template of this model did not accept the request. If a value such as target_lang is missing, send it in the chat_template_kwargs field of /v1/chat/completions.</string>
   <string name="suggestion_oom">The phone ran out of memory (RAM). Try closing other apps, using a smaller model, or reducing Max Tokens in Inference Settings.</string>
 
   <!-- CopyUrlReceiver: clipboard label -->

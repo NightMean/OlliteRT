@@ -38,13 +38,17 @@ enum class ErrorKind(val category: ErrorCategory) {
   PORT_BIND_FAILURE(ErrorCategory.NETWORK),
   MODEL_INSTANCE_NULL(ErrorCategory.INFERENCE),
   IMAGE_DECODE_FAILED(ErrorCategory.INFERENCE),
+  CHAT_TEMPLATE_FAILED(ErrorCategory.INFERENCE),
   OOM(ErrorCategory.SYSTEM),
 
   /** Errors from LiteRT SDK where we don't know the exact string. */
   UNKNOWN_LITERT(ErrorCategory.INFERENCE),
 
   /** Catch-all for unrecognized errors. */
-  UNKNOWN(ErrorCategory.SYSTEM),
+  UNKNOWN(ErrorCategory.SYSTEM);
+
+  /** The server works correctly, and the same request would fail again. */
+  val isCausedByRequest: Boolean get() = this == CONTEXT_OVERFLOW || this == CHAT_TEMPLATE_FAILED
 }
 
 const val EMBEDDINGS_PATH = "/v1/embeddings"

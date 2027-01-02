@@ -205,7 +205,7 @@ internal class AnthropicMessagesFormat(
     ErrorKind.MODEL_INSTANCE_NULL -> "overloaded_error"
     ErrorKind.OOM, ErrorKind.THERMAL -> "overloaded_error"
     ErrorKind.PORT_BIND_FAILURE -> "api_error"
-    ErrorKind.IMAGE_DECODE_FAILED -> "invalid_request_error"
+    ErrorKind.IMAGE_DECODE_FAILED, ErrorKind.CHAT_TEMPLATE_FAILED -> "invalid_request_error"
     else -> "api_error"
   }
 

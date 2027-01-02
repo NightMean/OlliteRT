@@ -58,6 +58,7 @@ object ErrorSuggestions {
     ErrorKind.PORT_BIND_FAILURE -> R.string.suggestion_port_bind_failure
     ErrorKind.MODEL_INSTANCE_NULL -> R.string.suggestion_model_instance_null
     ErrorKind.IMAGE_DECODE_FAILED -> R.string.suggestion_image_decode_failed
+    ErrorKind.CHAT_TEMPLATE_FAILED -> R.string.suggestion_chat_template_failed
     ErrorKind.OOM -> R.string.suggestion_oom
     ErrorKind.UNKNOWN_LITERT -> null
     ErrorKind.UNKNOWN -> null
@@ -105,7 +106,7 @@ object ErrorSuggestions {
    */
   fun openAiErrorType(kind: ErrorKind?): String = when (kind) {
     ErrorKind.CONTEXT_OVERFLOW -> "invalid_request_error"
-    ErrorKind.IMAGE_DECODE_FAILED -> "invalid_request_error"
+    ErrorKind.IMAGE_DECODE_FAILED, ErrorKind.CHAT_TEMPLATE_FAILED -> "invalid_request_error"
     ErrorKind.MODEL_NOT_FOUND -> "not_found_error"
     else -> "server_error"
   }
