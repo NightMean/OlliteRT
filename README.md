@@ -111,6 +111,12 @@ Tap **+** on the Models screen to search [Hugging Face](https://huggingface.co/l
 - **[Prometheus metrics](docs/integrations/PROMETHEUS.md)** — `/metrics` endpoint with up to 47 metrics (19 counters and 28 gauges) for Grafana, Datadog, etc.
 - **[Home Assistant REST API](docs/integrations/HOME_ASSISTANT.md)** — monitor server status, control model, update settings remotely
 
+## Community Projects
+
+Projects by other developers that work with OlliteRT. They are not maintained or reviewed by OlliteRT.
+
+- **[ModelRouter](https://github.com/Vyeche/ModelRouter)** — reduces token costs by letting coding agents hand side jobs, such as drafts and summaries, to your local models
+
 ## API Endpoints
 
 <details>
