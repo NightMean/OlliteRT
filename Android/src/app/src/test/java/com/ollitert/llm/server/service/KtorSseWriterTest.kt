@@ -40,7 +40,7 @@ class KtorSseWriterTest {
   @Test
   fun emitWritesTextAndFlushes() = runBlocking {
     val underlying = StringWriter()
-    val writer = KtorSseWriterImpl(underlying)
+    val writer = KtorSseWriterImpl().apply { open(underlying) }
 
     writer.emit("data: hello\n\n")
 
@@ -51,7 +51,7 @@ class KtorSseWriterTest {
   @Test
   fun multipleEmitsAppendInOrder() = runBlocking {
     val underlying = StringWriter()
-    val writer = KtorSseWriterImpl(underlying)
+    val writer = KtorSseWriterImpl().apply { open(underlying) }
 
     writer.emit("data: first\n\n")
     writer.emit("data: second\n\n")
@@ -62,7 +62,7 @@ class KtorSseWriterTest {
   @Test
   fun emitHandlesUtf8Multibyte() = runBlocking {
     val underlying = StringWriter()
-    val writer = KtorSseWriterImpl(underlying)
+    val writer = KtorSseWriterImpl().apply { open(underlying) }
 
     val text = "data: café ☃\n\n"
     writer.emit(text)
@@ -78,7 +78,7 @@ class KtorSseWriterTest {
       override fun flush() {}
       override fun close() {}
     }
-    val writer = KtorSseWriterImpl(failingWriter)
+    val writer = KtorSseWriterImpl().apply { open(failingWriter) }
 
     assertFalse(writer.isCancelled)
     writer.emit("data: test\n\n")
@@ -92,7 +92,7 @@ class KtorSseWriterTest {
       override fun flush() = throw IOException("broken pipe")
       override fun close() {}
     }
-    val writer = KtorSseWriterImpl(failOnFlush)
+    val writer = KtorSseWriterImpl().apply { open(failOnFlush) }
 
     writer.emit("data: test\n\n")
     assertTrue(writer.isCancelled)
@@ -105,7 +105,7 @@ class KtorSseWriterTest {
       override fun flush() {}
       override fun close() {}
     }
-    val writer = KtorSseWriterImpl(failingWriter)
+    val writer = KtorSseWriterImpl().apply { open(failingWriter) }
 
     writer.emit("first")
     assertTrue(writer.isCancelled)
@@ -120,7 +120,7 @@ class KtorSseWriterTest {
       override fun flush() {}
       override fun close() {}
     }
-    val writer = KtorSseWriterImpl(failingWriter)
+    val writer = KtorSseWriterImpl().apply { open(failingWriter) }
 
     assertFalse(writer.isCancelled)
     writer.emit("data: test\n\n")
@@ -129,14 +129,14 @@ class KtorSseWriterTest {
 
   @Test
   fun initialStateIsNotCancelled() {
-    val writer = KtorSseWriterImpl(StringWriter())
+    val writer = KtorSseWriterImpl().apply { open(StringWriter()) }
     assertFalse(writer.isCancelled)
   }
 
   @Test
   fun finishIsNoOp() = runBlocking {
     val underlying = StringWriter()
-    val writer = KtorSseWriterImpl(underlying)
+    val writer = KtorSseWriterImpl().apply { open(underlying) }
 
     writer.emit("data: hello\n\n")
     writer.finish()
@@ -162,7 +162,7 @@ class KtorSseWriterTest {
         }
         override fun close() {}
       }
-      val writer = KtorSseWriterImpl(recordingWriter)
+      val writer = KtorSseWriterImpl().apply { open(recordingWriter) }
 
       runBlocking(callerDispatcher) {
         callerThread.set(Thread.currentThread())
@@ -196,7 +196,7 @@ class KtorSseWriterTest {
       override fun flush() {}
       override fun close() {}
     }
-    val writer = KtorSseWriterImpl(checkedWriter)
+    val writer = KtorSseWriterImpl().apply { open(checkedWriter) }
 
     (1..20).map { i ->
       async { writer.emit("data: frame-$i\n\n") }

@@ -40,6 +40,9 @@ class InferenceRunnerStreamOptionsTest {
     val sb = StringBuilder()
     val writer = object : SseWriter {
       override val isCancelled: Boolean = false
+      override val isStarted: Boolean = true
+      override suspend fun start() = Unit
+      override suspend fun respondInstead(response: HttpResponse.Json) = Unit
       override suspend fun emit(text: String) { sb.append(text) }
       override suspend fun finish() {}
     }

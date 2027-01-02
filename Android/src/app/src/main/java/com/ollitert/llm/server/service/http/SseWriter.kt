@@ -23,6 +23,15 @@ import com.ollitert.llm.server.service.inference.*
 interface SseWriter {
   val isCancelled: Boolean
 
+  /** True when the response has its status. A later error can only go into the stream. */
+  val isStarted: Boolean
+
+  /** Sends the status 200 now. Without this call, the first [emit] sends it. */
+  suspend fun start()
+
+  /** Sends [response] in place of the stream. Possible only until [isStarted]. */
+  suspend fun respondInstead(response: HttpResponse.Json)
+
   /** Calls [action] when the client closes the connection, also while nothing is written. */
   fun onClientDisconnected(action: () -> Unit) {}
 

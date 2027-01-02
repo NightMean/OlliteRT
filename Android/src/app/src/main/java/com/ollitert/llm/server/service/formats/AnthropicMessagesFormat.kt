@@ -21,6 +21,7 @@ import com.ollitert.llm.server.service.inference.*
 
 import com.ollitert.llm.server.diagnostics.Log
 import com.ollitert.llm.server.data.model.ErrorKind
+import kotlinx.serialization.json.Json
 
 private const val TAG = "OlliteRT.AnthropicFormat"
 
@@ -156,6 +157,8 @@ internal class AnthropicMessagesFormat(
     logStreamEnd(writer, "cancellation")
     writer.finish()
   }
+
+  override fun errorResponse(response: HttpResponse.Json) = toAnthropicError(Json, response)
 
   /**
    * Emit an Anthropic-shaped mid-stream error event. The Anthropic spec defines:

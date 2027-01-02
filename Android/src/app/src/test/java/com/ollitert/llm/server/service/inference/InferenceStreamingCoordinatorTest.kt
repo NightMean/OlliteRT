@@ -21,6 +21,7 @@ import com.ollitert.llm.server.data.model.ErrorKind
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.RequestLogEntry
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
+import com.ollitert.llm.server.data.prefs.STREAM_START_LIMIT_MS
 import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.runtime.ResultListener
 import com.ollitert.llm.server.runtime.ServerLlmModelHelper
@@ -99,7 +100,38 @@ class InferenceStreamingCoordinatorTest {
     assertFalse(sent.text, "\"error\"" in sent.text)
   }
 
-  private class Sent(val text: String, val entry: RequestLogEntry)
+  @Test
+  fun anErrorBeforeTheFirstOutputIsTheResponseAndItsStatusIsInTheLog() {
+    val sent = stream(
+      generate = { _, _ -> error("Failed to start nativeSendMessageAsync: INTERNAL: Failed to apply template: target_lang is required") },
+    )
+
+    assertEquals(400, sent.response?.statusCode)
+    assertEquals(400, sent.entry.statusCode)
+    assertEquals(sent.response?.body, sent.entry.responseBody)
+    assertEquals(ErrorKind.CHAT_TEMPLATE_FAILED, sent.entry.errorKind)
+    assertEquals("", sent.text)
+  }
+
+  @Test
+  fun anErrorAfterALongWaitGoesIntoTheStream() {
+    val isStarted = CountDownLatch(1)
+    val sent = stream(
+      generate = { _, _ ->
+        assertTrue(isStarted.await(30, TimeUnit.SECONDS))
+        error("Failed to start nativeSendMessageAsync: INTERNAL: failed")
+      },
+      onStart = isStarted::countDown,
+      startLimitMs = 1,
+    )
+
+    assertNull(sent.response)
+    assertEquals(200, sent.entry.statusCode)
+    assertEquals(ErrorKind.UNKNOWN_LITERT, sent.entry.errorKind)
+    assertTrue(sent.text, "\"error\"" in sent.text)
+  }
+
+  private class Sent(val text: String, val entry: RequestLogEntry, val response: HttpResponse.Json?)
 
   /** The client stops reading at the first token, until [generate] is done. */
   private fun streamToStalledClient(generate: (ResultListener, ThermalGuard) -> Unit): Sent {
@@ -122,7 +154,12 @@ class InferenceStreamingCoordinatorTest {
   }
 
   /** Streams what [generate] gives, and checks that the request and the runtime end. */
-  private fun stream(generate: (ResultListener, ThermalGuard) -> Unit, beforeWrite: (String) -> Unit): Sent {
+  private fun stream(
+    generate: (ResultListener, ThermalGuard) -> Unit,
+    onStart: () -> Unit = {},
+    startLimitMs: Long = STREAM_START_LIMIT_MS,
+    beforeWrite: (String) -> Unit = {},
+  ): Sent {
     val executor = Executors.newSingleThreadExecutor()
     val guard = ThermalGuard()
     mockkObject(ServerLlmModelHelper)
@@ -140,14 +177,25 @@ class InferenceStreamingCoordinatorTest {
       val sent = StringBuilder()
       val writer = object : SseWriter {
         override val isCancelled = false
+        override var isStarted = false
+        var response: HttpResponse.Json? = null
+        override suspend fun start() {
+          isStarted = true
+          onStart()
+        }
+        override suspend fun respondInstead(response: HttpResponse.Json) {
+          assertFalse(isStarted)
+          this.response = response
+        }
         override suspend fun emit(text: String) {
+          isStarted = true
           beforeWrite(text)
           sent.append(text)
         }
         override suspend fun finish() = Unit
       }
       val coordinator =
-        InferenceStreamingCoordinator(mockk(relaxed = true), executor, Any(), {}, { _, _, _ -> }, { null }, InferenceRuntimeHealth(guard))
+        InferenceStreamingCoordinator(mockk(relaxed = true), executor, Any(), {}, { _, _, _ -> }, { null }, InferenceRuntimeHealth(guard), startLimitMs)
       val stream = coordinator.streamInference(
         model = Model(name = "m").apply { instance = Any() }, prompt = "p", requestId = "r", endpoint = "/v1/chat/completions",
         format = ChatCompletionsFormat("m", 1L, stopSequences = null, tools = null, json = Json, includeUsage = false),
@@ -164,7 +212,7 @@ class InferenceStreamingCoordinatorTest {
       assertTrue(executor.awaitTermination(30, TimeUnit.SECONDS))
       if (entry.errorKind != null) verify { ServerLlmModelHelper.stopResponse(any()) }
       assertFalse(ServerMetrics.isInferring.value)
-      return Sent(sent.toString(), entry)
+      return Sent(sent.toString(), entry, writer.response)
     } finally {
       executor.shutdownNow()
       unmockkObject(ServerLlmModelHelper)

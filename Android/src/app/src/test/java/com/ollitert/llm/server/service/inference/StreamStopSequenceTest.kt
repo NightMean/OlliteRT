@@ -43,7 +43,7 @@ class StreamStopSequenceTest {
     onFinished: (isReusable: Boolean) -> Unit = {},
   ): String = runBlocking {
     val output = StringWriter()
-    val writer = KtorSseWriterImpl(output)
+    val writer = KtorSseWriterImpl().apply { open(output) }
     val format = ChatCompletionsFormat("m", 1L, stopSequences = stops, tools = null, json = json, includeUsage = false)
     val state = StreamState(
       context = mockk(relaxed = true), model = Model(name = "m"), requestId = "r", endpoint = "/v1/chat/completions",

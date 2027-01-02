@@ -236,7 +236,9 @@ data: {"id":"chatcmpl-...","choices":[{"index":0,"delta":{},"finish_reason":"sto
 data: [DONE]
 ```
 
-If the server stops or changes the model during a stream, the stream ends with an `error` object and no `finish_reason`. The text before it is not complete, so send the request again. This also applies to `/v1/completions`, `/v1/responses` and `/v1/messages` (`event: error`). Without streaming, the response is a `500` with the same error message. If you stop one request in the Logs screen, its stream ends normally.
+If a request fails before its first output, the response has the HTTP status and the JSON error of a request without streaming. If the first output takes longer than 10 seconds, the server sends the status `200` at that time, and a later error is an `error` object in the stream. This also applies to `/v1/completions`, `/v1/responses` and `/v1/messages`.
+
+If the server stops or changes the model during a stream, the stream ends with an `error` object and no `finish_reason`. The text before it is not complete, so send the request again. This also applies to `/v1/completions`, `/v1/responses` and `/v1/messages` (`event: error`). Without streaming, or before the first output, the response is a `500` with the same error message. If you stop one request in the Logs screen, its stream ends normally.
 
 A usage chunk is emitted before `[DONE]`. Its `choices` array is empty, so check it before you read `choices[0]`:
 

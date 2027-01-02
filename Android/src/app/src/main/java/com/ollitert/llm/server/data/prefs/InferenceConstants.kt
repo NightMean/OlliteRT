@@ -59,6 +59,11 @@ const val STREAM_OUTER_TIMEOUT_SAFETY_BUFFER_SECONDS = 30L
 // example with vision, which takes minutes on a slow phone.
 const val INFERENCE_START_LIMIT_MS = 300_000L
 
+// A stream waits this long for its first output before it sends the status 200. An error in this
+// time gets its own status. The OpenAI library for Node.js limits the time until the status, and
+// a slow phone can need a minute to read a long prompt.
+const val STREAM_START_LIMIT_MS = 10_000L
+
 // Interval between SSE ping events sent during long prefill.
 const val SSE_PING_INTERVAL_MS = 10_000L
 

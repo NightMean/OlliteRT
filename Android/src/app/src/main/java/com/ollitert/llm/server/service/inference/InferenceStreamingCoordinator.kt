@@ -32,6 +32,7 @@ import com.ollitert.llm.server.data.repository.RequestLogStore
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
 import com.ollitert.llm.server.data.prefs.SSE_PING_INTERVAL_MS
 import com.ollitert.llm.server.data.prefs.STREAM_OUTER_TIMEOUT_SAFETY_BUFFER_SECONDS
+import com.ollitert.llm.server.data.prefs.STREAM_START_LIMIT_MS
 import com.ollitert.llm.server.data.prefs.ServerPrefs
 import com.ollitert.llm.server.data.model.llmSupportAudio
 import com.ollitert.llm.server.data.model.llmSupportImage
@@ -41,9 +42,12 @@ import com.ollitert.llm.server.service.http.HttpResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.atomic.AtomicReference
 import com.ollitert.llm.server.data.prefs.isStreamLogsPreview
@@ -55,6 +59,7 @@ internal const val STREAM_EVENT_CHANNEL_CAPACITY = 4096
 internal const val STREAM_OVERFLOW_ERROR =
   "The client read the answer too slowly, so the server stopped before the answer was complete. Send the request again."
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class) // onTimeout
 internal class InferenceStreamingCoordinator(
   private val context: Context,
   private val executor: ExecutorService,
@@ -63,6 +68,7 @@ internal class InferenceStreamingCoordinator(
   private val emitDebugStackTrace: (Throwable, source: String, modelName: String?) -> Unit,
   private val buildSystemInstruction: (modelName: String) -> Contents?,
   private val runtimeHealth: InferenceRuntimeHealth,
+  private val startLimitMs: Long = STREAM_START_LIMIT_MS,
 ) {
 
   fun streamInference(
@@ -181,7 +187,11 @@ internal class InferenceStreamingCoordinator(
 
       val capturedNativeToolCalls = session.capturedNativeToolCalls
 
-      if (format.emitsHeaderEarly && !writer.isCancelled) {
+      /** From here on, an error can only go into the stream. */
+      suspend fun startResponse() {
+        if (writer.isStarted) return
+        writer.start()
+        if (!format.emitsHeaderEarly || writer.isCancelled) return
         try {
           format.emitHeader(writer, format.estimateInputTokensInt(countedPrompt))
           state.headerWritten = true
@@ -190,7 +200,7 @@ internal class InferenceStreamingCoordinator(
         }
       }
 
-      // The writer runs in NonCancellable (see respondHttpResponse), so its helper
+      // The writer has its own job (see respondStream), so its helper
       // coroutines need an own scope that the finally below cancels.
       val helperScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
       try {
@@ -201,6 +211,7 @@ internal class InferenceStreamingCoordinator(
               // Until the generation completes, not only until the first token. Clients
               // with an idle timeout need it, and Anthropic allows pings between events.
               if (writer.isCancelled || state.inferenceCompleted) break
+              if (!state.headerWritten) continue
               try {
                 format.emitPing(writer)
               } catch (e: kotlinx.coroutines.CancellationException) {
@@ -288,8 +299,10 @@ internal class InferenceStreamingCoordinator(
         suspend fun handle(event: StreamEvent) {
           try {
             when (event) {
-              is StreamEvent.Token ->
+              is StreamEvent.Token -> {
+                startResponse()
                 state.handleToken(event, format, writer, countedPrompt, maxOutputToken, prefs, streamPreview, channel, capturedNativeToolCalls, session.answerEnd)
+              }
               is StreamEvent.Error -> state.handleError(event.error, writer, channel, format, event.kind)
             }
           } catch (t: Throwable) {
@@ -302,7 +315,22 @@ internal class InferenceStreamingCoordinator(
           }
         }
 
-        for (event in channel) {
+        // Null at the end of the channel.
+        suspend fun nextEvent(): StreamEvent? {
+          if (!writer.isStarted) {
+            // A timeout around a receive can lose an event, but a select cannot.
+            val result = select<ChannelResult<StreamEvent>?> {
+              channel.onReceiveCatching { it }
+              onTimeout(startLimitMs) { null }
+            }
+            if (result != null) return result.getOrNull()
+            startResponse()
+          }
+          return channel.receiveCatching().getOrNull()
+        }
+
+        while (true) {
+          val event = nextEvent() ?: break
           // The channel still delivers what it had when it was closed.
           if (state.inferenceCompleted) continue
           if (writer.isCancelled) {

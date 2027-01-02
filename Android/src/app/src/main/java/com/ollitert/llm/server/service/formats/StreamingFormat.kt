@@ -43,11 +43,10 @@ internal sealed interface StreamingFormat {
   suspend fun emitContentDelta(writer: SseWriter, text: String)
   suspend fun emitThinkingClose(writer: SseWriter)
   suspend fun emitCancellation(writer: SseWriter, headerWritten: Boolean)
-  // True when the format wants its `message_start`-equivalent header sent
-  // immediately at request acceptance (before prefill begins) instead of being
-  // gated on the first token. Anthropic's Messages spec defines an explicit
-  // `message_start` event and ping events for the prefill window; OAI-shape
-  // formats have no such concept, so they keep the existing first-token gate.
+  // True when the format sends its `message_start`-equivalent header as soon as the
+  // response has its status, which can be before the first token. Anthropic's Messages spec
+  // defines an explicit `message_start` event and ping events for the prefill window; OAI-shape
+  // formats have no such concept, so they wait for the first token.
   val emitsHeaderEarly: Boolean get() = false
   // Format-specific keep-alive emission while inference is still in prefill.
   // Default is a no-op so non-Anthropic formats stay silent until first token.
@@ -90,6 +89,9 @@ internal sealed interface StreamingFormat {
   fun buildAssistantText(fullText: CharSequence, fullThinking: CharSequence): String =
     buildCombinedText(fullText, fullThinking)
 
+  /** Gives an error before the stream starts the format of this API. */
+  fun errorResponse(response: HttpResponse.Json): HttpResponse.Json = response
+
   /**
    * Emit a mid-stream error in the format the client expects, then close the stream.
    *
@@ -124,6 +126,11 @@ internal sealed interface StreamingFormat {
       return
     }
     val kind = ErrorKind.UNKNOWN
+    if (!writer.isStarted) {
+      val message = InferenceRunner.SERVER_STOPPED_MESSAGE
+      writer.respondInstead(errorResponse(inferenceErrorResponse(message, message, suggestion = null, kind)))
+      return
+    }
     emitError(
       writer,
       InferenceRunner.SERVER_STOPPED_MESSAGE,

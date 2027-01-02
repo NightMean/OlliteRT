@@ -38,7 +38,7 @@ class StreamingFormatsTest {
 
   private fun createWriter(): Pair<StringWriter, KtorSseWriterImpl> {
     val sw = StringWriter()
-    return sw to KtorSseWriterImpl(sw)
+    return sw to KtorSseWriterImpl().apply { open(sw) }
   }
 
   // ── ChatCompletionsFormat ───────────────────────────────────────────────

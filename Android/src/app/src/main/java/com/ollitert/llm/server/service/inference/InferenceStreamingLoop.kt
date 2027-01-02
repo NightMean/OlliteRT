@@ -37,6 +37,7 @@ import com.ollitert.llm.server.service.http.ResponseRenderer
 import com.ollitert.llm.server.service.http.SseWriter
 import com.ollitert.llm.server.service.http.ToolCall
 import com.ollitert.llm.server.service.http.estimateGeneratedTokens
+import com.ollitert.llm.server.service.http.inferenceErrorResponse
 import com.ollitert.llm.server.service.http.isRecordedByRuntime
 import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.atomic.AtomicBoolean
@@ -399,13 +400,17 @@ internal class StreamState(
     onLogEvent("request_error id=$requestId endpoint=$endpoint error=$loggableError streaming=true")
     val suggestion = ErrorSuggestions.suggest(kind, context)
     val oaiErrorJson = ResponseRenderer.renderJsonError(enrichedError, suggestion, kind)
-    val logErrorJson = format.buildLogErrorJson(enrichedError, suggestion, kind, oaiErrorJson)
+    val errorResponse = if (writer.isStarted) null else {
+      format.errorResponse(inferenceErrorResponse(error, enrichedError, suggestion, kind))
+    }
+    val logErrorJson = errorResponse?.body ?: format.buildLogErrorJson(enrichedError, suggestion, kind, oaiErrorJson)
     if (logId != null) {
       val actualTokens = InferenceMetricsCollector.extractActualTokenCounts(error)
       RequestLogStore.update(logId) {
         if (!it.isPending) it else it.copy(
           partialText = null,
           responseBody = logErrorJson,
+          statusCode = errorResponse?.statusCode ?: it.statusCode,
           loggableError = loggableError,
           isPending = false,
           latencyMs = elapsedMs(),
@@ -419,7 +424,8 @@ internal class StreamState(
     }
     try {
       // After its end, a client can take an error as the failure of a complete answer.
-      if (!isAnswerSent) format.emitError(writer, enrichedError, suggestion, kind, oaiErrorJson, headerWritten)
+      if (errorResponse != null) writer.respondInstead(errorResponse)
+      else if (!isAnswerSent) format.emitError(writer, enrichedError, suggestion, kind, oaiErrorJson, headerWritten)
       writer.finish()
     } catch (e: Throwable) { Log.w(TAG, "writer.finish() failed during cleanup", e) }
     channel.close()

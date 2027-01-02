@@ -22,6 +22,7 @@ import com.ollitert.llm.server.service.inference.*
 
 import com.ollitert.llm.server.diagnostics.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -33,13 +34,15 @@ import java.io.Writer
 /**
  * [SseWriter] implementation that wraps Ktor's [Writer] from `respondTextWriter`.
  *
+ * Ktor sends the status before it gives this [Writer]. So the writer exists before the response:
+ * [awaitErrorResponse] tells the caller which response to send, and [open] connects the stream.
+ *
  * Writes SSE-formatted text directly to the response stream and flushes after
  * each chunk so the client receives tokens in real time. If writing fails
  * (client disconnected), [isCancelled] is set so the inference loop can stop
  * generating tokens.
  */
 class KtorSseWriterImpl(
-  private val writer: Writer,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : SseWriter {
   @Volatile
@@ -48,6 +51,38 @@ class KtorSseWriterImpl(
 
   @Volatile private var disconnectAction: (() -> Unit)? = null
 
+  /** Null for a stream. */
+  private val errorResponse = CompletableDeferred<HttpResponse.Json?>()
+
+  /** Null when nothing can be written, because the client left or got an error response. */
+  private val connection = CompletableDeferred<Writer?>()
+
+  override val isStarted: Boolean get() = errorResponse.isCompleted
+
+  override suspend fun start() {
+    errorResponse.complete(null)
+  }
+
+  override suspend fun respondInstead(response: HttpResponse.Json) {
+    if (!errorResponse.complete(response)) {
+      Log.w(TAG, "An error response came after the start of its stream: ${response.statusCode}")
+      return
+    }
+    connection.complete(null)
+  }
+
+  /** Waits for the decision about the response. Throws the error of a stream that failed before it. */
+  suspend fun awaitErrorResponse(): HttpResponse.Json? = errorResponse.await()
+
+  fun open(writer: Writer) {
+    connection.complete(writer)
+  }
+
+  /** The stream ended, also when it never wrote anything. */
+  fun ended(failure: Throwable?) {
+    if (failure == null) errorResponse.complete(null) else errorResponse.completeExceptionally(failure)
+  }
+
   override fun onClientDisconnected(action: () -> Unit) {
     disconnectAction = action
     if (isCancelled) action()
@@ -55,6 +90,7 @@ class KtorSseWriterImpl(
 
   fun clientDisconnected() {
     isCancelled = true
+    connection.complete(null)
     disconnectAction?.invoke()
   }
 
@@ -65,6 +101,8 @@ class KtorSseWriterImpl(
   private val writeMutex = Mutex()
 
   override suspend fun emit(text: String) {
+    start()
+    val writer = connection.await() ?: return
     writeMutex.withLock {
       withContext(ioDispatcher) {
         try {

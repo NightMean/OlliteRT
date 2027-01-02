@@ -61,9 +61,12 @@ import io.ktor.server.request.uri
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.response.respondTextWriter
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicReference
@@ -75,9 +78,6 @@ internal val INFERENCE_PATHS = setOf(
   "/generate", "/v1/completions", "/v1/chat/completions", "/v1/responses", TRANSCRIPTIONS_PATH,
   "/v1/messages", "/v1/messages/count_tokens",
 )
-
-/** Tells the disconnect watcher that the stream ended normally. */
-private class StreamFinishedException : kotlinx.coroutines.CancellationException("Stream finished")
 
 /**
  * Converts an [HttpResponse] sealed class into the appropriate Ktor response.
@@ -112,26 +112,35 @@ suspend fun ApplicationCall.respondHttpResponse(resp: HttpResponse) {
       )
     }
 
-    is HttpResponse.Sse -> {
+    is HttpResponse.Sse -> respondStream(resp)
+  }
+}
+
+/** Sends the status only when the stream has output, so that an error before it has its own status. */
+private suspend fun ApplicationCall.respondStream(resp: HttpResponse.Sse) {
+  val writer = KtorSseWriterImpl()
+  // Ktor cancels the call when the client disconnects. The stream has its own job, because it
+  // still has to settle the generation and the log entry.
+  val stream = CoroutineScope(currentCoroutineContext() + SupervisorJob()).async { resp.writer(writer) }
+  stream.invokeOnCompletion(writer::ended)
+  suspend fun settle() = withContext(NonCancellable) {
+    if (stream.isActive) writer.clientDisconnected()
+    stream.join()
+  }
+  try {
+    val error = writer.awaitErrorResponse()
+    if (error == null) {
       respondTextWriter(contentType = ContentType.Text.EventStream) {
-        val writer = KtorSseWriterImpl(this@respondTextWriter)
-        // Ktor cancels the call when the client disconnects. The writer itself must not be
-        // cancelled, because it still has to settle the generation and the log entry.
-        val disconnectWatcher = kotlinx.coroutines.CoroutineScope(currentCoroutineContext()).launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-          try {
-            kotlinx.coroutines.awaitCancellation()
-          } catch (e: kotlinx.coroutines.CancellationException) {
-            if (e !is StreamFinishedException) writer.clientDisconnected()
-            throw e
-          }
-        }
-        try {
-          kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { resp.writer(writer) }
-        } finally {
-          disconnectWatcher.cancel(StreamFinishedException())
-        }
+        writer.open(this)
+        // The connection must stay open until the stream ends.
+        try { stream.await() } finally { settle() }
       }
+    } else {
+      respondHttpResponse(error)
+      stream.await()
     }
+  } finally {
+    settle()
   }
 }
 
@@ -755,7 +764,7 @@ private suspend fun withRequestLoggingBody(
 
   call.response.headers.append("x-request-id", logId)
   if (response is HttpResponse.Sse) {
-    respondSseOrCancelLogEntry(call, response, logId, startMs)
+    respondSse(call, response, logId, startMs)
   } else {
     call.respondHttpResponse(response)
   }
@@ -766,28 +775,26 @@ private suspend fun withRequestLoggingBody(
   }
 }
 
-/**
- * The stream writer completes its own log entry. When the client leaves before the writer
- * starts, for example during a model reload, the entry must be completed here.
- */
-private suspend fun respondSseOrCancelLogEntry(
+/** The stream writer completes its own log entry, also when the client left. Only its failure must be completed here. */
+private suspend fun respondSse(
   call: ApplicationCall,
   response: HttpResponse.Sse,
   logId: String,
   startMs: Long,
 ) {
-  var writerStarted = false
   try {
     call.respondHttpResponse(
       response.copy(writer = { writer ->
-        writerStarted = true
         try {
           response.writer(writer)
         } catch (t: Throwable) {
           // Without memory, the writer can fail before it completes the entry.
           RequestLogStore.update(logId) {
             if (!it.isPending) it else it.copy(
-              isPending = false, loggableError = describeError(t), level = LogLevel.ERROR, latencyMs = SystemClock.elapsedRealtime() - startMs,
+              isPending = false,
+              // Until the start, Ktor can still tell the client about this error.
+              statusCode = if (writer.isStarted) it.statusCode else 500,
+              loggableError = describeError(t), level = LogLevel.ERROR, latencyMs = SystemClock.elapsedRealtime() - startMs,
             )
           }
           throw t
@@ -797,11 +804,6 @@ private suspend fun respondSseOrCancelLogEntry(
   } finally {
     // Also for a writer that never started an inference, as for an empty prompt.
     RequestLogStore.unregisterCancellation(logId)
-    if (!writerStarted) {
-      RequestLogStore.update(logId) {
-        it.copy(isPending = false, isCancelled = true, statusCode = 499, latencyMs = SystemClock.elapsedRealtime() - startMs)
-      }
-    }
   }
 }
 
