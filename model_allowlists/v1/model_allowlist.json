@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "contentVersion": 6,
+  "contentVersion": 7,
   "sourceName": "Official",
   "sourceDescription": "The official OlliteRT model source.",
   "sourceIconUrl": "",
@@ -21,6 +21,7 @@
       "badge": "best_overall",
       "pinned": true,
       "minAppVersion": "0.8.0",
+      "maxAppVersion": "0.9.7",
       "defaultConfig": {
         "topK": 64,
         "topP": 0.95,
@@ -37,6 +38,43 @@
         }
       ],
       "updateInfo": "The updated model leverages Gemma 4's built-in Multi Token Prediction (MTP) for faster decode. Enable or disable MTP using the speculative decoding toggle in inference settings."
+    },
+    {
+      "name": "Gemma-4-E2B-it",
+      "modelId": "litert-community/gemma-4-E2B-it-litert-lm",
+      "modelFile": "gemma-4-E2B-it.litertlm",
+      "description": "A variant of Gemma 4 E2B ready for deployment on Android using [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/blob/main/docs/api/kotlin/getting_started.md). It supports multi-modality input, with up to 32K context length.",
+      "sizeInBytes": 2481831936,
+      "minDeviceMemoryInGb": 8,
+      "commitHash": "ee5aff3ceb300961612fa38b314dd4ff8dfabea0",
+      "llmSupportImage": true,
+      "llmSupportAudio": true,
+      "llmSupportThinking": true,
+      "llmSupportTools": true,
+      "llmSupportSpeculativeDecoding": true,
+      "badge": "best_overall",
+      "pinned": true,
+      "minAppVersion": "0.9.8",
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 1.0,
+        "maxContextLength": 32000,
+        "maxTokens": 4000,
+        "accelerators": "gpu,cpu",
+        "visionAccelerator": "gpu"
+      },
+      "updatableModelFiles": [
+        {
+          "fileName": "gemma-4-E2B-it.litertlm",
+          "commitHash": "6e5c4f1e395deb959c494953478fa5cec4b8008f"
+        },
+        {
+          "fileName": "gemma-4-E2B-it.litertlm",
+          "commitHash": "7fa1d78473894f7e736a21d920c3aa80f950c0db"
+        }
+      ],
+      "updateInfo": "Fixes wrong numbers in answers when a long prompt runs on the GPU. The file is also smaller, and it includes Multi Token Prediction (MTP) for faster answers. Turn MTP on or off with the speculative decoding toggle in the inference settings."
     },
     {
       "name": "Gemma-4-E2B-it-NPU",
@@ -97,6 +135,7 @@
       "badge": "best_overall",
       "pinned": true,
       "minAppVersion": "0.8.0",
+      "maxAppVersion": "0.9.7",
       "defaultConfig": {
         "topK": 64,
         "topP": 0.95,
@@ -113,6 +152,43 @@
         }
       ],
       "updateInfo": "The updated model leverages Gemma 4's built-in Multi Token Prediction (MTP) for faster decode. Enable or disable MTP using the speculative decoding toggle in inference settings."
+    },
+    {
+      "name": "Gemma-4-E4B-it",
+      "modelId": "litert-community/gemma-4-E4B-it-litert-lm",
+      "modelFile": "gemma-4-E4B-it.litertlm",
+      "description": "A variant of Gemma 4 E4B ready for deployment on Android using [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/blob/main/docs/api/kotlin/getting_started.md). It supports multi-modality input, with up to 32K context length.",
+      "sizeInBytes": 3486040064,
+      "minDeviceMemoryInGb": 12,
+      "commitHash": "80a37bb066c198b9464c839124b8541c33d5463f",
+      "llmSupportImage": true,
+      "llmSupportAudio": true,
+      "llmSupportThinking": true,
+      "llmSupportTools": true,
+      "llmSupportSpeculativeDecoding": true,
+      "badge": "best_overall",
+      "pinned": true,
+      "minAppVersion": "0.9.8",
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 1.0,
+        "maxContextLength": 32000,
+        "maxTokens": 4000,
+        "accelerators": "gpu,cpu",
+        "visionAccelerator": "gpu"
+      },
+      "updatableModelFiles": [
+        {
+          "fileName": "gemma-4-E4B-it.litertlm",
+          "commitHash": "28299f30ee4d43294517a4ac93abd6163412f07f"
+        },
+        {
+          "fileName": "gemma-4-E4B-it.litertlm",
+          "commitHash": "9695417f248178c63a9f318c6e0c56cb917cb837"
+        }
+      ],
+      "updateInfo": "Fixes wrong numbers in answers when a long prompt runs on the GPU. The file is also smaller, and it includes Multi Token Prediction (MTP) for faster answers. Turn MTP on or off with the speculative decoding toggle in the inference settings."
     },
     {
       "name": "Gemma-4-E4B-it-NPU",

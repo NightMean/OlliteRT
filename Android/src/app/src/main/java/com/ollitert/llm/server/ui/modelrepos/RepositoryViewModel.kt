@@ -140,7 +140,8 @@ class RepositoryViewModel @Inject constructor(
         allowlist = bundled
       }
     }
-    return allowlist
+    val appVersion = SemVer.parse(BuildConfig.VERSION_NAME) ?: return allowlist
+    return allowlist?.withoutReplacedEntries(appVersion)
   }
 
   fun toggleRepo(id: String, enabled: Boolean) {

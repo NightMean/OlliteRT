@@ -382,4 +382,13 @@ data class ModelAllowlist(
     }
     return copy(models = models.filter { it.isCompatibleWith(appVersion) })
   }
+
+  /**
+   * A model can have one entry per range of app versions, all with the same name. This removes the
+   * entries for other versions when [appVersion] has its own, so that they do not count as hidden models.
+   */
+  fun withoutReplacedEntries(appVersion: SemVer): ModelAllowlist {
+    val available = filterCompatible(appVersion).models.mapTo(mutableSetOf()) { it.name }
+    return copy(models = models.filter { it.name !in available || it.isCompatibleWith(appVersion) })
+  }
 }

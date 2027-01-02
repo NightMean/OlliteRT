@@ -122,6 +122,7 @@ class RepositoryManager @Inject constructor(
         continue
       }
 
+      if (appVersion != null) allowlist = allowlist.withoutReplacedEntries(appVersion)
       val filtered = if (appVersion != null) allowlist.filterCompatible(appVersion) else allowlist
       totalBeforeVersionFilter += allowlist.models.size
       val dropped = allowlist.models.size - filtered.models.size

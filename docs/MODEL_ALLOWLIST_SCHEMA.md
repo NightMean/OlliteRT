@@ -81,7 +81,7 @@ Each entry in the `models` array.
 | `socToModelFiles` | `object` | `null` | Per-SoC model file overrides (see below) |
 | `pinned` | `boolean` | `null` | Pin model to top of the list |
 | `minAppVersion` | `string` | `null` | Minimum app version required (semver, e.g. `"1.0.0"`) |
-| `maxAppVersion` | `string` | `null` | Maximum app version supported (semver) |
+| `maxAppVersion` | `string` | `null` | Maximum app version supported (semver). See [Different Files for Older Apps](#different-files-for-older-apps) |
 | `updatableModelFiles` | `ModelFile[]` | `null` | Previous model file versions. When the app finds a downloaded file matching one of these (by `commitHash`) but not the current `commitHash`, the model is marked as updatable |
 | `updateInfo` | `string` | `null` | Changelog text shown in the UI update dialog |
 | `parentModelName` | `string` | `null` | `name` of the entry in the same list that this one is a variant of (see [Variants](#variants)) |
@@ -90,6 +90,13 @@ Each entry in the `models` array.
 | `textToSpeech` | `object` | `null` | Marks a text-to-speech model (see [Speech Models](#speech-models)) |
 
 An entry without `embedding`, `speechToText`, and `textToSpeech` is a chat model. Use only one of these fields in an entry.
+
+### Different Files for Older Apps
+
+When a new model file needs a newer app, keep the old entry for the older apps and add a second entry with the same `name` and `modelId`:
+
+- The old entry comes first and gets a `maxAppVersion`. Apps up to 0.9.7 use the first entry of a `modelId`, so another order hides the model from them.
+- The new entry gets the next version as its `minAppVersion`, and lists the old file in `updatableModelFiles`.
 
 ### Variants
 

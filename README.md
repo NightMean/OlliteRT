@@ -60,7 +60,7 @@
 
 1. **Download & install** the APK
    <br><a href="https://github.com/NightMean/ollitert/releases/latest"><img src="assets/Github/Download_Get_it_on_Github.png" alt="Get it on GitHub" height="45" /></a>
-2. **Download a model** — **Gemma 4 E2B** is recommended for most devices (2.4 GB, runs on 8 GB RAM)
+2. **Download a model** — **Gemma 4 E2B** is recommended for most devices (2.3 GB, runs on 8 GB RAM)
 3. **Start the server** — Tap the Start Server button on the downloaded model card
 4. **Configure your client** — Use the endpoint shown on the Status screen (e.g. `http://PHONE_IP:8000/v1`) with any OpenAI-compatible client — Open WebUI, OpenClaw, Home Assistant, Python, etc. See **[Client Setup](docs/CLIENT_SETUP.md)** for detailed guides.
 
@@ -71,8 +71,8 @@
 
 | Model | Size | Min RAM | Context | Capabilities |
 |:------|-----:|--------:|--------:|:-------------|
-| **Gemma 4 E2B** ⭐ | 2.4 GB | 8 GB | 32K | Text · Vision · Audio · Thinking · Tools · MTP |
-| **Gemma 4 E4B** ⭐ | 3.4 GB | 12 GB | 32K | Text · Vision · Audio · Thinking · Tools · MTP |
+| **Gemma 4 E2B** ⭐ | 2.3 GB | 8 GB | 32K | Text · Vision · Audio · Thinking · Tools · MTP |
+| **Gemma 4 E4B** ⭐ | 3.2 GB | 12 GB | 32K | Text · Vision · Audio · Thinking · Tools · MTP |
 | **Gemma 3n E2B** | 3.4 GB | 8 GB | 4K | Text · Vision · Audio |
 | **Gemma 3n E4B** | 4.6 GB | 12 GB | 4K | Text · Vision · Audio |
 | **Gemma 3 1B** | 0.5 GB | 6 GB | 1K | Text |

@@ -15,6 +15,7 @@
  */
 
 package com.ollitert.llm.server.data.allowlist
+import com.ollitert.llm.server.common.SemVer
 import com.ollitert.llm.server.data.model.Accelerator
 import com.ollitert.llm.server.data.model.Model
 import com.ollitert.llm.server.data.model.ModelFile
@@ -106,6 +107,29 @@ class RepositoryManagerTest {
 
     assertEquals(listOf("Gemma"), models.map { it.name })
     assertEquals(listOf(UnsupportedModelVariant("tensor g6", 6)), models.single().unsupportedVariants)
+  }
+
+  @Test
+  fun loadAllUsesTheEntryForThisAppVersionAndHidesOnlyMissingModels() = runTest {
+    val old = makeAllowedModel("Gemma").copy(commitHash = "a".repeat(40), minAppVersion = "0.8.0", maxAppVersion = "0.9.7")
+    val new = old.copy(commitHash = "b".repeat(40), minAppVersion = "0.9.8", maxAppVersion = null)
+    val later = makeAllowedModel("Later").copy(minAppVersion = "0.9.9")
+    val repository = Repository(
+      id = "custom", url = "http://test/list.json", enabled = true, isBuiltIn = false,
+      contentVersion = 1, lastRefreshMs = 0L, lastError = "",
+    )
+    val dataStore = mockk<ProtoDataStoreRepository> { coEvery { readRepositories() } returns listOf(repository) }
+    val loader = mockk<AllowlistLoader> {
+      every { readFromDiskCache(repository.cacheFilename) } returns ModelAllowlist(models = listOf(old, new, later))
+    }
+
+    for ((version, expected) in mapOf(SemVer(0, 9, 7) to old, SemVer(0, 9, 8) to new)) {
+      val result = RepositoryManager(dataStore, mockk(relaxed = true)).loadAll(version, loader)
+
+      assertEquals(listOf(expected.commitHash), result.models.map { it.version })
+      assertEquals(1, result.droppedByVersionFilter)
+      assertEquals("0.9.9", result.lowestRequiredVersion)
+    }
   }
 
   @Test

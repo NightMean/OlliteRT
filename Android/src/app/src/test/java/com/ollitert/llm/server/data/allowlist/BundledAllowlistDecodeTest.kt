@@ -66,8 +66,19 @@ class BundledAllowlistDecodeTest {
     assertTrue("contentVersion should be positive", allowlist.contentVersion > 0)
     assertTrue("Bundled allowlist must contain at least one model", allowlist.models.isNotEmpty())
 
-    val names = allowlist.models.map { it.name }
-    assertEquals("Model names must be unique", names.distinct().size, names.size)
+    val limits = allowlist.models.flatMap { listOfNotNull(it.minAppVersion, it.maxAppVersion) }.mapNotNull(SemVer::parse)
+    for (version in limits.distinct()) {
+      val names = allowlist.filterCompatible(version).models.map { it.name }
+      assertEquals("Model names must be unique in version $version", names.distinct(), names)
+    }
+    // Versions up to 0.9.7 keep the first entry of a modelId before they look at the app version.
+    val released = SemVer(0, 9, 7)
+    for ((modelId, entries) in allowlist.models.groupBy { it.modelId }) {
+      assertTrue(
+        "The entry for version $released must be the first one of $modelId",
+        entries.none { it.isCompatibleWith(released) } || entries.first().isCompatibleWith(released),
+      )
+    }
 
     for (model in allowlist.models) {
       assertTrue("Model name must not be blank", model.name.isNotBlank())

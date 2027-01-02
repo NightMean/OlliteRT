@@ -132,6 +132,14 @@ See [Importing Your Own Models](MODELS.md#importing-your-own-models) for the ful
 - **The answers are wrong or repeat themselves** — NPU variants can be less accurate. Use the GPU / CPU variant of the same model
 - **Temperature, Top-K, or Top-P cannot be changed** — LiteRT does not support them on the NPU yet. See the [proposed fix in LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/pull/4563)
 
+### Gemma 4 copies numbers wrongly from a long prompt
+
+The Gemma 4 E2B and E4B files from before December 2026 lose or change digits on the GPU when the prompt is longer than about 2,000 tokens. The rest of the answer looks normal.
+
+- Update to OlliteRT 0.9.8 or newer, then tap **Update** on the model in the **Models** tab
+- If you imported the file yourself, download it again from [Hugging Face](https://huggingface.co/litert-community) and import the new file
+- Until then, set the **Accelerator** of the model to **CPU**, or keep prompts short
+
 ### Long conversations fail / context window exceeded
 
 When a conversation exceeds the model's context window, the request may fail with an error. By default, OlliteRT does not automatically handle this. Enable prompt compaction in Settings → Context Management to automatically truncate older messages when the context is full. See the [FAQ](FAQ.md#what-is-prompt-compaction) for details on the two available strategies.
