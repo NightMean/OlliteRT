@@ -3,24 +3,19 @@
 
   <h1>OlliteRT</h1>
 
-  [**Quick Start**](#quick-start) | [**Screenshots**](#screenshots) | 
-  [**Features**](#features) | [**Models**](#available-models) | [**Integrations**](#integrations) | [**API**](#api-endpoints) | [**FAQ**](#faq--troubleshooting) | 
-  [**Report a bug**](https://github.com/NightMean/ollitert/issues/new?template=01_bug_report.yml) 
-
-  <p><strong>Turn your Android phone into an OpenAI-compatible API LLM server — fully local, private, and open source</strong></p>
+  <p><strong>Turn your Android phone into an OpenAI-compatible API LLM server</strong></p>
 
   <div>
     <a href="https://github.com/NightMean/ollitert/releases/latest"><img src="https://img.shields.io/github/v/release/NightMean/ollitert?include_prereleases&style=flat" alt="GitHub Release" /></a>
+    <img src="https://img.shields.io/badge/Android_10%2B-34A853?logo=android&logoColor=white" alt="Android 10+" />
     <a href="https://github.com/NightMean/ollitert/releases"><img src="https://img.shields.io/github/downloads/NightMean/ollitert/total?style=flat" alt="Downloads" /></a>
-    <a href="https://www.buymeacoffee.com/nightmean"><img src="https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/NightMean/ollitert?style=flat" alt="License" /></a>
     <br />
     <img src="https://img.shields.io/badge/OpenAI_Compatible-412991?logo=openai&logoColor=white" alt="OpenAI Compatible" />
     <img src="https://img.shields.io/badge/Anthropic_Compatible-D97757?logo=anthropic&logoColor=white" alt="Anthropic Compatible" />
-    <br />  
-    <img src="https://img.shields.io/badge/Android_10%2B-34A853?logo=android&logoColor=white" alt="Android 10+" />
-    <img src="https://img.shields.io/badge/Android_10_and_11-experimental-yellow?logo=android&logoColor=white" alt="Android 10 and 11 experimental" />
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/NightMean/ollitert?style=flat" alt="License" /></a>
   </div>
+
+  [**Quick Start**](#quick-start) · [**Screenshots**](#screenshots) · [**Features**](#features) · [**Models**](#available-models) · [**Integrations**](#integrations) · [**API**](#api-endpoints) · [**FAQ**](#faq--troubleshooting) · [**Report a bug**](https://github.com/NightMean/ollitert/issues/new?template=01_bug_report.yml)
 
 </div>
 <h1></h1>
