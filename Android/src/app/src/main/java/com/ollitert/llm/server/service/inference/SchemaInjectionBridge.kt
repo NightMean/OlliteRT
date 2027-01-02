@@ -278,7 +278,8 @@ object SchemaInjectionBridge {
     is JsonPrimitive -> when {
       element.isString -> element.content
       element.content == "true" || element.content == "false" -> element.content.toBoolean()
-      element.content.contains('.') -> element.content.toDoubleOrNull() ?: element.content
+      element.content.any { it in ".eE" } -> element.content.toDoubleOrNull() ?: element.content
+      // A larger number stays text, because a Double would change its digits.
       else -> element.content.toLongOrNull() ?: element.content
     }
     is JsonObject -> jsonObjectToMap(element)
