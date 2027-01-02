@@ -20,6 +20,7 @@ import android.content.Context
 import android.util.Log
 import com.ollitert.llm.server.common.ServerMetrics
 import com.ollitert.llm.server.data.model.Model
+import com.google.ai.edge.litertlm.Message
 import com.ollitert.llm.server.data.model.ModelCapability
 import com.ollitert.llm.server.data.prefs.ConfigKeys
 import com.ollitert.llm.server.data.prefs.RequestPrefsSnapshot
@@ -51,6 +52,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -215,6 +217,55 @@ class EndpointHandlerContractsTest {
       "call cut at the limit" to isContinued(firstAnswer = "<|tool_call>call:turn_on{na"),
     )
     assertEquals(setOf("same request"), results.filterValues { it }.keys)
+  }
+
+  /** A translation model needs its languages, and it translates everything that the text contains. */
+  @Test
+  fun templateValuesReachTheRuntimeTogetherWithTheRealMessages() = runBlocking {
+    class Sent(val prompt: String, val history: List<*>, val preparation: ConversationPreparation)
+    stubModelLifecycle(Model(name = "text-only", capabilities = setOf(ModelCapability.THINKING)))
+    val sent = mutableListOf<Sent>()
+    coEvery {
+      inferenceRunner.runLlm(
+        any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+        any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+      )
+    } answers {
+      @Suppress("UNCHECKED_CAST")
+      val prepare = args.first { it is Function0<*> } as () -> ConversationPreparation
+      val history = args.filterIsInstance<List<*>>().firstOrNull { it.firstOrNull() is Message }
+      sent += Sent(args[1] as String, history.orEmpty(), prepare())
+      LlmRunResult(text = "Hallo", error = null, ttfbMs = 1L, totalMs = 2L, generatedChunks = 5)
+    }
+    val handler = ChatCompletionsHandler(context, json, inferenceRunner, modelLifecycle, {}) { "r1" }
+    suspend fun send(kwargs: String, messages: String): Int =
+      handler.handleChatCompletion("""{"messages":[$messages],"chat_template_kwargs":$kwargs}""").statusCode
+    val first = """{"role":"user","content":"Hello"}"""
+    val next = """$first,{"role":"assistant","content":"Hallo"},{"role":"user","content":"Bye"}"""
+    val german = """{"target_lang":"de","source_lang":null,"glossary":[{"source":"a","target":"b"}],"level":1e1}"""
+    val germanValues = mapOf("target_lang" to "de", "glossary" to listOf(mapOf("source" to "a", "target" to "b")), "level" to 10.0)
+
+    assertEquals(200, send(german, next))
+    assertEquals("Bye", sent.last().prompt)
+    assertEquals(2, sent.last().history.size)
+    assertEquals(germanValues, sent.last().preparation.templateValues)
+
+    // The runtime already has the earlier messages in German, so another language needs a new conversation.
+    send(german, first)
+    send(german, next)
+    assertEquals("Bye", sent.last().preparation.incrementalUserText)
+    send(german, first)
+    send("""{"target_lang":"fr"}""", next)
+    assertNull(sent.last().preparation.incrementalUserText)
+
+    // Without values for the template, a chat stays as it was.
+    send("""{"enable_thinking":"false"}""", next)
+    assertEquals(false, sent.last().preparation.samplerConfig?.get("enable_thinking"))
+    assertTrue(sent.last().history.isEmpty() && sent.last().preparation.templateValues.isEmpty())
+
+    for (invalid in listOf("""{"messages":[]}""", """{"tools":[]}""", """{"add_generation_prompt":false}""", """{"enable_thinking":"maybe"}""", "[]")) {
+      assertEquals(invalid, 400, send(invalid, first))
+    }
   }
 
   @Test

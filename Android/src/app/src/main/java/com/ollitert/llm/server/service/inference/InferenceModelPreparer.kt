@@ -30,6 +30,8 @@ internal data class ConversationPreparation(
   val systemInstruction: Contents? = null,
   /** The settings that the cache compares. Null uses the ones of the request or the model. */
   val samplerConfig: Map<String, Any>? = null,
+  /** What the client sends for the chat template of the model. */
+  val templateValues: Map<String, Any> = emptyMap(),
 )
 
 /**

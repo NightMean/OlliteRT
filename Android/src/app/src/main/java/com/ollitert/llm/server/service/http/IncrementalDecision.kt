@@ -90,7 +90,7 @@ internal fun isRecordedByRuntime(answer: String, calls: List<ToolCall>, nativeCa
 /**
  * @param tools descriptions of the tools that the runtime gets separately from the prompt
  * @param hasToolsInPrompt the prompt text contains the tools, so only a complete prompt works
- * @param nativeInput with [tools], the text for the last turn, which can be tool results
+ * @param nativeInput when the runtime gets the history as messages, the text for the last turn, which can be tool results
  */
 internal fun decideIncrementalReuse(
   modelName: String,
@@ -103,6 +103,7 @@ internal fun decideIncrementalReuse(
   samplerConfig: Map<String, Any> = emptyMap(),
   promptWasTransformed: Boolean = false,
   nativeInput: String? = null,
+  templateValues: Map<String, Any> = emptyMap(),
 ): IncrementalDecision {
   // Claim the published state atomically. While this request is pending, concurrent
   // requests must rebuild rather than extending the same native Conversation snapshot.
@@ -140,6 +141,9 @@ internal fun decideIncrementalReuse(
   }
   if (cached.samplerConfig != samplerConfig) {
     return reset("sampler_changed")
+  }
+  if (cached.templateValues != templateValues) {
+    return reset("template_values_changed")
   }
 
   // Reuse is safe only when the complete client-supplied history matches the native

@@ -379,6 +379,7 @@ object StopDeserializer : KSerializer<List<String>> {
   val n: Int? = null,                      // Rejected if > 1 (parallel completions unsupported)
   val logprobs: Boolean? = null,           // Accepted, ignored
   val top_logprobs: Int? = null,           // Accepted, ignored
+  val chat_template_kwargs: JsonObject? = null, // Non-standard but widely used (vLLM, llama.cpp)
 )
 
 @Serializable data class ChatChoice(

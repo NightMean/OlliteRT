@@ -102,8 +102,11 @@ internal class ConversationDispatchSession(
 
   // Pass an explicit Boolean (not a String) for both true and false on thinking-capable
   // models so Jinja templates whose default is true when undefined still disable thinking.
-  val extraContext: Map<String, Any>? =
-    if (model.llmSupportThinking) mapOf("enable_thinking" to enableThinking) else null
+  val extraContext: Map<String, Any>?
+    get() {
+      val thinking = if (model.llmSupportThinking) mapOf("enable_thinking" to enableThinking) else emptyMap()
+      return (preparedTemplateValues + thinking).ifEmpty { null }
+    }
 
   /** Native tool calls captured during inference when schema injection is active. */
   val capturedNativeToolCalls = AtomicReference<List<com.google.ai.edge.litertlm.ToolCall>?>(null)
@@ -117,6 +120,7 @@ internal class ConversationDispatchSession(
     private set
   private var preparedSystemInstruction: Contents? = null
   private var preparedSamplerConfig: Map<String, Any>? = null
+  private var preparedTemplateValues: Map<String, Any> = emptyMap()
 
   /**
    * Prepares the conversation before dispatch: honours queued-cancellation, reinitializes
@@ -142,6 +146,7 @@ internal class ConversationDispatchSession(
       preparedCacheGeneration = prepared.cacheGeneration
       preparedSystemInstruction = prepared.systemInstruction
       preparedSamplerConfig = prepared.samplerConfig
+      preparedTemplateValues = prepared.templateValues
     }
     if (preparedIncrementalUserText != null) {
       Log.i(debugLogTag, "$incrementalReuseLabel requestId=$requestId model=${model.name} userTextLen=${preparedIncrementalUserText?.length}")

@@ -270,7 +270,7 @@ object SchemaInjectionBridge {
     else -> JsonPrimitive(value.toString())
   }
 
-  private fun jsonObjectToMap(obj: JsonObject): Map<String, Any?> =
+  internal fun jsonObjectToMap(obj: JsonObject): Map<String, Any?> =
     obj.entries.associate { (key, element) -> key to jsonElementToAny(element) }
 
   private fun jsonElementToAny(element: JsonElement): Any? = when (element) {

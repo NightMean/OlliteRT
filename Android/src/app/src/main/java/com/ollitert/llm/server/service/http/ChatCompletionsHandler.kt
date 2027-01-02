@@ -113,6 +113,11 @@ internal class ChatCompletionsHandler(
       logEvent("request_rejected id=$requestId endpoint=$endpoint param=tool_choice value=${BridgeUtils.safeClientLabel(toolChoiceStr)}")
       return ChatCompletionExecution(httpBadRequest(errMsg).copy(loggableError = "tool_choice '${BridgeUtils.safeClientLabel(toolChoiceStr)}' does not match the tools"), requestId = requestId)
     }
+    validateTemplateValues(req.chat_template_kwargs)?.let { (param, msg) ->
+      logEvent("request_rejected id=$requestId endpoint=$endpoint param=$param")
+      return ChatCompletionExecution(httpBadRequest(msg), requestId = requestId)
+    }
+    val templateValues = templateValuesOf(req.chat_template_kwargs)
     val requestedId = BridgeUtils.resolveRequestedModelId(req.model)
     val model = when (val sel = modelLifecycle.selectModel(req.model)) {
       is ModelLifecycle.ModelSelection.Ok -> sel.model
@@ -128,11 +133,16 @@ internal class ChatCompletionsHandler(
     val hasTools = tools.isNotEmpty() && toolChoiceStr != "none"
     val useSchemaInjection = hasTools && prefs.schemaInjectionToolCalling
     val schemaInjectionProviders = if (useSchemaInjection) SchemaInjectionBridge.toolSpecsToProviders(tools) else emptyList()
-    // The runtime then gets the history as messages. To cut text from the start of the
-    // conversation, whole messages must go first.
-    val truncateHistory = prefs.autoTruncateHistory || (useSchemaInjection && prefs.autoTrimPrompts)
     val preparedMedia = modelLifecycle.prepareUnusableOldMedia(req.messages, model.llmSupportImage, model.llmSupportAudio)
     val messages = preparedMedia.messages
+    // A template that needs values also needs to see each message. In one joined text, a translation
+    // model would translate the role names and the earlier messages too. Not with media, because the
+    // runtime gets images and audio only with the last turn.
+    val needsMessages = templateValues.values.isNotEmpty() && !hasTools &&
+      messages.none { msg -> msg.content.parts.any { it.type == "image_url" || it.type == "input_audio" } }
+    val sendsHistoryAsMessages = useSchemaInjection || needsMessages
+    // To cut text from the start of such a conversation, whole messages must go first.
+    val truncateHistory = prefs.autoTruncateHistory || (sendsHistoryAsMessages && prefs.autoTrimPrompts)
     val trimPrompts = prefs.autoTrimPrompts
     val maxContext = model.maxContextTokens
 
@@ -151,8 +161,8 @@ internal class ChatCompletionsHandler(
       chatTemplate = null,
       maxContext = maxContext,
       truncateHistory = truncateHistory,
-      // With schema injection, only the last input can be trimmed. That happens below.
-      trimPrompts = trimPrompts && !useSchemaInjection,
+      // With a history of messages, only the last input can be trimmed. That happens below.
+      trimPrompts = trimPrompts && !sendsHistoryAsMessages,
       interleaveImagePlaceholders = hasImageParts && !useSchemaInjection,
       reservedChars = perModelSystemChars,
       separateImageChars = { if (hasImageParts && useSchemaInjection) SchemaInjectionBridge.imageChars(it) else 0 },
@@ -160,12 +170,12 @@ internal class ChatCompletionsHandler(
 
     // Keep instruction-only requests usable while sending normal instructions separately.
     val schemaConversationMessages =
-      if (useSchemaInjection) SchemaInjectionBridge.conversationMessages(compactionResult.messages) else emptyList()
-    val schemaInjectionMessages = if (useSchemaInjection) SchemaInjectionBridge.buildInitialMessages(schemaConversationMessages) else emptyList()
-    // Under schema injection, earlier turns go into initialMessages as text (with media notes);
+      if (sendsHistoryAsMessages) SchemaInjectionBridge.conversationMessages(compactionResult.messages) else emptyList()
+    val schemaInjectionMessages = if (sendsHistoryAsMessages) SchemaInjectionBridge.buildInitialMessages(schemaConversationMessages) else emptyList()
+    // In a history of messages, earlier turns go into initialMessages as text (with media notes);
     // only the last turn's media should be attached to the final sendMessageStream call.
     val mediaSourceMessages =
-      if (useSchemaInjection) SchemaInjectionBridge.lastTurnMessages(schemaConversationMessages) else compactionResult.messages
+      if (sendsHistoryAsMessages) SchemaInjectionBridge.lastTurnMessages(schemaConversationMessages) else compactionResult.messages
     val hasLastTurnImageParts = model.llmSupportImage && mediaSourceMessages.any { msg ->
       msg.content.parts.any { it.type == "image_url" }
     }
@@ -184,14 +194,14 @@ internal class ChatCompletionsHandler(
     // Apply response_format JSON mode prompt injection
     val isJsonResponseFormat = req.response_format?.type == "json_object" || req.response_format?.type == "json_schema"
     var sentCompaction = compactionResult
-    val prompt = if (useSchemaInjection) {
+    val prompt = if (sendsHistoryAsMessages) {
       val rawLastInput = SchemaInjectionBridge.buildLastUserInput(
         schemaConversationMessages,
         interleaveImagePlaceholders = hasLastTurnImageParts,
       )
       val reservedChars = perModelSystemChars +
         compactionResult.messages.filter { SchemaInjectionBridge.isInstruction(it) }.sumOf { it.content.text.length } +
-        tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } +
+        (if (useSchemaInjection) tools.sumOf { SchemaInjectionBridge.toolSpecDescriptionJson(it).length } else 0) +
         schemaInjectionMessages.sumOf { it.toString().length }
       val lastInput = compactionResult.trimmed(rawLastInput, maxContext, reservedChars, trimPrompts, hasLastTurnImageParts)
       sentCompaction = compactionResult.withTrimmedInput(rawLastInput, lastInput)
@@ -204,9 +214,8 @@ internal class ChatCompletionsHandler(
       InferenceRunner.applyResponseFormat(compactionResult.prompt, req.response_format)
     }
     logCompactionResult(sentCompaction, requestId, endpoint, logId, maxContext, logEvent, compactionLogUpdater(logId))
-    // With schema injection, the runtime gets the tools and the history separately. The
-    // token counts must include them.
-    val sentPrompt = if (useSchemaInjection) sentCompaction.prompt else prompt
+    // The runtime can get the tools and the history separately. The token counts must include them.
+    val sentPrompt = if (sendsHistoryAsMessages) sentCompaction.prompt else prompt
     val countedPrompt = if (suppressPerModelSystem) sentPrompt else promptToCount(context, model, sentPrompt)
     // Store context utilization data in the log entry for per-request display
     recordContextUtilization(logId, countedPrompt, maxContext)
@@ -231,6 +240,7 @@ internal class ChatCompletionsHandler(
     // Read once: the saved setting can change before the conversation is prepared.
     val effectiveThinkingEnabled = model.llmSupportThinking && (
       enableThinkingOverride
+        ?: templateValues.enableThinking
         ?: if (thinkingBudgetTokens != null && thinkingBudgetTokens > 0) true else model.isThinkingEnabled
     )
     val effectiveThinkingBudget = if (effectiveThinkingEnabled) {
@@ -239,7 +249,9 @@ internal class ChatCompletionsHandler(
     } else null
 
     logEvent("request_start id=$requestId logId=$logId endpoint=$endpoint bodyLength=$bodyLength promptChars=${prompt.length} images=${images.size} audio=${audioClips.size} model=${BridgeUtils.safeClientLabel(requestedId)} resolved=${model.name}" +
-      (effectiveThinkingBudget?.let { " thinkBudget=$it" } ?: ""))
+      (effectiveThinkingBudget?.let { " thinkBudget=$it" } ?: "") +
+      // The names show what the template got. The values can be text of the user, such as a glossary.
+      (templateValues.values.keys.takeIf { it.isNotEmpty() }?.joinToString(",", " templateValues=") { BridgeUtils.safeClientLabel(it) } ?: ""))
 
     if (prompt.isBlank() && images.isEmpty() && audioClips.isEmpty()) {
       logEvent("request_empty id=$requestId endpoint=$endpoint")
@@ -258,7 +270,7 @@ internal class ChatCompletionsHandler(
     // by comparing the request's history (all but the last user message) to the
     // server's cached state, then log and dispatch the safe incremental path.
     // The prepared messages, because the model saw a note in place of old media that it cannot read.
-    val requestSystemPrompt = if (useSchemaInjection) {
+    val requestSystemPrompt = if (sendsHistoryAsMessages) {
       SchemaInjectionBridge.systemInstructionText("", messages).orEmpty()
     } else {
       messages.filter { it.role == "system" }.joinToString("\u0000") { it.content.text }
@@ -328,25 +340,28 @@ internal class ChatCompletionsHandler(
         hasImages = images.isNotEmpty(),
         hasAudio = audioClips.isNotEmpty(),
         promptWasTransformed = promptWasTransformed,
-        nativeInput = prompt.takeIf { useSchemaInjection },
+        nativeInput = prompt.takeIf { sendsHistoryAsMessages },
+        templateValues = templateValues.values,
       )
       cachePublication.attachGeneration(
         decision.cacheGeneration,
         stagedCacheEntry.copy(
           systemPrompts = systemPrompts,
           samplerConfig = samplerConfig,
+          templateValues = templateValues.values,
         ),
       )
       logEvent("request_incremental id=$requestId endpoint=$endpoint decision=${decision.kind} reason=${decision.reason}")
       ConversationPreparation(
         incrementalUserText = decision.newUserText.takeIf { decision.kind == IncrementalDecision.Kind.EXTEND },
         cacheGeneration = decision.cacheGeneration,
-        systemInstruction = (if (useSchemaInjection) {
+        systemInstruction = (if (sendsHistoryAsMessages) {
           SchemaInjectionBridge.systemInstructionText(perModelSystemPrompt, messages)
         } else {
           perModelSystemPrompt.takeIf { it.isNotBlank() }
         })?.let { Contents.of(listOf(Content.Text(it))) },
         samplerConfig = samplerConfig,
+        templateValues = templateValues.values,
       )
     }
     return if (req.stream == true) {

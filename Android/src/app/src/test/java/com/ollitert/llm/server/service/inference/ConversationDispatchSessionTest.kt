@@ -46,6 +46,7 @@ class ConversationDispatchSessionTest {
     thinkingBudgetTokens: Int? = null,
     schemaInjectionProviders: List<ToolProvider> = emptyList(),
     responseFormatSchema: String? = null,
+    prepareConversation: (() -> ConversationPreparation)? = null,
   ): ConversationDispatchSession = ConversationDispatchSession(
     context = context,
     debugLogTag = "TestTag",
@@ -62,7 +63,7 @@ class ConversationDispatchSessionTest {
     configSnapshot = null,
     incrementalUserText = null,
     conversationCacheGeneration = null,
-    prepareConversation = null,
+    prepareConversation = prepareConversation,
     schemaInjectionProviders = schemaInjectionProviders,
     schemaInjectionMessages = emptyList(),
     reinitIfNeeded = { null },
@@ -178,6 +179,19 @@ class ConversationDispatchSessionTest {
     } finally {
       unmockkObject(ServerLlmModelHelper)
     }
+  }
+
+  @Test
+  fun templateValuesOfTheRequestGoToTheRuntimeWithTheThinkingMode() {
+    // Continues a conversation, so the test needs no runtime.
+    val preparation = ConversationPreparation("next", cacheGeneration = 1L, templateValues = mapOf("target_lang" to "de"))
+    fun contextFor(model: Model) = sessionFor(model, prepareConversation = { preparation }).run {
+      resetConversation(cancelledWhileQueued = false, onInferenceStarted = {})
+      extraContext
+    }
+
+    assertEquals(mapOf("target_lang" to "de"), contextFor(Model(name = "translator")))
+    assertEquals(mapOf("target_lang" to "de", "enable_thinking" to true), contextFor(thinkingModel()))
   }
 
   @Test

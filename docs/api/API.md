@@ -119,6 +119,26 @@ See the [Security Guide](../SECURITY.md) for details on network exposure and cre
 | `tools` | array | No | Tool/function definitions for [tool calling](../TROUBLESHOOTING.md#tool-calling-experimental) |
 | `tool_choice` | string or object | No | Tool selection strategy (`auto`, `none`, `required`, or specific tool) |
 | `response_format` | object | No | Response format: `{"type": "json_object"}` for JSON mode, or `{"type": "json_schema", "json_schema": {"name": "...", "schema": {...}}}` for native JSON-schema constrained decoding |
+| `chat_template_kwargs` | object | No | Values for the chat template of the model, such as the languages of a translation model. See [Chat template values](#chat-template-values) |
+
+### Chat Template Values
+
+Some models need more than messages. For example, a PLaMo Translate model needs the target language, and its request fails without it. Send such values in `chat_template_kwargs`. The names and the allowed values are in the description of the model, where they can have the name `extra_context`.
+
+```json
+{
+  "messages": [{"role": "user", "content": "The weather is nice today."}],
+  "chat_template_kwargs": {"target_lang": "de", "source_lang": "en"}
+}
+```
+
+- A value can be a string, number, boolean, array, or object. `null` is the same as no value.
+- `enable_thinking` (`true` or `false`) turns thinking on or off for one request. It has no effect on a model without thinking support.
+- `messages`, `tools`, and `add_generation_prompt` return HTTP `400`, because the server sets them.
+- If the chat contains images or audio, or the request has `tools` while **Tool Schema Injection** is off, the model gets the chat as one text with role names. A translation model then also translates these names.
+
+> [!TIP]
+> In a client with a field for custom parameters, add the object there. ChatterUI needs one line for each value, such as `chat_template_kwargs.target_lang=de`.
 
 ### Message Object
 

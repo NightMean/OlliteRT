@@ -47,6 +47,8 @@ object ConversationCacheTracker {
     val tools: List<String> = emptyList(),
     val systemPrompts: List<String> = emptyList(),
     val samplerConfig: Map<String, Any> = emptyMap(),
+    /** The chat template wrote these into the conversation, for example the language of each message. */
+    val templateValues: Map<String, Any> = emptyMap(),
   )
 
   data class ConversationCacheClaim(
