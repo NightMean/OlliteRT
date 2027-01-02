@@ -19,6 +19,9 @@ package com.ollitert.llm.server.data.allowlist
 import com.ollitert.llm.server.common.SemVer
 import com.ollitert.llm.server.common.hasMediaTekNpu
 import com.ollitert.llm.server.common.hexagonNpuOf
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -40,6 +43,18 @@ class BundledAllowlistDecodeTest {
     )
     return candidates.firstOrNull { it.exists() }
       ?: error("Bundled model_allowlist.json not found from cwd=${File(".").absolutePath}")
+  }
+
+  @Test
+  fun releasedAppsCanReadTheList() {
+    // All released apps download this list. Up to 0.9.7, one missing field here makes the whole list unreadable.
+    val models = Json.parseToJsonElement(findAllowlistFile().readText()).jsonObject.getValue("models").jsonArray
+    for (model in models) {
+      model.jsonObject["socToModelFiles"]?.jsonObject?.forEach { (soc, file) ->
+        val missing = setOf("modelFile", "url", "commitHash", "sizeInBytes") - file.jsonObject.keys
+        assertTrue("${model.jsonObject["name"]}/$soc needs $missing, with null if there is no value", missing.isEmpty())
+      }
+    }
   }
 
   @Test

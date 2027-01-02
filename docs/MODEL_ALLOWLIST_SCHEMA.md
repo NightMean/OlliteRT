@@ -173,7 +173,7 @@ The `badge` field drives a data-driven chip displayed on model cards (icon + lab
 
 ## `SocModelFile` Object
 
-Per-SoC overrides inside `socToModelFiles`. The key is the SoC identifier string. All fields are optional. A missing field uses the value of the model entry.
+Per-SoC overrides inside `socToModelFiles`. The key is the SoC identifier string. All fields are optional. A missing field uses the value of the model entry. OlliteRT 0.9.7 and older cannot read a list in which `modelFile`, `url`, `commitHash`, or `sizeInBytes` is missing here, so write `null` instead if your list is also for those versions.
 
 | Field | Type | Description |
 |:------|:-----|:------------|

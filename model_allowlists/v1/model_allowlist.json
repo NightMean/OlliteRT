@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "contentVersion": 5,
+  "contentVersion": 6,
   "sourceName": "Official",
   "sourceDescription": "The official OlliteRT model source.",
   "sourceIconUrl": "",
@@ -62,14 +62,21 @@
       },
       "socToModelFiles": {
         "sm8650": {
-          "modelFile": "gemma-4-E2B-it_Qualcomm_QCS8275.litertlm"
+          "modelFile": "gemma-4-E2B-it_Qualcomm_QCS8275.litertlm",
+          "url": null,
+          "commitHash": null,
+          "sizeInBytes": null
         },
         "tensor g5": {
           "modelFile": "gemma-4-E2B-it_Google_Tensor_G5.litertlm",
+          "url": null,
+          "commitHash": null,
           "sizeInBytes": 3206299658
         },
         "tensor g6": {
           "modelFile": "gemma-4-E2B-it_Google_Tensor_G6.litertlm",
+          "url": null,
+          "commitHash": null,
           "sizeInBytes": 3453960202
         }
       }
@@ -233,22 +240,32 @@
       "socToModelFiles": {
         "sm8550": {
           "modelFile": "Gemma3-1B-IT_q4_ekv1280_sm8550.litertlm",
+          "url": null,
+          "commitHash": null,
           "sizeInBytes": 690143232
         },
         "sm8650": {
           "modelFile": "Gemma3-1B-IT_q4_ekv1280_sm8650.litertlm",
+          "url": null,
+          "commitHash": null,
           "sizeInBytes": 690094080
         },
         "sm8750": {
           "modelFile": "Gemma3-1B-IT_q4_ekv1280_sm8750.litertlm",
+          "url": null,
+          "commitHash": null,
           "sizeInBytes": 689291264
         },
         "sm8845": {
           "modelFile": "Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm",
+          "url": null,
+          "commitHash": null,
           "sizeInBytes": 693747712
         },
         "sm8850": {
           "modelFile": "Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm",
+          "url": null,
+          "commitHash": null,
           "sizeInBytes": 693747712
         },
         "tensor g3": {
@@ -267,6 +284,8 @@
         },
         "tensor g5": {
           "modelFile": "Gemma3-1B-IT_q8_ekv1280_Google_Tensor_G5.litertlm",
+          "url": null,
+          "commitHash": null,
           "sizeInBytes": 2018723808
         },
         "tensor g6": {
